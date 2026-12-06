@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
-import { sqlFiles, TestDb, today } from './helpers';
+import { FORM, sqlFiles, TestDb, today } from './helpers';
 
 let db: TestDb;
 let admin: string;
@@ -64,7 +64,7 @@ describe('one kind of user', () => {
     const fields = await db.sql<any>(`select key, required, active from public.form_fields where key in ('purpose','expected_price') order by key`);
     expect(fields).toEqual([{ key: 'expected_price', required: false, active: true }, { key: 'purpose', required: false, active: true }]);
     const owner = await db.user('landowner', verified);
-    const id = await db.draft(owner, owner, { area_name: 'Uttara', address: 'Test address', dag_no: '1', khatian_no: '2', area_katha: 5, land_type: 'vacant', declaration: true, purpose: 'sell', expected_price: 5000000 });
+    const id = await db.draft(owner, owner, { ...FORM, purpose: 'sell', expected_price: 5000000 });
     await db.act(owner, id, 'submit');
     expect((await db.sql('select form_data from public.land_applications where id = $1', [id]))[0].form_data).toMatchObject({ purpose: 'sell', expected_price: 5000000 });
   });

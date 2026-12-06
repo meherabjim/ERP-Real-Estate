@@ -1,8 +1,8 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
 // Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
-// This version checks migration 2200: the admin-button account becomes the one admin again, and any other admin a switched-off user.
-// Only profiles, the audit log and login sessions may change, nothing is lost except sessions of switched-off accounts, exactly one active admin
-// remains and it is the admin-button account, and everyone else keeps the same permissions. For a later update, list the tables that may change.
+// This version checks migration 2200: the land application's documents, fields and site-visit checks.
+// Only those three lists and the audit log may change, nothing is lost, everyone keeps the same role and permissions,
+// and applications and estimates stay as they were. For a later update, list the tables that may change.
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
@@ -55,14 +55,11 @@ for (const name of ['real']) {
     const same = (await walls()).map((e) => calculateEstimate(e.inputs).volumes.wallLength);
     writeFileSync(join(base, `${name}-result.json`), JSON.stringify({ tables: Object.keys(before).length, changed, fewer, auditLost: audit.filter((x) => !now.has(x)).length,
       permissionsSame: rightsBefore === await rights(), oldRoles: (await db.query<any>(`select count(*)::int as n from public.profiles where role in ('investor','contractor','tenant')`)).rows[0].n, estimates: estimates.length, wallsSame: JSON.stringify(same) === JSON.stringify(estimates) }));
-    expect(fewer.filter((t) => t !== 'auth.sessions')).toEqual([]);
+    expect(fewer).toEqual([]);
     expect(await keptRights()).toBe(keptBefore);
-    expect(changed.filter((c) => !/^(public\.(profiles|audit_log)|auth\.sessions) /.test(c))).toEqual([]);
-    expect((await db.query<any>(`select count(*)::int as n from public.profiles where role = 'super_admin' and active`)).rows[0].n).toBe(1);
-    // Where the admin-button account exists, it is the admin. Without it, nothing changes.
-    const button = (await db.query<any>(`select p.role, p.active from public.profiles p join auth.users u on u.id = p.id where u.email = 'admin@button.invalid'`)).rows[0];
-    if (button) expect(button).toEqual({ role: 'super_admin', active: true });
-    else expect(changed).toEqual([]);
+    expect(changed.filter((c) => !/^public\.(document_types|form_fields|checklist_items|audit_log) /.test(c))).toEqual([]);
+    expect((await db.query<any>(`select count(*)::int as n from public.document_types where active`)).rows[0].n).toBe(14);
+    expect((await db.query<any>(`select count(*)::int as n from public.document_types where active and required`)).rows[0].n).toBe(8);
     expect(audit.filter((x) => !now.has(x))).toEqual([]);
     expect(same).toEqual(estimates);
     await db.close();

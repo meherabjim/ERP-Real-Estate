@@ -33,7 +33,7 @@ export default function AuthFrame({ children }: { children: ReactNode }) {
           </ul>
         </div>
       </section>
-      <div className="flex flex-col px-4 pb-8 sm:px-8 lg:px-12">
+      <div className="flex flex-col bg-sunken/60 px-4 pb-8 sm:px-8 lg:px-12">
         <div className="flex items-center justify-end gap-2 py-3"><span className="mr-auto"><LocalNotice /></span><PrefButtons /></div>
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
           {children}

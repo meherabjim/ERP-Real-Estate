@@ -2,12 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { HardHat, Home, Landmark, MapPinned, ShieldCheck, UserCog, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
+import { DemoInboxButton } from './Demo';
 import { BackendError, type SetupStatus } from '../backend/types';
 import type { LegalDoc } from '../lib/models';
 import AuthFrame from '../components/AuthFrame';
 import { useLogOut } from '../components/shell';
-import { DemoInboxButton } from './Demo';
-import { ActionButton, Dialog, Fields, Notice, Ready, Tabs, type Field, type Values } from '../components/ui';
+import { ActionButton, Dialog, Fields, Notice, Ready, type Field, type Values } from '../components/ui';
 
 /** The latest published version of each legal text. */
 function useLegal() {
@@ -76,35 +76,60 @@ function AdminDoor({ setup }: { setup: SetupStatus | null }) {
 export default function AuthPage({ setup }: { setup: SetupStatus | null }) {
   const { backend, tr } = useApp();
   const { pathname } = useLocation();
-  const [tab, setTab] = useState('login');
+  const [tab, setTab] = useState<'login' | 'register' | 'reset' | 'activate'>('login');
   if (pathname === '/admin') return <AdminDoor setup={setup} />;
-  const heading: Record<string, [string, string]> = {
-    login: [tr('লগইন করুন', 'Log in'), ''],
-    register: [tr('নতুন অ্যাকাউন্ট খুলুন', 'Create an account'), tr('জমি দেওয়া, কেনা আর এস্টিমেট, সব এক অ্যাকাউন্টে', 'Offer land, buy and make estimates with one account')],
-    reset: [tr('নতুন পাসওয়ার্ড দিন', 'Set a new password'), backend.mode === 'server' ? tr('অ্যাডমিনের দেওয়া কোড লাগবে', 'You need a code from the admin') : tr('আপনার ইমেইলে একটি কোড যাবে', 'We will email you a code')],
-    activate: [tr('অ্যাকাউন্ট চালু করুন', 'Activate your account'), tr('স্টাফ অ্যাকাউন্ট খুলে দিলে এখানে চালু করুন', 'If our staff opened an account for you')],
+  // Anyone can create a user account, unless the server is set to admin only.
+  const signUp = !setup?.adminOnly;
+  const heading: Record<typeof tab, [string, string]> = {
+    login: [tr('আবার স্বাগতম', 'Welcome back'), tr('আপনার অ্যাকাউন্টে লগইন করুন', 'Log in to your account')],
+    register: [tr('নতুন অ্যাকাউন্ট খুলুন', 'Create your account'),
+      tr('জমি বিক্রি, প্রকল্পে বিনিয়োগ, ফ্ল্যাট কেনা বা ভাড়া, সব এক অ্যাকাউন্টে', 'Sell land, invest in a project, buy or rent a flat, all with one account')],
+    activate: [tr('অ্যাকাউন্ট চালু করুন', 'Activate your account'), tr('অফিস থেকে আপনার জন্য অ্যাকাউন্ট খোলা হলে এখানে চালু করুন', 'If the office opened an account for you')],
+    reset: [tr('নতুন পাসওয়ার্ড দিন', 'Set a new password'),
+      backend.mode === 'server' ? tr('অ্যাডমিনের দেওয়া কোড লাগবে', 'You need a code from the admin') : tr('আপনার ইমেইলে একটি কোড যাবে', 'We will email you a code')],
   };
   return (
     <AuthFrame>
-      <div className="mb-4">
-        <h2 className="text-2xl font-bold">{heading[tab][0]}</h2>
-        {heading[tab][1] && <p className="mt-1 text-sm text-muted">{heading[tab][1]}</p>}
+      <div className="rounded-3xl border border-line bg-surface p-6 shadow-xl shadow-night/5 sm:p-8">
+        <div className="mb-6">
+          <h2 className="text-3xl font-bold tracking-tight">{heading[tab][0]}</h2>
+          <p className="mt-1.5 text-muted">{heading[tab][1]}</p>
+        </div>
+        {signUp && (tab === 'login' || tab === 'register') && (
+          <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-sunken p-1" role="group" aria-label={tr('লগইন বা নতুন অ্যাকাউন্ট', 'Log in or create an account')}>
+            {([['login', tr('লগইন', 'Log in')], ['register', tr('নতুন অ্যাকাউন্ট', 'New account')]] as const).map(([id, name]) => (
+              <button
+                key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
+                className={`min-h-10 rounded-lg text-sm font-semibold ${tab === id ? 'bg-surface text-accent shadow-sm' : 'text-muted hover:text-ink'}`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === 'login' && <Login onForgot={() => setTab('reset')} />}
+        {tab === 'reset' && <ResetPassword onDone={() => setTab('login')} />}
+        {tab === 'register' && signUp && <Register onDone={() => setTab('login')} />}
+        {tab === 'activate' && <Activate onDone={() => setTab('login')} />}
+        {tab === 'login' && signUp && (
+          <p className="mt-6 text-center text-sm text-muted">
+            {tr('অ্যাকাউন্ট নেই?', 'No account yet?')}{' '}
+            <button type="button" className="font-semibold text-accent hover:underline" onClick={() => setTab('register')}>{tr('নতুন অ্যাকাউন্ট খুলুন', 'Create one')}</button>
+          </p>
+        )}
+        {tab === 'login' && (
+          <p className="mt-2 text-center text-xs text-muted">
+            {tr('অফিস থেকে অ্যাকাউন্ট খুলে দিয়েছে?', 'Did the office open an account for you?')}{' '}
+            <button type="button" className="font-semibold text-accent hover:underline" onClick={() => setTab('activate')}>{tr('অ্যাকাউন্ট চালু করুন', 'Activate account')}</button>
+          </p>
+        )}
+        {(tab === 'reset' || tab === 'activate') && (
+          <button type="button" className="mt-4 text-sm font-semibold text-accent hover:underline" onClick={() => setTab('login')}>{tr('লগইনে ফিরে যান', 'Back to log in')}</button>
+        )}
       </div>
-      {!setup?.adminOnly && <Tabs
-        value={tab} onChange={setTab}
-        tabs={[
-          ['login', tr('লগইন', 'Log in')],
-          ['register', tr('নতুন অ্যাকাউন্ট', 'New account')],
-          ['activate', tr('অ্যাকাউন্ট চালু করুন', 'Activate account')],
-        ]}
-      />}
-      {tab === 'login' && <Login asUser={!setup?.adminOnly} onForgot={() => setTab('reset')} />}
-      {tab === 'reset' && <ResetPassword onDone={() => setTab('login')} />}
-      {tab === 'register' && !setup?.adminOnly && <Register onDone={() => setTab('login')} />}
-      {tab === 'activate' && !setup?.adminOnly && <Activate onDone={() => setTab('login')} />}
-      <div className="mt-5 grid gap-3 border-t border-line pt-5">
-        <AdminButton setup={setup} />
-      </div>
+      <p className="mt-5 flex items-center justify-center gap-2 text-xs text-muted">
+        <ShieldCheck size={14} aria-hidden />{tr('আপনার ফোন, NID ও ব্যাংকের তথ্য এনক্রিপ্ট করে রাখা হয়।', 'Your phone, NID and bank details are kept encrypted.')}
+      </p>
     </AuthFrame>
   );
 }
@@ -146,13 +171,13 @@ const DEMO_LOGINS: [string, [string, string], LucideIcon][] = import.meta.env.VI
   ['investor', ['বিনিয়োগকারী', 'Investor'], Landmark], ['contractor', ['ঠিকাদার', 'Contractor'], HardHat], ['tenant', ['ভাড়াটিয়া', 'Tenant'], Home],
 ] : [];
 
-/** Without the one-press button, the login button itself is the way in for users, just above the admin button. */
-function Login({ onForgot, asUser = false }: { onForgot: () => void; asUser?: boolean }) {
+/** One login for everyone. The database decides what each account can do. */
+function Login({ onForgot }: { onForgot: () => void }) {
   const { backend, tr, pair, notify, explain } = useApp();
   return (
     <div className="space-y-4">
       <AuthForm
-        button={asUser ? tr('ইউজার হিসেবে ঢুকুন', 'Enter as user') : tr('লগইন করুন', 'Log in')}
+        button={tr('লগইন করুন', 'Log in')}
         fields={[
           { name: 'user', label: tr('ইমেইল বা মোবাইল নম্বর', 'Email or mobile number'), autoComplete: 'username', required: true },
           { name: 'password', label: tr('পাসওয়ার্ড', 'Password'), type: 'password', autoComplete: 'current-password', required: true },
@@ -282,7 +307,8 @@ function Register({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** For landowners whose account was created by staff. */
+/** Shown after login until the user has accepted the latest legal text. */
+/** For people whose account the admin opened for them. They choose their own password with a code. */
 function Activate({ onDone }: { onDone: () => void }) {
   const { backend, tr, notify } = useApp();
   const [phone, setPhone] = useState<string | null>(null);
@@ -325,7 +351,6 @@ function Activate({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Shown after login until the user has accepted the latest legal text. */
 export function ConsentPage() {
   const { backend, run, tr, lang } = useApp();
   const { logOut, busy } = useLogOut();

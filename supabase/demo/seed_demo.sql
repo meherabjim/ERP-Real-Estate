@@ -11,7 +11,7 @@ do $demo$
 declare
   v_admin uuid; v_staff uuid; v_owner uuid; v_investor uuid; v_contractor uuid; v_tenant uuid;
   v_user uuid; v_app uuid; v_project uuid; v_due uuid; v_pay uuid; v_doc text; v_n integer; v_tran text;
-  v_checklist jsonb := '{"access_road":true,"road_width_ft":20,"flood_risk":false,"boundary_clear":true,"utilities":"বিদ্যুৎ ও পানি আছে"}';
+  v_checklist jsonb := '{"access_road":true,"road_width_ft":20,"flood_risk":false,"boundary_clear":true,"in_possession":true,"khas_land":false,"utilities":"বিদ্যুৎ ও পানি আছে"}';
   v_today date := (now() at time zone 'Asia/Dhaka')::date;
   v_ids uuid[] := '{}';
   v_soil uuid;
@@ -59,12 +59,13 @@ begin
     v_app := public.save_application(null, v_owner, jsonb_build_object(
       'area_name', (array['উত্তরা','মিরপুর','বাড্ডা','খিলগাঁও','মোহাম্মদপুর'])[v_n] || ' (নমুনা)',
       'address', 'নমুনা ঠিকানা ' || v_n || ', ঢাকা',
-      'dag_no', (100 + v_n)::text, 'khatian_no', (200 + v_n)::text,
-      'area_katha', 4 + v_n, 'road_width', 20, 'land_type', 'vacant', 'declaration', v_n <> 5));
+      'district', 'ঢাকা (নমুনা)', 'deed_no', (1000 + v_n)::text || '/2010',
+      'dag_no', (100 + v_n)::text, 'khatian_no', (200 + v_n)::text, 'owners_count', 1, 'how_acquired', 'bought',
+      'area_katha', 4 + v_n, 'road_width', 20, 'land_type', 'vacant', 'encumbrance', 'no', 'declaration', v_n <> 5));
     v_ids := v_ids || v_app;
     continue when v_n = 5;
 
-    foreach v_doc in array array['deed','khatian','mutation','tax_receipt','owner_nid'] loop
+    foreach v_doc in array array['deed','bia_deeds','khatian','mutation','dcr','tax_receipt','land_photos','owner_nid'] loop
       insert into public.files (path, kind, ref_id, doc_type, name, mime, size, uploaded_by)
       values ('application_doc/' || v_app || '/' || gen_random_uuid() || '.png', 'application_doc', v_app, v_doc,
               (select label_bn from public.document_types where key = v_doc) || ' (নমুনা).png', 'image/png', 68, v_owner);

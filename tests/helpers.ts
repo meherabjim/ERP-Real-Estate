@@ -11,11 +11,12 @@ export const sqlFiles: SqlFiles = {
   seed: read('demo/seed_demo.sql'),
 };
 
-export const REQUIRED_DOCS = ['deed', 'khatian', 'mutation', 'tax_receipt', 'owner_nid'];
+export const REQUIRED_DOCS = ['deed', 'bia_deeds', 'khatian', 'mutation', 'dcr', 'tax_receipt', 'land_photos', 'owner_nid'];
 export const FORM = {
-  area_name: 'Uttara', address: 'Road 1', dag_no: '10', khatian_no: '20', area_katha: 5, land_type: 'vacant', declaration: true,
+  area_name: 'Uttara', district: 'Dhaka, Uttara', address: 'Road 1', dag_no: '10', khatian_no: '20', deed_no: '1234/2010', area_katha: 5,
+  owners_count: 1, how_acquired: 'bought', land_type: 'vacant', encumbrance: 'no', declaration: true,
 };
-export const CHECKLIST = { access_road: true, flood_risk: false, boundary_clear: true };
+export const CHECKLIST = { access_road: true, flood_risk: false, boundary_clear: true, in_possession: true, khas_land: false };
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
 
 /** A real Postgres database, with helpers that act as a chosen user through the normal access rules. */

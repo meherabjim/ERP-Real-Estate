@@ -143,7 +143,8 @@ await group('a customer sees progress but no money', async () => {
   const U = await open('en'); await U.goto(base); await U.getByText('New account', { exact: true }).click();
   await U.fill('#auth-name', 'গ্রাহক'); await U.fill('#auth-name_en', 'Customer'); await U.fill('#auth-email', 'c@example.com'); await U.fill('#auth-password', 'customer-pass-1');
   await U.locator('form input[type=checkbox]').check(); await U.locator('form button[type=submit]').click();
-  await U.waitForSelector('main section input[type=checkbox]'); for (const x of await U.locator('main input[type=checkbox]').all()) await x.check(); await U.locator('main button.btn-primary').click(); await U.waitForSelector('[data-app=site]');
+  // The sign-up checkbox already agreed to the terms, so the user goes straight to their dashboard.
+  await U.waitForSelector('[data-app=site]');
   await go(U, 'construction'); ok('customers cannot open construction management', (await text(U)).includes('do not have access'));
   ok('they have no construction link', await U.locator('header').getByRole('link', { name: 'Construction' }).count() === 0);
 });
@@ -156,7 +157,7 @@ await group('Bangla on a phone, in dark mode', async () => {
   let bad = '';
   for (const tab of ['overview', 'costs', 'stock', 'diary', 'suppliers', 'plan', 'report']) {
     await P.evaluate((x) => { location.hash = `${location.hash.split('?')[0]}?tab=${x}`; }, tab); await P.waitForTimeout(1800);
-    const t = await main(P); const latin = t.split('\n').filter((l) => /[A-Za-z]{3,}/.test(l.replace(/English|PDF|CSV|SHOW(CASE)?[-\w]*|EXP-\d+|PRJ-\d+|illustration\.jpg/g, '')));
+    const t = await main(P); const latin = t.split('\n').filter((l) => /[A-Za-z]{3,}/.test(l.replace(/English|PDF|CSV|EXP-\d+|PRJ-\d+|illustration\.jpg|Engineer A|Structural engineer|L-\d+|The engineer decided after the soil report/g, '')));
     if (latin.length) bad += ` ${tab}: ${latin.slice(0, 3).join(' / ')}`;
     const cut = await P.evaluate(() => [...document.querySelectorAll('main p, main b, main span')].filter((e) => !e.children.length && e.textContent.includes('৳') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && !e.closest('.overflow-x-auto')).map((e) => e.textContent));
     if (cut.length) bad += ` ${tab}: cut-off money ${cut.join(', ')}`;

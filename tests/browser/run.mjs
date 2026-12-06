@@ -77,7 +77,7 @@ try {
     const main = [join(server, 'main.js')];
     const need = TESTS[name];
     const soil = resolve(root, '../soil-report-data');
-    if (need.includes('site')) await start(SITE, main, { cwd: trial, env: env({ PORT: String(SITE), DATA_DIR: join(trial, `site-${n}`), SOIL_DATA_DIR: soil, ERP_OPEN_SIGNUP: 'true' }) /* the tests make made-up accounts */ });
+    if (need.includes('site')) await start(SITE, main, { cwd: trial, env: env({ PORT: String(SITE), DATA_DIR: join(trial, `site-${n}`), SOIL_DATA_DIR: soil }) });
     if (need.includes('dev')) await start(DEV, [vite, '--mode', 'demo', '--port', String(DEV), '--strictPort'], { cwd: root });
     const addresses = need.includes('dev') ? [] : [`http://localhost:${SITE}`];
     const status = await new Promise((done) => {

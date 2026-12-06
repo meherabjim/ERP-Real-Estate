@@ -10,7 +10,7 @@
  *   DATA_DIR        where the database, key and backups are kept. Default: the erp-data folder next to this one
  *   SOIL_DATA_DIR   checked soil report data. Default: the soil-report-data folder next to this one
  *   SMS_API_URL, SMS_API_KEY, EMAIL_API_URL, EMAIL_API_KEY   see supabase/functions/send-messages
- *   ERP_OPEN_SIGNUP=true  lets people create their own accounts on the real website. Without it, only the admin uses it.
+ *   ERP_ADMIN_ONLY=true  closes sign-up, so nobody but the admin can use the website. Without it, anyone can create a user account.
  *   ERP_ENCRYPTION_KEY  the key for phone numbers, NIDs and bank details.
  *                   Without it, the encryption.key file in DATA_DIR is used
  *   ERP_REQUIRE_ENV_KEY=true  never use the key file: without the variable, nothing personal can be saved or shown
@@ -126,8 +126,8 @@ const server = createServer({ requestTimeout: 60000, headersTimeout: 15000 }, cr
   hosts, https, proxy, sms: Boolean(env.SMS_API_URL), site: resolve('dist-server-site'),
   soilData: resolve(env.SOIL_DATA_DIR ?? '../soil-report-data'),
   adminButton: onlyHere,
-  // Only the admin uses the real website. ERP_OPEN_SIGNUP=true lets people create accounts again.
-  adminOnly: env.ERP_OPEN_SIGNUP !== 'true',
+  // Anyone can create a user account. ERP_ADMIN_ONLY=true closes sign-up, so only the admin uses the website.
+  adminOnly: env.ERP_ADMIN_ONLY === 'true',
 }));
 
 /* Regular jobs ------------------------------------------------------------------------------- */

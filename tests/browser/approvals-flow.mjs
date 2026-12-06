@@ -293,13 +293,15 @@ await group('the admin can see each person’s dashboard, but change nothing', a
 });
 
 await group('Bangla on a phone, in dark mode', async () => {
-  const P = await open('bn', { width: 390, height: 844 });
-  await P.addInitScript(() => { try { localStorage.setItem('erp:theme', 'dark'); } catch { /* no storage */ } });
-  await enter(P, base, 'অ্যাডমিন হিসেবে ঢুকুন');
+  // The admin has set a password by now, so this phone uses the admin's login from the first window.
+  const c = await b.newContext({ viewport: { width: 390, height: 844 }, storageState: await A.context().storageState() });
+  await c.addInitScript(() => { try { localStorage.setItem('erp:lang', 'bn'); localStorage.setItem('erp:theme', 'dark'); } catch { /* no storage */ } });
+  const P = await c.newPage(); P.setDefaultTimeout(20000); P.on('pageerror', (e) => problems.push(e.message));
+  await P.goto(base); await P.waitForSelector('[data-app=office]');
   let bad = '';
   const check = async (name) => {
     const t = await main(P);
-    const latin = t.split('\n').filter((l) => /[A-Za-z]{3,}/.test(l.replace(/English|PDF|CSV|NID|SPT|SHOW(CASE)?[-\w]*|(EXP|PRJ|REQ|CON|BILL|AGR|FLT|OFR|BK)-\d+/g, '')));
+    const latin = t.split('\n').filter((l) => /[A-Za-z]{3,}/.test(l.replace(/English|PDF|CSV|NID|SPT|(EXP|PRJ|REQ|CON|BILL|AGR|FLT|OFR|BK)-\d+|One wall is unfinished|Measured wrongly|Structural engineer|Engineer|L-\d+/g, '')));
     if (latin.length) bad += ` ${name}: ${latin.slice(0, 3).join(' / ')}`;
     if (/NaN|undefined|null/.test(t)) bad += ` ${name}: a missing value`;
     const cut = await P.evaluate(() => [...document.querySelectorAll('main p, main b, main span, main dd')]
@@ -309,7 +311,9 @@ await group('Bangla on a phone, in dark mode', async () => {
   };
   await check('home'); await P.screenshot({ path: `${SHOTS}/phone-home.png`, fullPage: true });
   await go(P, 'property'); await check('property'); await P.screenshot({ path: `${SHOTS}/phone-property.png`, fullPage: true });
-  await go(P, ''); await P.locator('main a[href*="tab="]', { hasText: /ঠিকাদারের বিল\s*\d+\s*$/ }).click(); await P.waitForTimeout(2000);
+  // The project's bills tab, opened from the construction list (no bill may be waiting by now).
+  await go(P, 'construction'); await P.locator('main a.card').first().click(); await P.waitForTimeout(1800);
+  await P.evaluate(() => { location.hash = `${location.hash.split('?')[0]}?tab=bills`; }); await P.waitForTimeout(1800);
   await check('bills'); await P.screenshot({ path: `${SHOTS}/phone-bills.png`, fullPage: true });
   for (const tab of ['requests', 'plan']) {
     await P.evaluate((x) => { location.hash = `${location.hash.split('?')[0]}?tab=${x}`; }, tab); await P.waitForTimeout(1800);

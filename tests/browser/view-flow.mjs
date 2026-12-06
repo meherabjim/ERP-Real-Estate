@@ -32,7 +32,9 @@ const go = async (p, r) => { await p.evaluate((x) => { location.hash = `#/${x}`;
 const btn = (p, n) => p.getByRole('button', { name: n, exact: true });
 const dlg = (p) => p.locator('dialog[open]').last();
 const agree = async (p) => {
-  await p.waitForSelector('main section input[type=checkbox]');
+  // Someone who agreed on the sign-up form goes straight in. Only an account without that agreement sees this page.
+  await p.waitForFunction(() => document.querySelector('[data-app]') || document.querySelector('main section input[type=checkbox]'));
+  if (await p.locator('[data-app]').count()) return;
   for (const x of await p.locator('main input[type=checkbox]').all()) await x.check();
   await p.locator('main button.btn-primary').click();
 };

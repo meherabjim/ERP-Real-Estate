@@ -1,6 +1,8 @@
 # Real Estate ERP
 
-A website for one real estate company, in Bangla and English. It runs on the company's own computer and keeps everything in one database there. **Only the admin logs in.** Nobody can create an account.
+A website for one real estate company, in Bangla and English. It runs on the company's own computer and keeps everything in one database there.
+
+**One admin** runs everything and logs in with their own email and password. There is no admin button on the login page. **Anyone else can create a user account** on the login page. A user can apply to sell land, invest in a project, buy a flat or rent one, all from the user dashboard.
 
 ## What it does
 
@@ -17,7 +19,7 @@ A website for one real estate company, in Bangla and English. It runs on the com
 - **Soil reports:** boreholes, lab tests and pile capacities are checked for mistakes and missing data.
 - **Flats and rent:** flats and shops for sale or rent, applications, agreements and rent.
 - **Payments:** dues, cash payments, receipts and statements.
-- **User dashboard:** the admin can see the page a user would see. Nothing can be changed there.
+- **User dashboard:** each user's own page: applications to sell land, investing, buying or renting a flat, payments due and estimates. The admin can open the same page to see it as a user does, without changing anything.
 - **Reports and audit log:** money collected and spent by month, and a readable log of every change.
 
 Estimates are approximate. A licensed structural engineer must check them, and RAJUK approval is needed before construction.
@@ -65,7 +67,7 @@ These go in `server.env` in the `erp` folder. It is never put in Git.
 |---|---|
 | `PORT` | The website's port. Here: 5175 |
 | `DATA_DIR` | Another data folder. Default: `../erp-data` |
-| `ERP_OPEN_SIGNUP=true` | Lets people create their own accounts again |
+| `ERP_ADMIN_ONLY=true` | Closes sign-up, so only the admin can use the website |
 | `ERP_REQUIRE_ENV_KEY=true` | Refuses to save personal details unless the key comes from the environment variable |
 | `SMS_API_URL`, `SMS_API_KEY`, `EMAIL_API_URL`, `EMAIL_API_KEY` | Sends SMS and email. Until they are set, messages wait in a queue |
 

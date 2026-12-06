@@ -67,13 +67,16 @@ await step('on-behalf', async () => {
   appUrl = (await p.evaluate(() => location.hash)).slice(2);
   ok('draft opened', appUrl.startsWith('applications/'));
   await btn('Submit').click(); await wait(800);
-  ok('incomplete form names the field', (await toast()).includes('Please fill in this form field: Land address'), await toast());
+  ok('incomplete form names the field', (await toast()).includes('Please fill in this form field: District and upazila or thana'), await toast());
   await btn('Edit').click();
   await dlg().getByLabel('Land address').fill('Road 5'); await dlg().getByLabel('Dag').fill('12'); await dlg().getByLabel('Khatian number').fill('34');
+  await dlg().getByLabel('District and upazila').fill('Dhaka, Badda'); await dlg().getByLabel('Deed number').fill('1234/2010');
+  await dlg().getByLabel('Number of owners').fill('1'); await dlg().getByLabel('How the land was acquired').selectOption('bought');
+  await dlg().getByLabel('Is the land mortgaged').selectOption('no');
   await dlg().getByLabel('Land area').fill('৫'); await dlg().getByLabel('Type of land').selectOption('vacant'); await dlg().getByRole('checkbox').check(); await saveDlg();
   ok('form saved, Bangla digits read', (await main()).includes('Vacant') && /Land area \(katha\)\s+5/.test(await main()));
   await btn('Submit').click(); await wait(800); ok('missing document named', (await toast()).includes('Land deed'));
-  for (const doc of ['Land deed', 'Khatian', 'Mutation', 'Land tax receipt', 'Owner NID']) {
+  for (const doc of ['Land deed', 'Earlier deeds', 'Latest khatian', 'Mutation khatian', 'DCR', 'land tax receipt', 'Photos of the land', 'NID of every owner']) {
     await p.locator('main li').filter({ has: p.getByText(doc, { exact: false }) }).filter({ has: p.locator('input[type=file]') }).first().locator('input[type=file]').setInputFiles(png); await wait(900);
   }
   await btn('Submit').click(); const t0 = Date.now(); await p.locator('[popover]').getByText('moved to the next stage').waitFor({ timeout: 8000 }).catch(() => {}); console.log('INFO submit took ms', Date.now() - t0); await wait(1500);
@@ -108,8 +111,8 @@ await step('pay-online', async () => {
 await step('resubmit', async () => {
   await login('landowner'); await p.getByRole('link', { name: 'Fix and re-submit' }).click(); await wait(900);
   await wait(1500); ok('reason is shown', (await main()).includes('খাজনার রসিদ হালনাগাদ'));
-  await btn('Fix and re-submit').click(); await wait(800); ok('cannot re-submit unfixed', (await toast()).includes('Land tax receipt'));
-  await p.locator('main li').filter({ hasText: 'Land tax receipt' }).locator('input[type=file]').first().setInputFiles(png); await wait(1200);
+  await btn('Fix and re-submit').click(); await wait(800); ok('cannot re-submit unfixed', (await toast()).includes('land tax receipt'));
+  await p.locator('main li').filter({ hasText: 'land tax receipt' }).locator('input[type=file]').first().setInputFiles(png); await wait(1200);
   ok('new version, old kept', (await main()).includes('Older versions (1)'));
   await btn('Fix and re-submit').click(); await wait(1000);
   ok('re-submitted', (await main()).includes('Document review'));
@@ -121,7 +124,7 @@ await step('review', async () => {
   await btn('Start review').click(); await wait(900);
   await btn('Papers OK').click(); await wait(800); ok('needs accepted documents', (await toast()).includes('has not been accepted'));
   await btn('Problem').first().click(); await saveDlg(); ok('problem needs a note', (await dlg().innerText()).includes('Write a reason')); await p.keyboard.press('Escape'); await wait(300);
-  for (let i = 0; i < 5; i += 1) { await btn('Accept').first().click(); await wait(800); }
+  for (let i = 0; i < 8; i += 1) { await btn('Accept').first().click(); await wait(800); }
   await btn('Papers OK').click(); await wait(1000); ok('moved to site visit', (await main()).includes('Site visit'));
   await btn('Set a time').click(); await dlg().getByLabel('Date and time').fill('2030-01-15T10:30'); await saveDlg();
   ok('visit time is Dhaka time', (await main()).includes('15/01/2030, 10:30'));
@@ -129,12 +132,12 @@ await step('review', async () => {
   await btn('Get GPS and enter the result').click(); await p.waitForSelector('dialog[open]');
   ok('GPS filled in', await dlg().getByLabel('Latitude').inputValue() === '23.810000');
   await saveDlg('Save result'); ok('checklist item named', (await dlg().innerText()).includes('answer'), await dlg().innerText());
-  for (const l of ['road access', 'flood', 'boundary']) await dlg().getByLabel(l).selectOption('yes');
+  for (const l of ['road access', 'flood', 'boundary', 'possession', 'khas']) await dlg().getByLabel(l).selectOption('yes');
   await dlg().getByLabel('Suitability score').fill('80'); await dlg().getByLabel('Is the site suitable').selectOption('yes'); await saveDlg('Save result');
   ok('photo required', (await dlg().innerText()).includes('at least one photo')); await p.keyboard.press('Escape'); await wait(300);
   await p.locator('main label').filter({ hasText: 'Add photo' }).locator('input').setInputFiles(png); await wait(1200);
   await btn('Get GPS and enter the result').click(); await p.waitForSelector('dialog[open]');
-  for (const l of ['road access', 'flood', 'boundary']) await dlg().getByLabel(l).selectOption('yes');
+  for (const l of ['road access', 'flood', 'boundary', 'possession', 'khas']) await dlg().getByLabel(l).selectOption('yes');
   await dlg().getByLabel('Suitability score').fill('80'); await dlg().getByLabel('Is the site suitable').selectOption('yes'); await saveDlg('Save result');
   ok('visit saved', (await main()).includes('Suitable'), await toast());
   await btn('Approve').click(); await wait(1000); ok('approved', (await main()).includes('Approved'));

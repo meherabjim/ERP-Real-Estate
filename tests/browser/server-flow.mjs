@@ -27,7 +27,9 @@ const btn = (p, n) => p.getByRole('button', { name: n, exact: true });
 const dlg = (p) => p.locator('dialog[open]').last();
 const save = async (p, n = 'Save') => { await dlg(p).getByRole('button', { name: n, exact: true }).click(); await p.waitForFunction(() => !document.querySelector('dialog[open]')); await p.waitForTimeout(600); };
 const agree = async (p) => {
-  await p.waitForSelector('main section input[type=checkbox]');
+  // Someone who agreed on the sign-up form goes straight in. Only an account without that agreement sees this page.
+  await p.waitForFunction(() => document.querySelector('[data-app]') || document.querySelector('main section input[type=checkbox]'));
+  if (await p.locator('[data-app]').count()) return;
   for (const x of await p.locator('main input[type=checkbox]').all()) await x.check();
   await p.locator('main button.btn-primary').click();
 };
@@ -47,10 +49,11 @@ await group('admin', async () => {
 });
 await group('a customer in another browser', async () => {
   await U.goto(base); await U.waitForSelector('#auth-user'); await U.screenshot({ path: 'sf-login.png' });
-  // On the real site, this is the login button, so a user always enters with their own account.
-  const userButton = btn(U, 'Enter as user'); const adminButton = btn(U, 'Enter as admin');
-  ok('the user button is above the admin button', await userButton.count() === 1 && (await userButton.boundingBox()).y < (await adminButton.boundingBox()).y);
-  await userButton.click(); await U.waitForTimeout(700);
+  // One login for everyone, and no admin button: the admin logs in with their own email and password.
+  const loginButton = btn(U, 'Log in').last();
+  ok('the login page has no admin button, and anyone can create an account', await btn(U, 'Enter as admin').count() === 0
+    && await U.getByText('New account', { exact: true }).count() === 1);
+  await loginButton.click(); await U.waitForTimeout(700);
   ok('it does not let anyone in without a login', await U.locator('[data-app]').count() === 0);
   await U.getByText('New account', { exact: true }).click();
   await U.fill('#auth-name', 'করিম উদ্দিন'); await U.fill('#auth-name_en', 'Karim Uddin'); await U.fill('#auth-email', 'karim@example.com'); await U.fill('#auth-password', 'customer-pass-1');
@@ -132,8 +135,8 @@ await group('the admin sets a password, and the button stops opening the account
   await dlg(A).getByRole('button', { name: 'Save', exact: true }).click(); await A.waitForTimeout(500); ok('two different passwords are refused', (await dlg(A).innerText()).includes('not the same'));
   await pw.nth(1).fill('owner-pass-123'); await save(A);
   await btn(A, 'Log out').click(); await A.waitForSelector('#auth-user'); await A.waitForTimeout(600);
-  await btn(A, 'Enter as admin').click(); await A.waitForSelector('text=Admin login'); await A.waitForTimeout(500);
-  ok('the button now opens the password page', await A.locator('[data-app]').count() === 0 && await btn(A, 'Enter as admin').count() === 0);
+  await A.goto(`${base}/admin`); await A.waitForSelector('text=Admin login'); await A.waitForTimeout(500);
+  ok('with a password set, there is no button, only the password page', await A.locator('[data-app]').count() === 0 && await btn(A, 'Enter as admin').count() === 0);
   await A.fill('#auth-user', 'owner@example.com'); await A.fill('#auth-password', 'owner-pass-123'); await A.locator('form button[type=submit]').click(); await A.waitForSelector('[data-app=office]');
   ok('the admin can log in with the new details', true);
   let dirty = '';

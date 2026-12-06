@@ -771,3 +771,21 @@ describe('only the admin uses the real website', () => {
     }
   });
 });
+
+describe('signing up', () => {
+  it('the one checkbox on the sign-up form records the agreement, so the terms are not asked again', async () => {
+    const db = await openServerDatabase(folder(), FILE_KEY);
+    const app = await start(db);
+    try {
+      const agreed = app.browser();
+      await agreed.post('sign-up', { ...person('agreed'), agree: true });
+      expect((await agreed.post('rpc', { name: 'my_profile', args: {} })).body.data.has_consent).toBe(true);
+      const other = app.browser();
+      await other.post('sign-up', person('notyet'));
+      expect((await other.post('rpc', { name: 'my_profile', args: {} })).body.data.has_consent).toBe(false);
+    } finally {
+      await app.stop();
+      await db.close();
+    }
+  });
+});
