@@ -58,7 +58,7 @@ export function PrefButtons() {
   );
 }
 
-/** Whether this website holds made-up data: the separate showcase, or the developers' test version. */
+/** Whether this website holds made-up data: only the developers' test version in the browser. */
 /** Shown in a tab that still has the old version of the site. It reloads only when the button is pressed. */
 export function NewVersion() {
   const { tr } = useApp();
@@ -92,9 +92,8 @@ export function NewVersion() {
 
 export function useMadeUp() {
   const { backend } = useApp();
-  const result = useData(backend.isShowcase ? 'showcase' : null, (b) => b.isShowcase!());
-  // This is undefined until the server answers. Ask for real details only when it is false.
-  return backend.mode === 'demo' || (backend.isShowcase ? result.data : false);
+  // Only the developers' test version in the browser holds made-up data.
+  return backend.mode === 'demo';
 }
 
 /** Never appears on the real website. It stops made-up people, prices and photos from being mistaken for real ones. */

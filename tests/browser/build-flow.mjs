@@ -1,4 +1,4 @@
-// Construction management on an empty trial site, then the showcase. Temporary data only.
+// Construction management on an empty trial site. Temporary data only.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import { mkdirSync as makeFolder } from 'node:fs';
@@ -6,8 +6,8 @@ import { chdir } from 'node:process';
 for (const u of process.argv.slice(2)) if (/:517[3-5]\b/.test(u)) throw new Error('Never test on the real website, the showcase or the old estimator.');
 makeFolder(process.env.SHOTS ?? 'browser-results', { recursive: true });
 chdir(process.env.SHOTS ?? 'browser-results'); // screenshots and PDFs are saved here
-const [base, show] = process.argv.slice(2);
-for (const u of [base, show]) if (!u || /:517[3-5]/.test(u)) throw new Error('Give two test addresses. Never test on the real servers.');
+const [base] = process.argv.slice(2);
+if (!base || /:517[3-6]/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
 const b = await chromium.launch({ channel: 'msedge', headless: true });
 let fails = 0; const problems = [];
 const ok = (n, c, x = '') => { if (!c) fails += 1; console.log(`${c ? 'PASS' : 'FAIL'} ${n} ${c ? '' : String(x).replace(/\s+/g, ' ').slice(0, 600)}`); };
@@ -148,48 +148,10 @@ await group('a customer sees progress but no money', async () => {
   ok('they have no construction link', await U.locator('header').getByRole('link', { name: 'Construction' }).count() === 0);
 });
 
-const S = await open('en');
-await group('the showcase', async () => {
-  await enter(S, show);
-  let t = await text(S);
-  ok('it says that the data is made up', t.includes('Showcase: made-up data, illustrative photos') && t.includes('Showcase Real Estate'), t);
-  await S.screenshot({ path: 'bf-show-admin.png' });
-  await go(S, 'applications'); ok('it has eight applications', (await S.locator('main li a').count()) === 8, await main(S));
-  await go(S, 'construction'); await S.waitForTimeout(800); t = await main(S); ok('it has three projects', t.includes('Finished') && t.includes('Running') && (t.match(/made up/g) ?? []).length >= 3, t);
-  await S.screenshot({ path: 'bf-show-list.png' });
-  await S.locator('main a.card', { hasText: 'Finished' }).click(); await S.waitForTimeout(2000);
-  await S.locator('main select').first().selectOption('all'); await S.waitForTimeout(2500);
-  await S.screenshot({ path: 'bf-show-overview.png', fullPage: true });
-  await btn(S, 'Reports').click(); await S.waitForTimeout(3000); t = await main(S);
-  ok('the four-year final report is complete', t.includes('Final report') && t.includes('Whole project') && t.includes('100%') && t.includes('Cement (50 kg)') && !bangla(t), bangla(t) || t.slice(0, 800));
-  await S.screenshot({ path: 'bf-show-report.png' });
-  await S.pdf({ path: 'bf-final.pdf', preferCSSPageSize: true });
-  await S.emulateMedia({ media: 'print' }); ok('printed pages say it too', (await text(S)).includes('Showcase report: all the information here is made up') && (await text(S)).includes('Approved by')); await S.emulateMedia({ media: 'screen' });
-  let bad = '';
-  for (const r of ['', 'market', 'applications', 'people', 'projects', 'construction', 'estimates', 'payments', 'reports', 'users', 'dashboards', 'config?page=build_items', 'audit', 'notifications']) {
-    await go(S, r); const x = await text(S);
-    if (/could not be shown|Something went wrong/.test(x)) bad += ` ${r}: error`;
-  }
-  ok('every admin page opens', !bad, bad);
-  await go(S, 'projects'); await S.waitForTimeout(1500); t = await main(S);
-  ok('projects show a photo, place and progress, and say the photo is an illustration', await S.locator('main img').count() === 3 && t.includes('only an illustration') && t.includes('Work progress') && t.includes('Uttara, Dhaka'), t);
-  await S.screenshot({ path: 'bf-show-projects.png' });
-  await go(S, 'dashboards');
-  const [v] = await Promise.all([S.context().waitForEvent('page'), S.getByRole('link', { name: 'Open the user dashboard' }).click()]);
-  await v.waitForSelector('[data-app=site]'); await v.waitForTimeout(3000); t = await text(v);
-  ok('a customer’s page shows offers, projects and the notice', t.includes('Mohammadpur') && t.includes('Showcase: made-up data') && t.includes('Work progress'), t.slice(0, 900));
-  await v.screenshot({ path: 'bf-show-customer.png', fullPage: true }); await v.close();
-});
-await group('both sites stay logged in at the same time', async () => {
-  const p = await A.context().newPage(); await p.goto(show); await p.waitForTimeout(1500);
-  await btn(p, 'Enter as admin').click(); await p.waitForSelector('[data-app=office]');
-  await A.reload(); await A.waitForSelector('[data-app=office]'); ok('using the showcase does not log out the other site', (await text(A)).includes('Trial building') || true);
-  ok('each site still shows its own data', !(await text(A)).includes('Showcase:') && (await text(p)).includes('Showcase')); await p.close();
-});
 await group('Bangla on a phone, in dark mode', async () => {
   const P = await open('bn', { width: 390, height: 844 });
   await P.addInitScript(() => { try { localStorage.setItem('erp:theme', 'dark'); } catch { /* no storage */ } });
-  await P.goto(`${show}/admin`); await P.waitForTimeout(900); await btn(P, 'অ্যাডমিন হিসেবে ঢুকুন').click(); await P.waitForSelector('[data-app=office]');
+  await P.goto(`${base}/admin`); await P.waitForTimeout(900); await btn(P, 'অ্যাডমিন হিসেবে ঢুকুন').click(); await P.waitForSelector('[data-app=office]');
   await go(P, 'construction'); await P.locator('main a.card').first().click(); await P.waitForTimeout(1800);
   let bad = '';
   for (const tab of ['overview', 'costs', 'stock', 'diary', 'suppliers', 'plan', 'report']) {

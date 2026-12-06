@@ -9,7 +9,6 @@
   "scripts": {
     "start": "npm run build:server && npm run serve",
     "serve": "node dist-server/main.js",
-    "showcase": "node dist-server/main.js --showcase",
     "add-admin": "node dist-server/main.js --add-admin",
     "restore": "node dist-server/main.js --restore",
     "dev": "vite",

@@ -1,10 +1,10 @@
 // The one user dashboard: the newest project, investing, flats, all applications, and masked personal details.
-// node user-flow.mjs <address of an empty trial site> <address of a trial showcase>. Fake data only.
+// node user-flow.mjs <address of an empty trial site>. Fake data only.
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
-const [base, show] = process.argv.slice(2);
-for (const u of [base, show]) if (!u || /:517[3-5]\b/.test(u)) throw new Error('Give two trial addresses. Never test on the real website or the showcase.');
+const [base] = process.argv.slice(2);
+if (!base || /:517[3-6]/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
 const SHOTS = process.env.SHOTS ?? 'browser-results';
 mkdirSync(SHOTS, { recursive: true });
 const b = await chromium.launch({ channel: 'msedge', headless: true });
@@ -272,24 +272,10 @@ await group('the admin opens the user dashboard directly', async () => {
   await w.close();
 });
 
-await group('one press opens the user dashboard on the showcase', async () => {
-  const V = await open();
-  await V.goto(show); await btn(V, 'Enter as user').waitFor();
-  ok('the user button is above the admin button', (await btn(V, 'Enter as user').boundingBox()).y < (await btn(V, 'Enter as admin').boundingBox()).y);
-  await V.screenshot({ path: `${SHOTS}/login.png` });
-  await btn(V, 'Enter as user').click(); await V.waitForSelector('[data-app=site]'); await V.waitForTimeout(3500);
-  const t = await main(V);
-  ok('it opens the dashboard of a made-up user, with flats to buy', t.includes('made up') && t.includes('Flats and shops for sale') && t.includes('No investment needed') && !bangla(t), bangla(t) || t.slice(0, 500));
-  await V.screenshot({ path: `${SHOTS}/showcase-dashboard.png`, fullPage: true });
-  await V.getByRole('link', { name: /Flat 5A.*: apply to buy/ }).click(); await V.waitForTimeout(1800);
-  await dlg(V).getByRole('checkbox').check(); await save(V, 'Send application');
-  ok('they can really apply to buy a flat, without investing', (await main(V)).includes('You have applied'));
-});
-
-await group('the showcase, in Bangla on a phone in dark mode', async () => {
+await group('the user dashboard, in Bangla on a phone in dark mode', async () => {
   const P = await open('bn', { width: 390, height: 844 }, 'dark');
-  await enter(P, show, 'অ্যাডমিন হিসেবে ঢুকুন');
-  await P.goto(`${show}/?view=landowner`); await P.waitForSelector('[data-app=site]'); await P.waitForTimeout(3500);
+  await enter(P, base, 'অ্যাডমিন হিসেবে ঢুকুন');
+  await P.goto(`${base}/?view=landowner`); await P.waitForSelector('[data-app=site]'); await P.waitForTimeout(3500);
   let bad = '';
   for (const r of ['', 'flats', 'market?show=invest', 'projects', 'portfolio', 'property']) {
     await go(P, r); await P.waitForTimeout(800);

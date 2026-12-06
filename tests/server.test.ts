@@ -483,23 +483,6 @@ describe('rules checked by the server, not only by the screens', () => {
   });
 });
 
-describe('the link to the showcase', () => {
-  it('is given only to an admin who is using this computer', async () => {
-    const db = await openServerDatabase(folder());
-    const app = await start(db, { findShowcase: async () => 5175 });
-    const admin = app.browser();
-    const customer = app.browser();
-    expect((await customer.post('showcase-port')).body.error).toBe('not_signed_in');
-    await admin.post('setup', ADMIN);
-    await customer.post('sign-up', person('show'));
-    expect((await admin.post('showcase-port')).body.data).toBe(5175);
-    expect((await admin.post('showcase-port', {}, { 'X-Forwarded-For': '203.0.113.5' })).body.data).toBe(null);
-    expect((await customer.post('showcase-port')).body.error).toBe('access_denied');
-    await app.stop();
-    await db.close();
-  });
-});
-
 describe('the admin button', () => {
   it('opens the admin until they choose a password, and is off when others can reach the site', async () => {
     const db = await openServerDatabase(folder());
@@ -589,21 +572,6 @@ describe('an admin account prepared in advance', () => {
       await addAdmin(db, 'b@example.com', 'দ্বিতীয়', 'Second');
       expect((await one.post('setup-status')).body.data.ready).toBeUndefined(); // the app cannot know which one is theirs
       expect((await one.post('claim', { ready: true, password: 'my-own-pass-1' })).body.error).toBe('not_found');
-    } finally {
-      await app.stop();
-      await db.close();
-    }
-  });
-
-  it('is never offered on the showcase, where nobody can set a real email', async () => {
-    const db = await openServerDatabase(folder());
-    const app = await start(db, { showcase: true });
-    try {
-      const one = app.browser();
-      await one.post('enter');
-      await addAdmin(db, 'a@example.com', 'প্রথম', 'First');
-      expect((await one.post('setup-status')).body.data).toEqual({ needed: false, button: true, mine: true, user: false });
-      expect((await one.post('claim', { email: 'me@example.com', password: 'my-own-pass-1' })).body.error).toBe('access_denied');
     } finally {
       await app.stop();
       await db.close();
@@ -735,38 +703,6 @@ describe('saved data', () => {
     const saved = readdirSync(join(dir, 'backups')).sort();
     expect(saved).toHaveLength(14);
     expect(saved[0]).toBe('erp-2030-01-03.tar.gz');
-  });
-});
-
-describe('the user button', () => {
-  const made = async (db: PGlite) => createEngine(db, PHONE_DOMAIN).createAccount('tenant@showcase.invalid', 'a-long-test-password', 'কাল্পনিক', 'Made up');
-
-  it('opens the made-up user on the showcase, only from this computer, and never as an admin', async () => {
-    const db = await openServerDatabase(folder());
-    const app = await start(db, { showcase: true });
-    const visitor = app.browser();
-    expect((await visitor.post('setup-status')).body.data.user).toBe(false); // the account is not there yet
-    expect((await visitor.post('enter-user')).body.data).toBe(false);
-    const id = await made(db);
-    const proxied = { 'X-Forwarded-For': '203.0.113.5' };
-    expect((await visitor.post('setup-status', {}, proxied)).body.data.user).toBe(false);
-    expect((await visitor.post('enter-user', {}, proxied)).body.data).toBe(false);
-    expect((await visitor.post('session')).body.data).toBe(null);
-    expect((await visitor.post('setup-status')).body.data.user).toBe(true);
-    expect((await visitor.post('enter-user')).body.data).toBe(true);
-    expect((await visitor.post('session')).body.data).toBe(id);
-    expect((await visitor.post('rpc', { name: 'my_profile', args: {} })).body.data.role).toBe('landowner');
-    await db.query(`update public.profiles set active = false where id = $1`, [id]);
-    expect((await app.browser().post('enter-user')).body.data).toBe(false);
-  });
-
-  it('never works on the real site, even if an account has that address', async () => {
-    const db = await openServerDatabase(folder());
-    await made(db);
-    const visitor = (await start(db, { adminButton: true })).browser();
-    expect((await visitor.post('setup-status')).body.data.user).toBeFalsy();
-    expect((await visitor.post('enter-user')).body.data).toBe(false);
-    expect((await visitor.post('session')).body.data).toBe(null);
   });
 });
 

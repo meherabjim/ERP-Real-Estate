@@ -1,10 +1,10 @@
 // Separate duties, purchase requests, contractors' bills, flats and rent, in real browsers with separate logins.
-// node approvals-flow.mjs <address of an empty trial site> <address of a trial showcase>
+// node approvals-flow.mjs <address of an empty trial site>
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
-const [base, show] = process.argv.slice(2);
-for (const u of [base, show]) if (!u || /:517[3-5]\b/.test(u)) throw new Error('Give two trial addresses. Never test on the real website or the showcase.');
+const [base] = process.argv.slice(2);
+if (!base || /:517[3-6]/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
 const SHOTS = process.env.SHOTS ?? 'browser-results';
 mkdirSync(SHOTS, { recursive: true });
 const b = await chromium.launch({ channel: 'msedge', headless: true });
@@ -292,23 +292,10 @@ await group('the admin can see each person’s dashboard, but change nothing', a
   await v.close();
 });
 
-await group('the showcase has an example of everything', async () => {
-  const S = await open();
-  await enter(S, show);
-  let t = await main(S);
-  ok('the dashboard shows waiting work, construction, flats and rent', /Purchase requests\s+1/.test(t) && /Contractor bills\s+1/.test(t) && t.includes('Flats and rent') && t.includes('Total cost, all projects'), t);
-  await S.screenshot({ path: `${SHOTS}/showcase-home.png`, fullPage: true });
-  await S.locator('main a[href*="tab="]', { hasText: /Purchase requests\s*\d+\s*$/ }).click(); await S.waitForTimeout(2000); t = await main(S);
-  ok('it has waiting, approved and refused requests', ['Waiting for approval', 'Approved', 'Not approved', 'left to buy'].every((x) => t.includes(x)), t);
-  await go(S, 'property'); t = await main(S);
-  ok('it has free, rented and draft examples', t.includes('Free') && t.includes('Rented') && t.includes('Draft') && t.includes('৳95,00,000'), t);
-  await S.screenshot({ path: `${SHOTS}/showcase-property.png`, fullPage: true });
-});
-
 await group('Bangla on a phone, in dark mode', async () => {
   const P = await open('bn', { width: 390, height: 844 });
   await P.addInitScript(() => { try { localStorage.setItem('erp:theme', 'dark'); } catch { /* no storage */ } });
-  await enter(P, show, 'অ্যাডমিন হিসেবে ঢুকুন');
+  await enter(P, base, 'অ্যাডমিন হিসেবে ঢুকুন');
   let bad = '';
   const check = async (name) => {
     const t = await main(P);

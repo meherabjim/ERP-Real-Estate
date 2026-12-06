@@ -1,3 +1,4 @@
+import { BackendError } from '../backend/types';
 /** Formats use English digits, Bangladesh dates (DD/MM/YYYY) and Dhaka time. */
 const dateTime = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Dhaka', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -61,4 +62,14 @@ export function saveBlob(blob: Blob, name: string) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** A quantity of material, with up to 3 decimals. */
+export const formatQuantity = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 }).format(n);
+
+/** Reads a number typed in a form, or refuses with the given error. */
+export function requireNumber(value: unknown, code: string): number {
+  const n = parseNumber(value);
+  if (n === null) throw new BackendError(code);
+  return n;
 }

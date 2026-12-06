@@ -20,12 +20,8 @@ export interface ServerOptions {
   proxy: boolean;
   /** The admin button works without a password. Only for a site that nobody else can reach. */
   adminButton: boolean;
-  /** True for the separate website with made-up data. It always says so on every page. */
-  showcase?: boolean;
   /** Only the admin uses the site: nobody can create or activate an account. */
   adminOnly?: boolean;
-  /** Finds the showcase running on this computer. Only for a site that nobody else can reach. */
-  findShowcase?: () => Promise<number | null>;
   /** True when an SMS company is connected. */
   sms: boolean;
   /** Checked soil report data. Each file names the exact PDF it belongs to. */
@@ -36,8 +32,6 @@ export interface ServerOptions {
 
 /** For accounts that log in with a phone number. ".invalid" can never be a real address. */
 export const PHONE_DOMAIN = 'phone.invalid';
-/** A made-up person with records of their own. The user button opens this account, only in the showcase. */
-const SHOWCASE_USER = 'tenant@showcase.invalid';
 /** The account that the admin button opens. Its password is random and nobody knows it. */
 const BUTTON_ADMIN = 'admin@button.invalid';
 const ROUNDS = 10;
@@ -137,8 +131,7 @@ export const maskEmail = (email: string) => email.replace(/^(.)[^@]*/, '$1***');
 interface ReadyAdmin { id: string; email: string; name: string; name_en: string; phone: boolean; nid: boolean }
 
 export function createApp(db: PGlite, options: ServerOptions): RequestListener {
-  // Browsers share cookies between ports, so the showcase uses another name and cannot log anyone out of the real site.
-  const COOKIE = options.showcase ? 'erp_showcase' : 'erp_session';
+  const COOKIE = 'erp_session';
   const engine = createEngine(db, PHONE_DOMAIN, ROUNDS);
   const limits = new Limiter();
 
@@ -193,13 +186,6 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
       button: here && options.adminButton && (rows.length === 0 || behindButton?.active === true),
     };
   }
-  /** The real site never has this: everyone there uses their own account. */
-  async function showcaseUser(req: IncomingMessage): Promise<string | null> {
-    if (!options.showcase || !onThisComputer(req)) return null;
-    const { rows } = await db.query<{ id: string }>(
-      `select p.id from public.profiles p join auth.users u on u.id = p.id where u.email = $1 and p.active and p.role = 'landowner'`, [SHOWCASE_USER]);
-    return rows[0]?.id ?? null;
-  }
   /** Addresses ending in ".invalid" belong to the server: phone logins and the admin button. */
   const realEmail = (value: unknown) => {
     const email = text(value, 254).trim().toLowerCase();
@@ -244,15 +230,9 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
 
   const actions: Record<string, (c: Context) => Promise<unknown>> = {
     session: async (c) => c.user,
-    info: async () => ({ showcase: options.showcase === true }),
-    async 'showcase-port'(c): Promise<number | null> {
-      await requireAdmin(c);
-      return options.findShowcase && onThisComputer(c.req) ? options.findShowcase() : null;
-    },
     async 'setup-status'(c): Promise<SetupStatus> {
       const { id, needed, button } = await adminState(c.req);
       const mine = id !== undefined && id === c.user;
-      if (options.showcase) return { needed, button, mine, user: await showcaseUser(c.req) !== null };
       const only = options.adminOnly ? { adminOnly: true } : {};
       if (!mine) return { needed, button, mine, ...only };
       const { rows } = await db.query<ReadyAdmin>(READY);
@@ -278,17 +258,10 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
       await startSession(c.req, c.res, id ?? await createFirstAdmin(db, BUTTON_ADMIN, randomBytes(32).toString('base64url'), 'অ্যাডমিন', 'Admin'));
       return true;
     },
-    async 'enter-user'(c) {
-      const id = await showcaseUser(c.req);
-      if (!id) return false;
-      await startSession(c.req, c.res, id);
-      return true;
-    },
     async claim(c) {
       const user = signedIn(c);
       const { id } = await adminState(c.req);
-      // Nobody's real email or password belongs in the showcase.
-      if (user !== id || options.showcase) throw new BackendError('access_denied');
+      if (user !== id) throw new BackendError('access_denied');
       // With no email, they get the one prepared account. The browser only has its masked email.
       let email: string;
       if (c.body.ready === true) {

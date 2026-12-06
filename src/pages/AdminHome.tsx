@@ -17,7 +17,7 @@ import type { PileValue, Question, SoilReport } from '../soil/model';
 
 const MonthChart = lazy(() => import('../components/MonthChart'));
 
-/** `showSteps` is false on the showcase, where nobody should enter real information. */
+/** `showSteps` is false in the test version, where nobody should enter real information. */
 export default function AdminHome({ showSteps }: { showSteps: boolean }) {
   const { tr, pair } = useApp();
   const result = useData('summary', async (b) => {
@@ -157,12 +157,11 @@ function Trend({ title, rows }: { title: string; rows: { month: string; spent: n
   );
 }
 
-/** Short first steps, with a link to the showcase. They disappear once they are all done. */
+/** Short first steps. They disappear once they are all done. */
 function FirstSteps({ projects, building, units }: { projects: number; building: boolean; units: number }) {
-  const { backend, tr } = useApp();
+  const { tr } = useApp();
   const company = useCompany();
   const estimates = useData('first-steps', (b) => b.select('estimates', { limit: 1 })).data;
-  const showcase = useData(backend.showcasePort ? 'showcase-port' : null, (b) => b.showcasePort!()).data;
   if (!estimates) return null;
   const steps: [string, string, boolean][] = [
     [tr('কোম্পানির তথ্য দিন', 'Add the company details'), '/config?page=company_profile', company.ready],
@@ -176,9 +175,6 @@ function FirstSteps({ projects, building, units }: { projects: number; building:
   return (
     <Card
       title={tr('শুরু করুন', 'Get started')} subtitle={tr(`${steps.length}টির মধ্যে ${done}টি হয়েছে`, `${done} of ${steps.length} done`)}
-      action={showcase && (
-        <a className="btn" href={`http://${window.location.hostname}:${showcase}/`} target="_blank" rel="noreferrer">{tr('ভরা অবস্থায় কেমন দেখায়: প্রদর্শনী খুলুন', 'See it filled in: open the showcase')}</a>
-      )}
     >
       <div className="mb-4 h-2 rounded-full bg-sunken" role="progressbar" aria-label={tr('শুরুর কাজের অগ্রগতি', 'First steps done')} aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}>
         <div className="h-full rounded-full bg-good" style={{ width: `${(done / steps.length) * 100}%` }} />

@@ -16,7 +16,6 @@ export async function viewBackend(real: Backend, target: ViewTarget): Promise<Ba
   return {
     mode: real.mode,
     viewing: true,
-    isShowcase: real.isShowcase,
     userId: async () => view.userId,
     onAuthChange: (fn) => real.onAuthChange(fn),
     signIn: refuse,

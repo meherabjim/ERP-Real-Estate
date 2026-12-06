@@ -53,8 +53,6 @@ export function createServerBackend(): Backend {
     sendResetCode: (email) => call('reset-request', { email }),
     resetPassword: (email, code, password) => call('reset-password', { email, code, password }),
     createResetCode: (user, reason) => call('reset-code', { user, reason }),
-    isShowcase: async () => (await call<{ showcase: boolean }>('info')).showcase,
-    showcasePort: () => call<number | null>('showcase-port'),
     async viewAs(target) {
       const { id, user } = await call<{ id: string; user: string }>('view-start', { ...target });
       return {
@@ -81,11 +79,6 @@ export function createServerBackend(): Backend {
       status: () => call<SetupStatus>('setup-status'),
       async enter() {
         const entered = await call<boolean>('enter');
-        if (entered) changed();
-        return entered;
-      },
-      async enterUser() {
-        const entered = await call<boolean>('enter-user');
         if (entered) changed();
         return entered;
       },

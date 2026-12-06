@@ -66,7 +66,7 @@ function LoginCard() {
   const real = useMadeUp() === false;
   const status = useData('setup-status', async (b) => b.setup?.status() ?? null);
   if (status.data === undefined && !status.error) return null;
-  // Nobody's real email or password belongs in the showcase.
+  // Nobody's real email or password belongs in the test version.
   if (status.data?.mine) return real ? <ClaimLogin status={status.data} /> : null;
   const password = { type: 'password', autoComplete: 'new-password', required: true, full: true } as const;
   return (

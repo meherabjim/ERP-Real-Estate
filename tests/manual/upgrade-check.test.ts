@@ -1,5 +1,5 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
-// Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database and showcase/database.
+// Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
 // This version checks migration 2200: the admin-button account becomes the one admin again, and any other admin a switched-off user.
 // Only profiles, the audit log and login sessions may change, nothing is lost except sessions of switched-off accounts, exactly one active admin
 // remains and it is the admin-button account, and everyone else keeps the same permissions. For a later update, list the tables that may change.
@@ -28,7 +28,7 @@ async function read(db: PGlite, old?: Shape): Promise<Shape> {
   }
   return out;
 }
-for (const name of ['real', 'showcase']) {
+for (const name of ['real']) {
   it.skipIf(!process.env.COPIES)(name, async () => {
     const db = await openDatabase(join(base, name, 'database'));
     const walls = async () => (await db.query<{ id: string; inputs: any }>('select id, inputs from public.estimates order by id')).rows;
@@ -59,7 +59,7 @@ for (const name of ['real', 'showcase']) {
     expect(await keptRights()).toBe(keptBefore);
     expect(changed.filter((c) => !/^(public\.(profiles|audit_log)|auth\.sessions) /.test(c))).toEqual([]);
     expect((await db.query<any>(`select count(*)::int as n from public.profiles where role = 'super_admin' and active`)).rows[0].n).toBe(1);
-    // Where the admin-button account exists, it is the admin. The showcase has none, so nothing changes there.
+    // Where the admin-button account exists, it is the admin. Without it, nothing changes.
     const button = (await db.query<any>(`select p.role, p.active from public.profiles p join auth.users u on u.id = p.id where u.email = 'admin@button.invalid'`)).rows[0];
     if (button) expect(button).toEqual({ role: 'super_admin', active: true });
     else expect(changed).toEqual([]);

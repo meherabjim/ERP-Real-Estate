@@ -23,7 +23,7 @@ export interface KeyOptions {
 
 /**
  * Reads the key that encrypts phone numbers, NIDs and bank details. It comes from an environment variable
- * (ERP_ENCRYPTION_KEY, or ERP_SHOWCASE_ENCRYPTION_KEY for the showcase). Without it, the key file next to
+ * (ERP_ENCRYPTION_KEY). Without it, the key file next to
  * the database is used, unless the variable is required: then null is returned, and the app refuses to
  * save or show those details. Neither the database nor its backups contain the key. If it is lost, those
  * details can never be read again. The key is never printed.

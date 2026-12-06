@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { HardHat, Home, Landmark, MapPinned, ShieldCheck, UserCog, UserRound, type LucideIcon } from 'lucide-react';
+import { HardHat, Home, Landmark, MapPinned, ShieldCheck, UserCog, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { BackendError, type SetupStatus } from '../backend/types';
 import type { LegalDoc } from '../lib/models';
@@ -27,27 +27,6 @@ function LegalText({ doc }: { doc: LegalDoc }) {
       )}
       <p className="text-sm whitespace-pre-line">{lang === 'bn' ? doc.body_bn : doc.body_en}</p>
     </>
-  );
-}
-
-/** Opens the user dashboard straight away. Only in the showcase, with a made-up person's account. */
-function UserButton() {
-  const { backend, tr, notify, explain } = useApp();
-  const navigate = useNavigate();
-  return (
-    <ActionButton
-      className="btn btn-primary min-h-12! w-full text-base!"
-      onClick={async () => {
-        try {
-          if (await backend.setup!.enterUser()) navigate('/', { replace: true });
-          else notify(tr('এখন এভাবে ঢোকা যাচ্ছে না। লগইন করুন।', 'This is not available now. Please log in.'), 'bad');
-        } catch (e) {
-          notify(explain(e), 'bad');
-        }
-      }}
-    >
-      <UserRound size={20} aria-hidden />{tr('ইউজার হিসেবে ঢুকুন', 'Enter as user')}
-    </ActionButton>
   );
 }
 
@@ -119,12 +98,11 @@ export default function AuthPage({ setup }: { setup: SetupStatus | null }) {
           ['activate', tr('অ্যাকাউন্ট চালু করুন', 'Activate account')],
         ]}
       />}
-      {tab === 'login' && <Login asUser={!setup?.user && !setup?.adminOnly} onForgot={() => setTab('reset')} />}
+      {tab === 'login' && <Login asUser={!setup?.adminOnly} onForgot={() => setTab('reset')} />}
       {tab === 'reset' && <ResetPassword onDone={() => setTab('login')} />}
       {tab === 'register' && !setup?.adminOnly && <Register onDone={() => setTab('login')} />}
       {tab === 'activate' && !setup?.adminOnly && <Activate onDone={() => setTab('login')} />}
       <div className="mt-5 grid gap-3 border-t border-line pt-5">
-        {setup?.user && <UserButton />}
         <AdminButton setup={setup} />
       </div>
     </AuthFrame>

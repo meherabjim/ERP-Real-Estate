@@ -37,10 +37,6 @@ export interface Backend {
   inbox?: () => Promise<InboxMessage[]>;
   /** Creates a short-lived password code for someone, for an admin to pass on. */
   createResetCode?: (user: string, reason: string) => Promise<{ code: string; login: string }>;
-  /** True for the separate website with made-up data. */
-  isShowcase?: () => Promise<boolean>;
-  /** The port of the showcase, if it is running on the same computer. Only for admins, on this computer. */
-  showcasePort?: () => Promise<number | null>;
   /** True while an admin is looking at someone else's dashboard. Nothing can be changed then. */
   viewing?: boolean;
   /** Lets an admin read the website as someone else. Only on the project's own server. */
@@ -55,8 +51,6 @@ export interface Backend {
     createAdmin(name: string, nameEn: string, email: string, password: string): Promise<void>;
     /** Opens the admin account without a password, only while `status().button` is true. */
     enter(): Promise<boolean>;
-    /** Opens the showcase's made-up user, only while `status().user` is true. */
-    enterUser(): Promise<boolean>;
     /** Gives the account behind the admin button its own email and password. This turns the button off. */
     /** A null email means the account in `ready`. */
     claim(email: string | null, password: string): Promise<void>;
@@ -76,8 +70,6 @@ export interface SetupStatus {
   needed: boolean;
   /** The admin button works without a password. Never true unless the site runs only on this computer. */
   button: boolean;
-  /** The user button opens a made-up user's account. Only in the showcase. */
-  user?: boolean;
   /** The current user is the account behind the admin button. */
   mine: boolean;
   /** Only the admin uses the site, so nobody can create or activate an account. */

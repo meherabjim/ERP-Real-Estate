@@ -19,7 +19,7 @@ import {
   allPeriod, BUILD_STATUS, CATEGORIES, DUTIES, ESTIMATE_ITEMS, GATES, MONTHS, monthPeriod, PAID_BY, plannedProgress, WORK_GATES, yearPeriod,
   type BuildItem, type BuildPlan, type BuildReport, type BuildStage, type Category, type Duty, type Entries, type GateSign, type Period, type Supplier,
 } from '../lib/build';
-import { downloadCsv, formatDate, formatMoney, formatNumber, parseNumber, today } from '../lib/format';
+import { downloadCsv, formatDate, formatMoney, formatNumber, formatQuantity, parseNumber, today } from '../lib/format';
 import type { Estimate, FileRow, Profile, Project } from '../lib/models';
 
 const MonthChart = lazy(() => import('../components/MonthChart'));
@@ -37,7 +37,6 @@ type Dialog =
   | { kind: 'plan' | 'planned' | 'team' | 'limit' | 'close' };
 
 /** A quantity with up to three decimal places. */
-const quantity = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 }).format(n);
 const amount = (value: unknown, code: string) => {
   const n = parseNumber(value);
   if (n === null) throw new BackendError(code);
@@ -391,7 +390,7 @@ function Costs({ entries, data, report: r, ...rest }: TabProps & { entries: Entr
                 <tr key={c.id} className={c.reversed || c.reverses ? 'text-muted' : ''}>
                   <td className="whitespace-nowrap">{formatDate(c.day)}<span className="block text-xs text-muted">{c.ref_no}</span></td>
                   <td><b className="font-medium">{names.item(c.item_key)}</b><span className="block text-xs text-muted">{[names.stage(c.stage_id), c.note].filter(Boolean).join(' · ')}</span></td>
-                  <td className="num whitespace-nowrap">{quantity(c.quantity)} {names.unit(c.item_key)}</td><td className="num">{formatMoney(c.unit_price)}</td>
+                  <td className="num whitespace-nowrap">{formatQuantity(c.quantity)} {names.unit(c.item_key)}</td><td className="num">{formatMoney(c.unit_price)}</td>
                   <td className="num font-semibold">{formatMoney(c.amount)}</td>
                   <td>{names.supplier(c.supplier_id) || tr('তখনই পরিশোধ', 'Paid at once')}<span className="block text-xs text-muted">{c.invoice_no}</span></td>
                   <td>
@@ -426,9 +425,9 @@ function MaterialTable({ report: r, full = false }: { report: BuildReport; full?
           {rows.map((x) => (
             <tr key={x.key}>
               <td className="font-medium">{lang === 'bn' ? x.label_bn : x.label_en}</td><td>{lang === 'bn' ? x.unit_bn : x.unit_en}</td>
-              <td className="num">{quantity(x.opening)}</td><td className="num">{quantity(x.bought)}</td><td className="num">{quantity(x.used)}</td>
-              <td className="num font-semibold">{quantity(x.closing)}</td>{r.money && <><td className="num">{x.bought > 0 ? formatMoney(x.cost / x.bought) : '—'}</td><td className="num">{formatMoney(x.cost)}</td></>}
-              {full && <><td className="num">{x.planned === null ? '—' : quantity(x.planned)}</td><td className={`num ${x.planned !== null && x.used_all > x.planned ? 'font-semibold text-bad' : ''}`}>{quantity(x.used_all)}</td></>}
+              <td className="num">{formatQuantity(x.opening)}</td><td className="num">{formatQuantity(x.bought)}</td><td className="num">{formatQuantity(x.used)}</td>
+              <td className="num font-semibold">{formatQuantity(x.closing)}</td>{r.money && <><td className="num">{x.bought > 0 ? formatMoney(x.cost / x.bought) : '—'}</td><td className="num">{formatMoney(x.cost)}</td></>}
+              {full && <><td className="num">{x.planned === null ? '—' : formatQuantity(x.planned)}</td><td className={`num ${x.planned !== null && x.used_all > x.planned ? 'font-semibold text-bad' : ''}`}>{formatQuantity(x.used_all)}</td></>}
             </tr>
           ))}
         </tbody>
@@ -451,7 +450,7 @@ function Stock({ entries, data, report: r, ...rest }: TabProps & { entries: Entr
             <li key={u.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-sm ${u.reversed || u.reverses ? 'text-muted' : ''}`}>
               <span className="w-24">{formatDate(u.day)}</span>
               <span className="min-w-0 flex-1 basis-48"><b className="font-medium">{names.item(u.item_key)}</b><span className="block text-xs text-muted">{[names.stage(u.stage_id), u.note].filter(Boolean).join(' · ')}</span></span>
-              <b className="font-semibold">{quantity(u.quantity)} {names.unit(u.item_key)}</b>
+              <b className="font-semibold">{formatQuantity(u.quantity)} {names.unit(u.item_key)}</b>
               <Correct entry={u} kind="usage" name={`${names.item(u.item_key)} ${formatDate(u.day)}`} {...rest} />
             </li>
           ))}
@@ -594,7 +593,7 @@ function Plan({ data, admin, canEdit, open }: TabProps) {
         <Card title={tr('কত মাল লাগার কথা', 'Planned materials')} action={button('planned', tr('বদলান', 'Edit'))}>
           {!planned.length && <Empty>{tr('এখনো দেওয়া হয়নি। এস্টিমেট থেকেও আনা যায়।', 'Nothing yet. You can also copy them from an estimate.')}</Empty>}
           <dl className="divide-y divide-line text-sm">
-            {planned.map(([k, v]) => <div key={k} className="flex justify-between gap-4 py-2"><dt className="text-muted">{names.item(k)}</dt><dd className="font-medium">{quantity(v)} {names.unit(k)}</dd></div>)}
+            {planned.map(([k, v]) => <div key={k} className="flex justify-between gap-4 py-2"><dt className="text-muted">{names.item(k)}</dt><dd className="font-medium">{formatQuantity(v)} {names.unit(k)}</dd></div>)}
           </dl>
         </Card>
         {plan.money && (
@@ -685,7 +684,7 @@ function Report({ report: r, entries, data, admin, canEdit, open, period, name }
             <tbody>
               {other.map((x) => (
                 <tr key={x.key}><td>{pair(CATEGORIES[x.category])}</td><td className="font-medium">{lang === 'bn' ? x.label_bn : x.label_en}</td>
-                  <td className="num">{quantity(x.bought)} {lang === 'bn' ? x.unit_bn : x.unit_en}</td><td className="num">{formatMoney(x.cost)}</td><td className="num">{formatMoney(x.cost_all)}</td></tr>
+                  <td className="num">{formatQuantity(x.bought)} {lang === 'bn' ? x.unit_bn : x.unit_en}</td><td className="num">{formatMoney(x.cost)}</td><td className="num">{formatMoney(x.cost_all)}</td></tr>
               ))}
             </tbody>
           </table>

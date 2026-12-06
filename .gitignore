@@ -6,7 +6,6 @@ dist-trial*
 browser-results
 server.env
 erp-data
-erp-showcase-data
 new-admin.json
 *.local
 .env

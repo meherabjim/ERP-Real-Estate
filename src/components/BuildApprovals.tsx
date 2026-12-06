@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { BackendError } from '../backend/types';
 import { useApp, useData } from '../context/App';
 import { BILL_STATUS, CATEGORIES, PAID_BY, REQUEST_STATUS, type BuildBill, type BuildContract, type BuildRequest, type Category } from '../lib/build';
-import { formatDate, formatMoney, parseNumber, today } from '../lib/format';
+import { formatDate, formatMoney, formatQuantity, requireNumber, today } from '../lib/format';
 import type { FileRow } from '../lib/models';
 import { useNames, type BuildLists } from './build';
 import { AddButton, Badge, Card, Empty, FileButton, FormDialog, Ready, TableScroll, UploadButton, type Field, type Values } from './ui';
@@ -16,13 +16,7 @@ interface Props {
 }
 type Tone = 'neutral' | 'accent' | 'good' | 'warn' | 'bad';
 const TONE: Record<string, Tone> = { requested: 'warn', submitted: 'warn', certified: 'accent', approved: 'good', rejected: 'bad' };
-const quantity = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 }).format(n);
 
-function number(value: unknown, code: string) {
-  const n = parseNumber(value);
-  if (n === null) throw new BackendError(code);
-  return n;
-}
 function need(v: Values, ...keys: string[]) {
   if (keys.some((k) => v[k] === undefined || v[k] === null || String(v[k]).trim() === '')) throw new BackendError('fill_required');
 }
@@ -63,9 +57,9 @@ export function Requests({ project, lists, admin, canEdit, money, running, solo 
                 return (
                   <li key={r.id} className="rounded-xl border border-line p-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      <b className="font-semibold">{names.item(r.item_key)} · {quantity(r.quantity)} {unit}</b>
+                      <b className="font-semibold">{names.item(r.item_key)} · {formatQuantity(r.quantity)} {unit}</b>
                       <Badge tone={TONE[r.status]}>{pair(REQUEST_STATUS[r.status])}</Badge>
-                      {r.status === 'approved' && <Badge tone={left > 0 ? 'neutral' : 'good'}>{left > 0 ? tr(`কেনা বাকি ${quantity(left)} ${unit}`, `${quantity(left)} ${unit} left to buy`) : tr('পুরোটা কেনা হয়েছে', 'All bought')}</Badge>}
+                      {r.status === 'approved' && <Badge tone={left > 0 ? 'neutral' : 'good'}>{left > 0 ? tr(`কেনা বাকি ${formatQuantity(left)} ${unit}`, `${formatQuantity(left)} ${unit} left to buy`) : tr('পুরোটা কেনা হয়েছে', 'All bought')}</Badge>}
                     </div>
                     <Facts>{[r.ref_no, person(r.requester), tr(`${formatDate(r.needed_by)}-এর মধ্যে লাগবে`, `Needed by ${formatDate(r.needed_by)}`), names.stage(r.stage_id), r.note].filter(Boolean).join(' · ')}</Facts>
                     {r.decider && <Facts>{tr('সিদ্ধান্ত দিয়েছেন', 'Decided by')}: {[person(r.decider), r.decision_note].filter(Boolean).join(' · ')}</Facts>}
@@ -124,7 +118,7 @@ export function Requests({ project, lists, admin, canEdit, money, running, solo 
             const item = v[`item_${v.category}`];
             need({ ...v, item }, 'item', 'quantity', 'needed');
             return backend.rpc('add_build_request', {
-              p_project: project, p_item: item, p_quantity: number(v.quantity, 'invalid_quantity'), p_stage: v.stage || null,
+              p_project: project, p_item: item, p_quantity: requireNumber(v.quantity, 'invalid_quantity'), p_stage: v.stage || null,
               p_needed_by: v.needed, p_note: v.note ?? '', p_request_key: dialog.key,
             });
           }}
@@ -139,7 +133,7 @@ export function Requests({ project, lists, admin, canEdit, money, running, solo 
           ]}
           onSave={(v) => {
             need(v, 'supplier', 'price');
-            return backend.rpc('add_build_quote', { p_request: dialog.request.id, p_supplier: v.supplier, p_unit_price: number(v.price, 'invalid_amount'), p_note: v.note ?? '' });
+            return backend.rpc('add_build_quote', { p_request: dialog.request.id, p_supplier: v.supplier, p_unit_price: requireNumber(v.price, 'invalid_amount'), p_note: v.note ?? '' });
           }}
         >
           <p className="text-sm text-muted">{tr('একই সাপ্লায়ারের নতুন দর দিলে আগের দরটি বদলে যাবে।', 'A new price from the same supplier replaces the old one.')}</p>
@@ -186,8 +180,8 @@ export function Requests({ project, lists, admin, canEdit, money, running, solo 
           onSave={(v) => {
             need(v, 'day', 'quantity');
             return backend.rpc('buy_build_request', {
-              p_id: dialog.request.id, p_day: v.day, p_quantity: number(v.quantity, 'invalid_quantity'), p_invoice: v.invoice ?? '', p_note: v.note ?? '',
-              p_paid_now: v.paid_now ? number(v.paid_now, 'invalid_amount') : 0, p_paid_by: v.paid_by || 'cash', p_request_key: dialog.key,
+              p_id: dialog.request.id, p_day: v.day, p_quantity: requireNumber(v.quantity, 'invalid_quantity'), p_invoice: v.invoice ?? '', p_note: v.note ?? '',
+              p_paid_now: v.paid_now ? requireNumber(v.paid_now, 'invalid_amount') : 0, p_paid_by: v.paid_by || 'cash', p_request_key: dialog.key,
             });
           }}
         >
@@ -298,7 +292,7 @@ export function Bills({ project, lists, admin, canEdit, money, certify, running,
             need(v, 'title_bn', 'title_en', 'supplier', 'stage', 'amount', 'retention');
             return backend.rpc('add_build_contract', {
               p_project: project, p_supplier: v.supplier, p_stage: v.stage, p_title_bn: v.title_bn, p_title_en: v.title_en,
-              p_amount: number(v.amount, 'invalid_amount'), p_retention: number(v.retention, 'invalid_percent'),
+              p_amount: requireNumber(v.amount, 'invalid_amount'), p_retention: requireNumber(v.retention, 'invalid_percent'),
             });
           }}
         >
@@ -315,7 +309,7 @@ export function Bills({ project, lists, admin, canEdit, money, certify, running,
           ]}
           onSave={(v) => {
             need(v, 'day', 'claimed');
-            return backend.rpc('submit_build_bill', { p_contract: dialog.contract.id, p_day: v.day, p_claimed: number(v.claimed, 'bill_percent'), p_note: v.note ?? '', p_request_key: dialog.key });
+            return backend.rpc('submit_build_bill', { p_contract: dialog.contract.id, p_day: v.day, p_claimed: requireNumber(v.claimed, 'bill_percent'), p_note: v.note ?? '', p_request_key: dialog.key });
           }}
         />
       )}
@@ -326,7 +320,7 @@ export function Bills({ project, lists, admin, canEdit, money, certify, running,
             { name: 'percent', label: tr('মেপে পাওয়া মোট কাজ', 'Measured work so far'), type: 'number', required: true, suffix: '%', hint: tr(`দাবি ${dialog.bill.claimed_pct}%, এর চেয়ে বেশি দেওয়া যাবে না`, `Claimed: ${dialog.bill.claimed_pct}%. You cannot certify more.`) },
             { name: 'note', label: tr('মাপের নোট', 'Measurement note'), type: 'textarea', full: true, hint: tr('দাবির চেয়ে কম দিলে কারণ লিখতেই হবে', 'Required if it is less than the claim') },
           ]}
-          onSave={(v) => backend.rpc('certify_build_bill', { p_id: dialog.bill.id, p_percent: number(v.percent, 'bill_percent'), p_note: v.note ?? '' })}
+          onSave={(v) => backend.rpc('certify_build_bill', { p_id: dialog.bill.id, p_percent: requireNumber(v.percent, 'bill_percent'), p_note: v.note ?? '' })}
         >
           <p className="text-sm text-muted">{tr('নিজে সাইটে গিয়ে মাপার পরেই যাচাই করুন।', 'Certify only after measuring the work at the site yourself.')}</p>
         </FormDialog>

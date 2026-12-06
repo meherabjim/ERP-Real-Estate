@@ -6,7 +6,7 @@ import { BackendError } from '../backend/types';
 import { FlatRequests, ListingForm } from '../components/FlatRequests';
 import { AddButton, Badge, Card, Empty, FileButton, FormDialog, IconButton, Notice, PageHeader, Ready, TableScroll, UploadButton, type Values } from '../components/ui';
 import { useApp, useData } from '../context/App';
-import { formatDate, formatMoney, formatNumber, parseNumber, today } from '../lib/format';
+import { formatDate, formatMoney, formatNumber, parseNumber, requireNumber, today } from '../lib/format';
 import { isCustomer, type Due, type FileRow, type Profile, type Project } from '../lib/models';
 import {
   AGREEMENT_KINDS, AGREEMENT_STATUS, CHARGE_KINDS, splitPrice, UNIT_KINDS, type Agreement, type Charge, type Installment, type Unit,
@@ -21,11 +21,6 @@ const ICONS: Record<Unit['kind'], LucideIcon> = { flat: Building, shop: Store, p
 const TONE = { draft: 'warn', active: 'good', ended: 'neutral', cancelled: 'neutral' } as const;
 const empty = (v: unknown) => v === undefined || v === null || String(v).trim() === '';
 
-function number(value: unknown, code: string) {
-  const n = parseNumber(value);
-  if (n === null) throw new BackendError(code);
-  return n;
-}
 
 /** One instalment on each line: a date, then an amount. Dates can be 2027-01-31 or 31/01/2027. */
 function readLines(text: string): Installment[] {
@@ -223,11 +218,11 @@ function Dialogs({ dialog, data, onClose }: { dialog: Exclude<Dialog, { kind: 'l
         ]}
         onSave={(v) => {
           need(v, 'code', 'kind', 'name_bn', 'name_en');
-          const floor = empty(v.floor) ? null : number(v.floor, 'invalid_number');
+          const floor = empty(v.floor) ? null : requireNumber(v.floor, 'invalid_number');
           if (floor !== null && !Number.isInteger(floor)) throw new BackendError('invalid_number');
           return backend.rpc('save_property_unit', {
             p_id: u?.id ?? null, p_code: v.code, p_project: v.project || null, p_kind: v.kind, p_name_bn: v.name_bn, p_name_en: v.name_en,
-            p_floor: floor, p_area: empty(v.area) ? null : number(v.area, 'invalid_number'),
+            p_floor: floor, p_area: empty(v.area) ? null : requireNumber(v.area, 'invalid_number'),
           });
         }}
       />
@@ -265,24 +260,24 @@ function Dialogs({ dialog, data, onClose }: { dialog: Exclude<Dialog, { kind: 'l
         onSave={(v) => {
           const price = sale(v) ? v.amount : v.rent;
           need({ ...v, price }, 'kind', 'unit', 'user', 'starts_on', 'price');
-          const amount = number(price, 'invalid_amount');
+          const amount = requireNumber(price, 'invalid_amount');
           let installments: Installment[] = [];
           if (sale(v)) {
             if (v.way === 'lines') installments = readLines(String(v.lines ?? ''));
             else {
               need(v, 'count', 'first_day');
-              installments = splitPrice(amount, empty(v.down) ? 0 : number(v.down, 'invalid_amount'), v.first_day, number(v.count, 'invalid_number'));
+              installments = splitPrice(amount, empty(v.down) ? 0 : requireNumber(v.down, 'invalid_amount'), v.first_day, requireNumber(v.count, 'invalid_number'));
             }
             if (!installments.length || installments.length > 240) throw new BackendError('installments_wrong');
           }
-          const dueDay = empty(v.due_day) ? 10 : number(v.due_day, 'invalid_number');
+          const dueDay = empty(v.due_day) ? 10 : requireNumber(v.due_day, 'invalid_number');
           if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 28) throw new BackendError('invalid_number');
           return backend.rpc('save_property_agreement', {
             p_id: a?.id ?? null, p_revision: a?.revision ?? null,
             p_doc: {
               unit_id: v.unit, user_id: v.user, kind: v.kind, starts_on: v.starts_on, ends_on: rent(v) && v.ends_on ? v.ends_on : null, amount,
-              service_charge: empty(v.service_charge) ? 0 : number(v.service_charge, 'invalid_amount'),
-              deposit: rent(v) && !empty(v.deposit) ? number(v.deposit, 'invalid_amount') : 0, due_day: dueDay, installments,
+              service_charge: empty(v.service_charge) ? 0 : requireNumber(v.service_charge, 'invalid_amount'),
+              deposit: rent(v) && !empty(v.deposit) ? requireNumber(v.deposit, 'invalid_amount') : 0, due_day: dueDay, installments,
             },
           });
         }}

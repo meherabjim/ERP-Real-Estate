@@ -1,7 +1,7 @@
 /**
  * Runs the browser tests on a separate trial copy: `npm run test:browser` or `npm run test:browser -- approvals build`.
  * It makes its own build and empty data in new folders, and never deletes anything. It prints where they are. It never opens
- * erp-data or erp-showcase-data, and never uses the ports of the real website or the showcase.
+ * erp-data, and never uses the port of the real website.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync } from 'node:fs';
@@ -13,11 +13,10 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const SITE = 5199;
-const SHOW = 5198;
 const DEV = 5190;
-/** What each test needs: an empty trial site, a trial showcase, or the developers' browser-only version. */
+/** What each test needs: an empty trial site, or the developers' browser-only version. */
 const TESTS = {
-  user: ['site', 'show'], estimate: ['site'], approvals: ['site', 'show'], build: ['site', 'show'], server: ['site'], view: ['site'], market: ['dev'], erp: ['dev'],
+  user: ['site'], estimate: ['site'], approvals: ['site'], build: ['site'], server: ['site'], view: ['site'], market: ['dev'], erp: ['dev'],
 };
 const asked = process.argv.slice(2);
 const unknown = asked.find((t) => !TESTS[t]);
@@ -69,7 +68,6 @@ try {
     built = true;
     build('--outDir', join(trial, 'dist-server-site'), '--emptyOutDir');
     build('--ssr', 'server/main.ts', '--outDir', server);
-    cpSync(join(root, 'server/showcase-photos'), join(trial, 'server/showcase-photos'), { recursive: true });
   }
   for (const [n, name] of list.entries()) {
     console.log(`\n######## ${name}`);
@@ -80,9 +78,8 @@ try {
     const need = TESTS[name];
     const soil = resolve(root, '../soil-report-data');
     if (need.includes('site')) await start(SITE, main, { cwd: trial, env: env({ PORT: String(SITE), DATA_DIR: join(trial, `site-${n}`), SOIL_DATA_DIR: soil, ERP_OPEN_SIGNUP: 'true' }) /* the tests make made-up accounts */ });
-    if (need.includes('show')) await start(SHOW, [...main, '--showcase'], { cwd: trial, env: env({ PORT: String(SHOW), DATA_DIR: join(trial, `show-${n}`) }) });
     if (need.includes('dev')) await start(DEV, [vite, '--mode', 'demo', '--port', String(DEV), '--strictPort'], { cwd: root });
-    const addresses = need.includes('dev') ? [] : need.map((x) => `http://localhost:${x === 'site' ? SITE : SHOW}`);
+    const addresses = need.includes('dev') ? [] : [`http://localhost:${SITE}`];
     const status = await new Promise((done) => {
       let last = '';
       const test = spawn(process.execPath, [join(here, `${name}-flow.mjs`), ...addresses], {
