@@ -56,16 +56,18 @@ describe('pile capacity', () => {
     });
   });
 
-  it('a 65 ft pile uses its own row, and nothing is guessed for other sizes', async () => {
-    expect(await capacity(sampleId, 0.508, 19.8)).toMatchObject({ design_kn: 659.5, conclusion_kn: null });
-    expect(await capacity(sampleId, 0.508, 19)).toMatchObject({ complete: false, missing: ['BH-1', 'BH-2', 'BH-3', 'BH-4', 'BH-5', 'BH-6'] });
-    expect((await capacity(sampleId, 0.5)).complete).toBe(false);
+  it('a 65 ft pile uses its own row, and a size not in the table is worked out from the SPT values', async () => {
+    expect(await capacity(sampleId, 0.508, 19.8)).toMatchObject({ design_kn: 659.5, conclusion_kn: null, from_spt: false });
+    expect(await capacity(sampleId, 0.508, 19)).toMatchObject({ complete: true, from_spt: true, fs_used: 3 });
+    expect(await capacity(sampleId, 0.5)).toMatchObject({ complete: true, from_spt: true });
+    // Precast piles are never worked out, only read from the report.
     expect((await capacity(sampleId, 0.508, 18.3, 'precast')).complete).toBe(false);
   });
 
-  it('one borehole without a value makes the result incomplete', async () => {
+  it('one borehole without a value or SPT readings makes the result incomplete', async () => {
     const doc = copy();
     doc.boreholes[5].capacities = [];
+    doc.boreholes[5].spt = doc.boreholes[5].spt.filter((x) => x.depth_m < 10);
     const result = await capacity(await saveDoc(admin, doc));
     expect(result).toEqual({ complete: false, boreholes: 6, missing: ['BH-6'] });
   });
@@ -384,7 +386,8 @@ describe('strict estimate checks', () => {
 
   it('lists what is missing, and never treats an unchecked report as checked', async () => {
     const cap = await capacity(sampleId);
-    expect(ids({}, cap)).toEqual(expect.arrayContaining(['no-load', 'unsigned', 'safety-factor', 'load-test', 'storeys', 'pile-rate', 'sand-rate', 'undated', 'info']));
+    expect(ids({}, cap)).toEqual(expect.arrayContaining(['no-load', 'unsigned', 'safety-factor', 'load-test', 'storeys', 'sand-rate', 'undated', 'info']));
+    expect(ids({ rateBoredPile: null }, cap)).toContain('pile-rate');
     expect(ids({}, null)).toContain('not-checked');
     expect(ids({}, null, false)).toContain('no-report');
     expect(ids({}, { complete: false, boreholes: 6, missing: ['BH-6'] })).toContain('no-capacity');
@@ -628,3 +631,21 @@ describe('what missing wall details change', () => {
   });
 });
 
+
+describe('pile capacity from the SPT values', () => {
+  it('without a capacity table, it is worked out from the SPT readings, a little below the consultant’s own value', async () => {
+    const doc = copy() as any;
+    for (const b of doc.boreholes) b.capacities = [];
+    doc.conclusions = [];
+    doc.title = 'SPT only'; doc.title_en = 'SPT only';
+    const id = await saveDoc(admin, { ...doc, project_id: project });
+    const c = await capacity(id, 0.508, 18.288);
+    expect(c).toMatchObject({ complete: true, boreholes: 6, from_spt: true, fs_used: 3, load_tested: false });
+    // The consultant's value for this size is 627.6 kN (BH-6). The app's own value stays below it, but in the same range.
+    expect(c.design_kn!).toBeLessThan(627.6);
+    expect(c.design_kn!).toBeGreaterThan(450);
+    expect(c.strict_kn).toBe(Math.trunc(c.design_kn! * 0.5 * 10) / 10);
+    // Deeper than the deepest reading, nothing is worked out.
+    expect((await capacity(id, 0.508, 60)).complete).toBe(false);
+  });
+});

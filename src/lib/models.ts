@@ -46,6 +46,8 @@ export interface Stage extends Labelled {
 export interface FormField extends Labelled {
   key: string; type: 'text' | 'textarea' | 'number' | 'date' | 'select' | 'checkbox';
   options: { value: string; bn: string; en: string }[]; required: boolean; sort: number; active: boolean;
+  /** The highest number allowed, and whether it must be a whole number. */
+  max_value?: number | null; whole?: boolean;
 }
 export interface DocumentType extends Labelled { key: string; required: boolean; sort: number; active: boolean }
 export interface ChecklistItem extends Labelled {

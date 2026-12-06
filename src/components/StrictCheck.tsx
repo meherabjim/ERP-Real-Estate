@@ -3,12 +3,13 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, ChevronDown, Eye, EyeOff, HardHat, Layers, ShieldAlert, ShoppingCart, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
-import { bricksPerM3, type Inputs, type Result } from '../estimator/calc';
+import { bricksPerM3, calculateEstimate, type Inputs, type Result } from '../estimator/calc';
 import { FIELD_BY_KEY, unitName } from '../estimator/fields';
 import { HELP, WHO, type Help, type Who } from '../estimator/help';
 import { checkInputs, parseInputs, type Limits } from '../estimator/inputs';
 import { brickCheck, floorLoad, loadCapacity, ownWeight, pileCheck, SAND_RANGE, type Capacity, type Issue } from '../estimator/strict';
 import { formatDate, formatNumber } from '../lib/format';
+import { wholeMoney } from '../estimator/tables';
 import { Badge, Card, Notice, TableScroll } from './ui';
 
 const ICONS: Record<Who, LucideIcon> = { engineer: HardHat, soil: Layers, contractor: ShoppingCart, you: UserRound };
@@ -36,6 +37,8 @@ export function StrictCheck({ issues, inputs, result, capacity, report, goTo, li
   const navigate = useNavigate();
   const stops = issues.filter((x) => x.level === 'stop').length;
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('erp:hide-checks') === '1'; } catch { return false; } });
+  // The things to check stay folded until asked for, so the ones that block the work stand out.
+  const [showChecks, setShowChecks] = useState(false);
   const toggle = () => setHidden((v) => { try { localStorage.setItem('erp:hide-checks', v ? '0' : '1'); } catch { /* no storage */ } return !v; });
   const kn = unitName('kN', lang);
   const m3 = unitName('m³', lang);
@@ -112,7 +115,7 @@ export function StrictCheck({ issues, inputs, result, capacity, report, goTo, li
       ) : <Notice>{tr('এই যাচাইয়ে কোনো সমস্যা পাওয়া যায়নি। এতে নকশা নিরাপদ প্রমাণ হয় না, প্রকৌশলীর অনুমোদন লাগবেই।', 'These checks found no problems. This does not prove that the design is safe. The engineer’s approval is still needed.')}</Notice>}
       {/* Columns, not a grid, so a short card leaves no empty space beside a long one. */}
       <ul className="gap-4 md:columns-2 xl:columns-3">
-        {issues.map((x) => {
+        {issues.filter((x) => x.level === 'stop' || showChecks).map((x) => {
           const help = HELP[x.id];
           const stop = x.level === 'stop';
           const Icon = ICONS[help.who];
@@ -144,6 +147,12 @@ export function StrictCheck({ issues, inputs, result, capacity, report, goTo, li
           );
         })}
       </ul>
+      {issues.length - stops > 0 && (
+        <button type="button" className="btn mt-4" aria-expanded={showChecks} onClick={() => setShowChecks((v) => !v)}>
+          <ChevronDown size={16} className={showChecks ? 'rotate-180' : ''} aria-hidden />
+          {showChecks ? tr('যাচাইয়ের বিষয়গুলো লুকান', 'Hide the things to check') : tr(`যাচাই করার ${issues.length - stops}টি বিষয় দেখুন`, `Show ${issues.length - stops} things to check`)}
+        </button>
+      )}
 
       </>
       )}
@@ -259,26 +268,42 @@ export function PileOptions({ report, inputs, result, onChoose }: {
     ...s, capacity: await loadCapacity(b, report, { ...inputs, pileType: 'bored', pileDia: s.pileDia, pileLength: s.pileLength }),
   }))));
   const kn = unitName('kN', lang);
+  // For each size that the report covers: how many piles are needed, and what they cost with this estimate's rates.
+  const options = sizes.map((s) => {
+    const c = data.data?.find((x) => x.name === s.name)?.capacity;
+    const check = c?.complete ? pileCheck({ ...inputs, pileDia: s.pileDia, pileLength: s.pileLength }, result, c) : null;
+    const count = check?.atLeast ?? null;
+    const cost = count ? calculateEstimate({ ...inputs, pileType: 'bored', pileShape: 'round', pileDia: s.pileDia, pileLength: s.pileLength, pileCount: count }).cost : null;
+    return { ...s, c, check, count, piles: cost?.piles ?? null, rateMissing: cost?.pileRateMissing ?? false };
+  });
+  const priced = options.filter((o) => o.piles !== null);
+  const best = priced.length ? priced.reduce((a, b) => (b.piles! < a.piles! ? b : a)) : null;
   return (
     <div className="mt-5 space-y-3">
+      {best && (
+        <Notice tone="good">
+          {tr(`সবচেয়ে কম খরচে: ${best.name} মাপের ${best.count}টি বোরড পাইল, খরচ প্রায় ${wholeMoney(best.piles!)}${best.rateMissing ? ' (পাইলিং কাজের দর ছাড়া)' : ''}। ওপরের "বেছে নিন" চাপলে এস্টিমেটে বসবে।`,
+            `Lowest cost: ${best.count} bored piles of ${best.name}, about ${wholeMoney(best.piles!)}${best.rateMissing ? ' (without the piling work rate)' : ''}. Press "Choose" to use it in the estimate.`)}
+        </Notice>
+      )}
       <h3 className="text-sm font-semibold">{tr('বোরড পাইলের মাপ বেছে নিন', 'Choose a bored pile size')}</h3>
       <TableScroll>
         <table className="table min-w-[36rem]">
           <thead><tr>
             <th>{tr('মাপ (ব্যাস × দৈর্ঘ্য)', 'Size (width × length)')}</th><th>{tr('সবচেয়ে কম', 'Lowest')}</th>
-            <th className="num">{tr('কড়া মান', 'Strict value')}</th><th className="num">{tr('লোড ÷ কড়া মান', 'Load ÷ strict value')}</th><th><span className="sr-only">{tr('বাছাই', 'Choose')}</span></th>
+            <th className="num">{tr('কড়া মান', 'Strict value')}</th><th className="num">{tr('লোড ÷ কড়া মান', 'Load ÷ strict value')}</th><th className="num">{tr('পাইলের খরচ', 'Piling cost')}</th><th><span className="sr-only">{tr('বাছাই', 'Choose')}</span></th>
           </tr></thead>
           <tbody>
-            {sizes.map((s) => {
-              const c = data.data?.find((x) => x.name === s.name)?.capacity;
-              const check = c?.complete ? pileCheck({ ...inputs, pileDia: s.pileDia, pileLength: s.pileLength }, result, c) : null;
+            {options.map((s) => {
+              const { c, check } = s;
               const chosen = inputs.pileType === 'bored' && inputs.pileDia === s.pileDia && inputs.pileLength === s.pileLength;
               return (
                 <tr key={s.name} className={chosen ? 'bg-accent-soft' : ''}>
                   <td className="whitespace-nowrap"><b className="font-semibold">{s.name}</b><span className="block text-xs text-muted">{s.pileDia} × {s.pileLength} {tr('মিটার', 'm')}</span></td>
                   <td>{c?.complete ? <>{c.lowest_borehole}<span className="block text-xs text-muted">{formatNumber(c.design_kn!)} {kn}</span></> : '—'}</td>
-                  <td className="num">{c?.complete ? <>{formatNumber(c.strict_kn!)} {kn}<span className="block text-xs text-muted">FS {c.fs_stated}{!c.load_tested && ' · 50%'}</span></> : report ? tr('রিপোর্টে নেই', 'Not in the report') : tr('রিপোর্ট নেই', 'No report')}</td>
+                  <td className="num">{c?.complete ? <>{formatNumber(c.strict_kn!)} {kn}<span className="block text-xs text-muted">{c.from_spt ? tr('SPT থেকে, ', 'from SPT, ') : ''}FS {c.fs_stated}{!c.load_tested && ' · 50%'}</span></> : report ? tr('রিপোর্টে নেই', 'Not in the report') : tr('রিপোর্ট নেই', 'No report')}</td>
                   <td className="num font-semibold">{check?.atLeast ? tr(`কমপক্ষে ${check.atLeast}টি`, `at least ${check.atLeast}`) : '—'}</td>
+                  <td className="num">{s.piles !== null ? <>{wholeMoney(s.piles)}{best?.name === s.name && <> <Badge tone="good">{tr("সেরা", "Best")}</Badge></>}</> : "—"}</td>
                   <td>{chosen ? <Badge tone="accent">{tr('বাছাই করা', 'Chosen')}</Badge>
                     : <button type="button" className="btn" aria-label={tr(`${s.name} বেছে নিন`, `Choose ${s.name}`)} onClick={() => onChoose({ pileType: 'bored', pileShape: 'round', pileDia: s.pileDia, pileLength: s.pileLength })}>{tr('বেছে নিন', 'Choose')}</button>}</td>
                 </tr>
@@ -289,7 +314,7 @@ export function PileOptions({ report, inputs, result, onChoose }: {
       </TableScroll>
       <p className="text-xs text-muted">{tr(
         'এটি পাইলের নকশা নয়। এখানে শুধু রিপোর্টের সবচেয়ে কম মান, কড়া নিরাপত্তা গুণক ও লোড টেস্টের নিয়ম ধরে ভাগ করা হয়েছে। আসল নকশায় আরও বেশি পাইল লাগতে পারে। অন্য মাপ ওপরের ঘরে লিখতে পারেন।',
-        'This is not a pile design. It only divides the load by the report’s lowest value after the stricter safety factor and load test rule. The real design may need more piles. You can enter another size in the boxes above.',
+        'This is not a pile design. It only divides the load by the report’s lowest value after the stricter safety factor and load test rule. The real design may need more piles. The piling cost is the concrete, steel and labour of the piles, and the piling work when its rate is set. You can enter another size in the boxes above.',
       )}</p>
     </div>
   );

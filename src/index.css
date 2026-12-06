@@ -63,8 +63,8 @@
   --color-bad: var(--c-bad);
   --color-bad-soft: var(--c-bad-soft);
   --color-night: var(--c-night);
-  --color-gold: #f2b632;      /* brand highlight, the same in both themes */
-  --color-on-gold: #1f1600;
+  --color-gold: #93c5fd;      /* highlight: a light blue, the same in both themes */
+  --color-on-gold: #0c1f3f;
 }
 
 @layer base {
@@ -146,11 +146,11 @@
     @top-right { font-size: 8pt; color: #51607a; }
   }
   .estimate-report .report-values { font-size: 7.6pt; line-height: 1.32; }
-  .estimate-report .report-heading { border-bottom: 1.5px solid #f2b632; padding-bottom: 4px; break-after: avoid; }
+  .estimate-report .report-heading { border-bottom: 1px solid #c9d6e8; padding-bottom: 4px; break-after: avoid; }
   .estimate-report .table { border: 1px solid var(--c-line); border-radius: 6px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
   .estimate-report .table thead th { background: #0c1f3f; color: #fff; font-weight: 600; border-bottom: 0; }
   .estimate-report .table tbody tr:nth-child(even) > td { background: #f6f8fc; }
-  .estimate-report .table tfoot > tr > * { background: #fff8e6; color: #0c1f3f; border-top: 1.5px solid #f2b632; }
+  .estimate-report .table tfoot > tr > * { background: #eef3fa; color: #0c1f3f; border-top: 1px solid #c9d6e8; }
   .estimate-report .table, .estimate-report .text-xs { font-size: 8.5pt; line-height: 1.4; }
   .estimate-report .table :is(th, td) { padding: 3px 6px; }
   .estimate-report thead { display: table-header-group; }

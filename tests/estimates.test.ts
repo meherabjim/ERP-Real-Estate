@@ -20,7 +20,8 @@ beforeAll(async () => {
   contractor = await db.user('contractor');
   const rows = await db.rpc<any[]>(admin, 'estimate_defaults');
   // The hand calculations below are for solid walls, so they enter no doors or windows. Left empty, the area is assumed from the rooms.
-  base = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), openingArea: 0 };
+  // The hand calculations were made without a piling work rate, so it is left empty here. The default is checked below.
+  base = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), openingArea: 0, rateBoredPile: null };
   old = { ...base, pileCount: 16, bricksPerM3: 500 };
   limits = Object.fromEntries(rows.map((r) => [r.key, r]));
 });
@@ -435,3 +436,11 @@ describe('rooms must fit in the flat', () => {
     expect(checkInputs({ ...base, carpetArea: 1600 }, limits).carpetArea?.en).toContain('cannot be more');
   });
 });
+
+describe('the piling work rate', () => {
+  it('starts at an example of 1,800 taka a metre, so every estimate has a piling cost', async () => {
+    const rows = await db.rpc<any[]>(admin, 'estimate_defaults');
+    expect(rows.find((r) => r.key === 'rateBoredPile')?.value).toBe(1800);
+  });
+});
+

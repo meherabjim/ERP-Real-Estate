@@ -1,7 +1,7 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
 // Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
-// This version checks migration 2200: the land application's documents, fields and site-visit checks.
-// Only those three lists and the audit log may change, nothing is lost, everyone keeps the same role and permissions,
+// This version checks migrations 2300-2500: two land form fields are hidden, publishing is easier, and pile capacity can come from SPT.
+// Only the form fields, estimate defaults and the audit log may change, nothing is lost, everyone keeps the same role and permissions,
 // and applications and estimates stay as they were. For a later update, list the tables that may change.
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -57,9 +57,8 @@ for (const name of ['real']) {
       permissionsSame: rightsBefore === await rights(), oldRoles: (await db.query<any>(`select count(*)::int as n from public.profiles where role in ('investor','contractor','tenant')`)).rows[0].n, estimates: estimates.length, wallsSame: JSON.stringify(same) === JSON.stringify(estimates) }));
     expect(fewer).toEqual([]);
     expect(await keptRights()).toBe(keptBefore);
-    expect(changed.filter((c) => !/^public\.(document_types|form_fields|checklist_items|audit_log) /.test(c))).toEqual([]);
-    expect((await db.query<any>(`select count(*)::int as n from public.document_types where active`)).rows[0].n).toBe(14);
-    expect((await db.query<any>(`select count(*)::int as n from public.document_types where active and required`)).rows[0].n).toBe(8);
+    expect(changed.filter((c) => !/^public\.(form_fields|estimator_inputs|audit_log) /.test(c))).toEqual([]);
+    expect((await db.query<any>(`select count(*)::int as n from public.form_fields where active and key in ('sub_registry', 'mutation_case')`)).rows[0].n).toBe(0);
     expect(audit.filter((x) => !now.has(x))).toEqual([]);
     expect(same).toEqual(estimates);
     await db.close();

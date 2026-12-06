@@ -163,7 +163,7 @@ export const COLUMNS: Record<string, Name> = {
   label_en: ['ইংরেজি নাম', 'English name'], latitude: ['অক্ষাংশ', 'Latitude'],
   legal_document_id: ['আইনি লেখা', 'Legal text'], link: ['পাতা', 'Page'], location: ['ঠিকানা', 'Location'],
   longitude: ['দ্রাঘিমাংশ', 'Longitude'], max_value: ['সর্বোচ্চ', 'Maximum'], method: ['পদ্ধতি', 'Method'],
-  mime: ['ফাইলের ধরন', 'File type'], min_value: ['সর্বনিম্ন', 'Minimum'], mistri: ['মিস্ত্রি', 'Mistri'],
+  mime: ['ফাইলের ধরন', 'File type'], min_value: ['সর্বনিম্ন', 'Minimum'], whole: ['শুধু পূর্ণ সংখ্যা', 'Whole numbers only'], mistri: ['মিস্ত্রি', 'Mistri'],
   module: ['মডিউল', 'Module'], modules: ['মডিউল', 'Modules'], name: ['নাম', 'Name'],
   needed_approval: ['অনুমোদন লেগেছে', 'Needed approval'], nid_enc: ['NID নম্বর', 'NID number'],
   nid_hash: ['NID নম্বর (মেলানোর জন্য)', 'NID number (for matching)'], nid_verified_at: ['NID যাচাইয়ের সময়', 'NID verified at'],

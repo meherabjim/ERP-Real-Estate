@@ -137,7 +137,7 @@ function Title({ id, title, text, to }: { id?: string; title: string; text?: str
   const { tr } = useApp();
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-      <div className="max-w-2xl border-l-4 border-gold pl-3">
+      <div className="max-w-2xl">
         <h2 id={id} className="text-xl font-bold sm:text-2xl">{title}</h2>
         {text && <p className="mt-0.5 text-sm text-muted">{text}</p>}
       </div>

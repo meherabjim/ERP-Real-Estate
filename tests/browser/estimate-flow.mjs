@@ -47,7 +47,11 @@ try {
   await p.getByTestId('total').waitFor();
   ok('the title follows the number of floors', (await main(p)).includes('1-floor building estimate'));
   await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
+  // These checks were written for an estimate without a piling rate, and with every warning open.
+  await p.fill('#est-rateBoredPile', '');
   await p.fill('#est-floors', '10'); await p.waitForTimeout(600);
+  ok('the things to check are folded until asked for', await p.getByRole('button', { name: /^Show \d+ things to check$/ }).count() === 1);
+  await p.getByRole('button', { name: /^Show \d+ things to check$/ }).click(); await p.waitForTimeout(300);
   let t = await main(p);
   ok('it never says 6 floors for 10', t.includes('10-floor building estimate') && !/6[- ]floor|6 তলা/.test(t));
   ok('checks say who must act and what to do', ['What to fix before building', 'Structural engineer', 'Contractor and prices', 'You can fix this here', 'Enter the real values below', 'Total building load is missing'].every((x) => t.includes(x)), t.slice(0, 900));
@@ -85,7 +89,7 @@ try {
   await p.emulateMedia({ media: 'print' });
   const paper = await report.innerText();
   ok('the print has its own layout, with no buttons or closed boxes', await p.locator('main button:visible, main details:visible, main input:visible').count() === 0 && !/Details|Go there/.test(paper), paper.slice(0, 300));
-  ok('it says what is needed in full, and from whom', ['Needed before construction: 3 must be solved', 'The building load from the structural engineer is missing', 'Structural engineer', 'No soil report selected', 'Not saved', 'Checked by the structural engineer'].every((x) => paper.includes(x)), paper.slice(0, 900));
+  ok('it says what is needed in full, and from whom', [/Needed before construction: \d+ must be solved/, "The engineer's building load is not entered yet", 'Structural engineer', 'No soil report selected', 'Not saved', 'Checked by the structural engineer'].every((x) => (typeof x === 'string' ? paper.includes(x) : x.test(paper))), paper.match(/Needed before[\s\S]{0,700}/)?.[0]);
   const money = (label) => Number(paper.match(new RegExp(`${label}[^\\n]*?৳([\\d,]+)`))?.[1].replace(/,/g, ''));
   ok('the printed total is exactly the sum of its lines', money('Total materials') > 1e6 && money('Total materials') + money('Labour and other') === Number(paper.match(/৳([\d,]+)/)[1].replace(/,/g, '')), [money('Total materials'), money('Labour and other'), paper.match(/৳([\d,]+)/)[1]].join());
   ok('the print keeps every warning about the cost', ['Incomplete – piling rate missing', 'Not included in this cost', 'Some rates have no date', 'rough estimate', '60 piles', 'This schedule may not be realistic'].every((x) => paper.includes(x)));
@@ -155,6 +159,7 @@ try {
   ok('pile sizes use the lowest borehole, a safety factor of 3 and 50%', t.includes('BH-2') && t.includes('185.3 kN') && t.includes('FS 3') && t.includes('50%') && t.includes('This is not a pile design'), t.match(/18″[\s\S]{0,300}/)?.[0]);
   ok('too few piles is always fully explained', t.includes('60 piles are not enough') && t.includes('Do not start piling'));
   ok('a conclusion above the lowest value is a stop', t.includes('The conclusion is above the lowest value'));
+  ok('each pile size has its cost, and the cheapest one is named', t.includes('Piling cost') && /Lowest cost: \d+ bored piles of .+, about ৳[\d,]+/.test(t) && t.includes('Best'), (t.match(/Lowest cost.{0,160}/) ?? [''])[0]);
   await p.getByRole('button', { name: 'Choose 24″ × 65′', exact: true }).click(); await p.waitForTimeout(1500);
   ok('choosing a size fills in the pile boxes', await p.locator('#est-pileDia').inputValue() === '0.61' && await p.locator('#est-pileLength').inputValue() === '19.8' && (await main(p)).includes('Chosen'));
   t = await main(p);

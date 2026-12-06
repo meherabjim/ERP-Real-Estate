@@ -15,7 +15,7 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   return (
     <section className={`mt-4 ${together ? 'break-inside-avoid' : ''} ${newPage ? 'break-before-page' : ''}`}>
       <h2 className="report-heading mb-2.5 flex items-center gap-2.5 font-bold text-ink">
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-night text-[8.5pt] text-gold">{n}</span>{title}
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-night text-[8.5pt] text-white">{n}</span>{title}
       </h2>
       {children}
     </section>
@@ -81,7 +81,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       {/* The estimate's own page header. With it, browsers leave out their own date, time and address. */}
       <style>{`@media print { @page { @top-left { content: ${JSON.stringify(title)}; } @top-right { content: ${JSON.stringify(formatDate(today()))}; } } }`}</style>
       <header className="report-band flex items-stretch justify-between gap-6 overflow-hidden rounded-lg bg-night text-white">
-        <div className="min-w-0 border-l-[6px] border-gold py-4 pr-2 pl-5">
+        <div className="min-w-0 py-4 pr-2 pl-6">
           <p className="text-[8.5pt] font-semibold tracking-[0.12em] text-gold uppercase">{company.name} · {tr('প্রাথমিক এস্টিমেট', 'Preliminary estimate')}</p>
           <h1 className="mt-1 text-[20pt] leading-tight font-bold">{title}</h1>
           <p className="mt-1 text-white/80">{[project, soil || tr('মাটির রিপোর্ট বেছে নেওয়া হয়নি', 'No soil report selected')].filter(Boolean).join(' · ')}</p>
@@ -96,7 +96,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
 
       {!valid && <p className="mt-3 border border-bad p-2 font-semibold text-bad">{tr('কিছু মান ঠিক নেই, তাই শেষ সঠিক হিসাবটি ছাপা হয়েছে।', 'Some values are not valid, so the last correct result is printed.')}</p>}
       <div className="mt-4 grid break-inside-avoid grid-cols-[1.25fr_1fr] gap-3">
-        <div className="rounded-lg border-2 border-gold bg-[#fffaf0] p-4">
+        <div className="rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] p-4">
           <p className="text-[8.5pt] font-semibold text-muted">{p && part !== 'building' ? partTitle(part, inputs, built, tr) : costName(r, lang)}</p>
           <p className="mt-1 text-[24pt] leading-none font-bold text-night">{wholeMoney(p ? p.total : cost.total)}</p>
           {p && p.pileRateMissing && <p className="mt-2 text-[8.5pt] text-bad">{tr('পাইলিং কাজের দর নেই, তাই এই খরচ আসলের চেয়ে কম।', 'The piling rate is missing, so this cost is too low.')}</p>}
@@ -111,7 +111,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
           {main.map(([name, value]) => <div key={name} className="rounded-lg bg-sunken px-3 py-2"><dt className="text-[8pt] text-muted">{name}</dt><dd className="font-bold">{value}</dd></div>)}
         </dl>
       </div>
-      <div className="mt-3 break-inside-avoid rounded-lg border border-[#f0d9a8] bg-[#fdf6e6] px-4 py-2.5">
+      <div className="mt-3 break-inside-avoid rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] px-4 py-2.5">
         <b>{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
         {info.some((x) => x.field.design) && <p>{tr(`${inputs.pileCount}টি পাইলসহ পাইল ও ফাউন্ডেশনের কিছু মান নিশ্চিত নয়। এগুলো কাঠামো প্রকৌশলীর নকশা থেকে নিতে হবে।`, `Some pile and foundation values, such as the ${inputs.pileCount} piles, are not confirmed. They must come from the structural engineer’s design.`)}</p>}
         {inputs.floors > 1 && <p>{tr('একাধিক তলা হলে পাইল, পাইল ক্যাপ, কলাম ও বিমের মাপ বদলাতে পারে। অ্যাপ এসব মাপ নিজে ঠিক করে না।', 'With more than one floor, the piles, pile caps, columns and beams may need other sizes. The app does not work these out.')}</p>}

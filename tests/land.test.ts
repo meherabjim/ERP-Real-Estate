@@ -203,7 +203,7 @@ describe('staff-assisted application', () => {
 });
 
 describe('projects', () => {
-  it('an approved application can be linked once, and a project must be complete before it is published', async () => {
+  it('an approved application can be linked once, and its project can be published with only a name', async () => {
     const id = await db.toVisit(owner, staff, admin);
     await expect(db.rpc(admin, 'link_application_project', { p_id: id, p_project: null, p_name: 'Early' })).rejects.toThrow('not_approved');
     await db.visit(staff, id, true);
@@ -213,25 +213,21 @@ describe('projects', () => {
     await expect(db.rpc(admin, 'link_application_project', { p_id: id, p_project: project })).rejects.toThrow('already_linked');
 
     const publish = (user = admin) => db.rpc(user, 'set_project_published', { p_id: project, p_published: true });
-    const details = { p_id: project, p_name: 'Project A', p_location: 'Uttara', p_description: 'Details', p_latitude: 23.8, p_longitude: 90.4 };
     await expect(publish(staff)).rejects.toThrow('access_denied');
-    await expect(publish()).rejects.toThrow('project_incomplete');
-    // A published project needs its text in both languages.
-    await db.rpc(admin, 'save_project', details);
-    await expect(publish()).rejects.toThrow('project_incomplete');
-    const english = { p_name_en: 'Project', p_location_en: 'Uttara', p_description_en: 'Description' };
-    await db.rpc(admin, 'save_project', { ...details, ...english });
-    await expect(publish()).rejects.toThrow('photo_required');
-    await db.upload(admin, 'project_photo', project);
-
     const investor = await db.user('investor');
     const seen = () => db.as(investor, 'select id from public.projects where id = $1', [project]);
     expect(await seen()).toEqual([]);
+    // Standing on approved land is enough. The place, text, map and photo can come later.
     await publish();
     expect(await seen()).toHaveLength(1);
-    await expect(db.rpc(admin, 'save_project', { ...details, ...english, p_location: '' })).rejects.toThrow('project_incomplete');
+    await db.rpc(admin, 'save_project', { p_id: project, p_name: 'Project A', p_location: '', p_description: '', p_latitude: null, p_longitude: null });
     await db.rpc(admin, 'set_project_published', { p_id: project, p_published: false });
     expect(await seen()).toEqual([]);
+  });
+
+  it('a project without approved land cannot be published', async () => {
+    const lone = await db.rpc<string>(admin, 'save_project', { p_id: null, p_name: 'No land', p_location: '', p_description: '', p_latitude: null, p_longitude: null });
+    await expect(db.rpc(admin, 'set_project_published', { p_id: lone, p_published: true })).rejects.toThrow('project_needs_land');
   });
 });
 
@@ -285,5 +281,34 @@ describe('config engine', () => {
       expect(await db.as(user, `update public.payment_items set amount = 1 returning key`)).toEqual([]);
       await expect(db.as(user, `insert into public.form_fields (key, label_bn, label_en, type) values ('abc','x','x','text')`)).rejects.toThrow('row-level security');
     }
+  });
+});
+
+describe('the land application fee switch', () => {
+  it('with the fees switched off, nothing is charged and the papers can be approved without paying', async () => {
+    const t = await TestDb.create();
+    const boss = await t.user('super_admin');
+    const person = await t.user('landowner', { phone_verified_at: new Date().toISOString(), nid_verified_at: new Date().toISOString() });
+    // What the switch in Configuration does: every land fee becomes inactive.
+    await t.as(boss, `update public.payment_items set active = false where module = 'land'`);
+    const id = await t.draft(person);
+    await t.act(person, id, 'submit');
+    expect((await t.sql<any>(`select count(*)::int as n from public.payment_dues where application_id = $1`, [id]))[0].n).toBe(0);
+    await t.act(boss, id, 'start_review');
+    await t.acceptDocuments(boss, id);
+    expect(await t.act(boss, id, 'papers_ok')).toBe('site_visit');
+  });
+});
+
+describe('number limits on the land form', () => {
+  it('refuses an owner count that is too big or not whole, and accepts a normal one', async () => {
+    const t = await TestDb.create();
+    const person = await t.user('landowner');
+    const save = (owners: number) => t.rpc(person, 'save_application', { p_id: null, p_owner: person, p_form: { ...FORM, owners_count: owners } });
+    await expect(save(1764305948)).rejects.toThrow();
+    await expect(save(2.5)).rejects.toThrow();
+    expect(typeof await save(3)).toBe('string');
+    // The two fields that are not needed are hidden.
+    expect((await t.sql<any>(`select count(*)::int as n from public.form_fields where active and key in ('sub_registry', 'mutation_case')`))[0].n).toBe(0);
   });
 });

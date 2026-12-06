@@ -10,6 +10,8 @@ import { same, type DefaultRow, type InfoItem } from './inputs';
 
 /** What the database function pile_capacity() returns. Forces are in kN. */
 export interface Capacity {
+  /** True when at least one borehole's value was worked out from its SPT readings. */
+  from_spt?: boolean;
   complete: boolean;
   boreholes: number;
   missing: string[];
@@ -110,9 +112,10 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
         `${i.pileCount} piles are not enough: the load used for this check is ${n(piles.load)} kN, but the strict total capacity is ${n(piles.total!)} kN. Simple division gives at least ${piles.atLeast}, and the design may need more. Do not start piling with this number.`);
     }
     if (i.buildingLoad === null) {
-      add('no-load', 'stop',
-        'কাঠামো প্রকৌশলীর হিসাব করা ভবনের মোট লোড দেওয়া হয়নি, তাই পাইলের সংখ্যা যথেষ্ট কি না বলা যায় না।',
-        'The building load from the structural engineer is missing, so the app cannot tell if there are enough piles.');
+      // Until the engineer gives the load, the app uses its own: concrete, walls, people, furniture and finishes.
+      add('no-load', 'fix',
+        `প্রকৌশলীর দেওয়া ভবনের মোট লোড নেই। আপাতত অ্যাপের হিসাব করা লোড ${n(piles.assumed)} কিলোনিউটন ধরা হয়েছে।`,
+        `The engineer's building load is not entered yet. The app's own estimate of ${n(piles.assumed)} kN is used until then.`);
     }
     if (piles.loadTooLow) {
       add('load-too-low', 'stop',
@@ -131,7 +134,7 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
       if (capacity.conclusion_above) {
         add('conclusion', 'stop', 'রিপোর্টের সিদ্ধান্তে পাইলের ক্ষমতা সবচেয়ে কম বোরহোলের মানের চেয়ে বেশি ধরা হয়েছে।', 'The report’s conclusion gives a higher pile capacity than the lowest borehole.');
       }
-      if (!capacity.signed) add('unsigned', 'stop', 'মাটির রিপোর্টটি সই করা রিপোর্ট হিসেবে গ্রহণ করা হয়নি।', 'The soil report has not been accepted as signed.');
+      if (!capacity.signed) add('unsigned', 'fix', 'মাটির রিপোর্টটি সই করা রিপোর্ট হিসেবে গ্রহণ করা হয়নি।', 'The soil report has not been accepted as signed.');
       if ((capacity.fs_stated ?? 0) > (capacity.fs_used ?? 0)) {
         add('safety-factor', 'fix',
           `রিপোর্টে নিরাপত্তা গুণক ${capacity.fs_stated} লেখা, কিন্তু হিসাবে ${capacity.fs_used} ধরা হয়েছে। কোনটি ঠিক, প্রকৌশলীকে জিজ্ঞেস করুন।`,
@@ -145,7 +148,7 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
       }
     }
     if (result.cost.pileRateMissing) {
-      add('pile-rate', 'stop', 'পাইলিং কাজের দর নেই, তাই মোট খরচ আসলের চেয়ে কম।', 'The piling work rate is missing, so the total is too low.');
+      add('pile-rate', 'fix', 'পাইলিং কাজের দর নেই, তাই মোট খরচ আসলের চেয়ে কম।', 'The piling work rate is missing, so the total is too low.');
     }
   }
 
@@ -199,12 +202,12 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
 
   const rates = Object.values(defaults).filter((d) => /^rate/.test(d.key) && !d.editable);
   const own = rates.filter((d) => !same(i[d.key], d.value)).length;
-  if (own) add('own-rates', 'fix', `এই এস্টিমেটের ${own}টি দর কনফিগারেশনের সাথে মেলে না, তাই এগুলোর উৎস ও তারিখ জানা নেই।`, `${own} rates in this estimate differ from the configuration, so their source and date are not known.`);
+  if (own) add('own-rates', 'fix', `এই এস্টিমেটের ${own}টি দর সেটিংসের সাথে মেলে না, তাই এগুলোর উৎস ও তারিখ জানা নেই।`, `${own} rates in this estimate differ from Settings, so their source and date are not known.`);
   const used = rates.filter((d) => same(i[d.key], d.value));
   const undated = used.filter((d) => !d.price_date).length;
   const old = used.filter((d) => d.price_date && daysBetween(d.price_date, today) > OLD_PRICE_DAYS).length;
-  if (undated) add('undated', 'fix', `কনফিগারেশনে ${undated}টি মালামালের দরের তারিখ নেই।`, `${undated} material rates in the configuration have no price date.`);
-  if (old) add('old-prices', 'fix', `কনফিগারেশনে ${old}টি দর ${OLD_PRICE_DAYS} দিনের বেশি পুরোনো।`, `${old} rates in the configuration are more than ${OLD_PRICE_DAYS} days old.`);
+  if (undated) add('undated', 'fix', `সেটিংসে ${undated}টি মালামালের দরের তারিখ নেই।`, `${undated} material rates in Settings have no price date.`);
+  if (old) add('old-prices', 'fix', `সেটিংসে ${old}টি দর ${OLD_PRICE_DAYS} দিনের বেশি পুরোনো।`, `${old} rates in Settings are more than ${OLD_PRICE_DAYS} days old.`);
   if (info.length) add('info', 'fix', `${info.length}টি তথ্য নেই বা এখনো নিশ্চিত করা হয়নি।`, `${info.length} values are missing or not confirmed yet.`);
 
   return out.sort((a, b) => Number(a.level === 'fix') - Number(b.level === 'fix'));

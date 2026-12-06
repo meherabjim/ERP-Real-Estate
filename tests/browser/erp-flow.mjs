@@ -20,7 +20,16 @@ const btn = (name, exact = true) => p.getByRole('button', { name, exact });
 const dlg = () => p.locator('dialog[open]').last();
 const main = () => p.locator('main').innerText();
 const toast = () => p.locator('[popover]').innerText().catch(() => '');
-const login = async (u, pw = 'changeme') => { await p.waitForSelector('#auth-user', { timeout: 30000 }); await p.fill('#auth-user', u); await p.fill('#auth-password', pw); await p.click('form button[type=submit]'); await wait(1000); };
+// Right after logging out the page can still be settling, so the login is tried again if it did not go through.
+const login = async (u, pw = 'changeme') => {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await p.waitForSelector('#auth-user', { timeout: 30000 }); await wait(400);
+    await p.fill('#auth-user', u); await p.fill('#auth-password', pw); await p.click('form button[type=submit]');
+    // Logged in once the login form is gone: the site or the consent page is showing.
+    if (await p.waitForSelector('#auth-user', { state: 'detached', timeout: 6000 }).then(() => true, () => false)) { await wait(800); return; }
+    if (await p.locator('form').getByText('not correct').count()) return; // a wrong password stays on the login page
+  }
+};
 const openAccount = async () => { const a = p.locator('button[aria-controls=account-menu]'); if (await a.count() && await a.getAttribute('aria-expanded') === 'false') { await a.click(); await p.waitForTimeout(250); } };
 const logout = async () => { await openAccount(); await p.getByRole('button', { name: 'Log out' }).first().click(); await p.waitForSelector('#auth-user'); };
 const saveDlg = async (name = 'Save') => { await dlg().getByRole('button', { name, exact: true }).click(); await wait(900); };
@@ -63,7 +72,7 @@ await step('staff-create', async () => {
 await step('on-behalf', async () => {
   await go('applications'); await btn('New application').click();
   const d = dlg();
-  await d.getByLabel('Area / mouza').fill('Badda test'); await saveDlg('Save draft');
+  await d.getByLabel('Area / mouza').fill('Badda test'); await saveDlg('Save and add papers');
   appUrl = (await p.evaluate(() => location.hash)).slice(2);
   ok('draft opened', appUrl.startsWith('applications/'));
   await btn('Submit').click(); await wait(800);
@@ -122,6 +131,10 @@ await step('resubmit', async () => {
 await step('review', async () => {
   await login('admin'); await go(appUrl);
   await btn('Start review').click(); await wait(900);
+  const [papers] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), btn('Download PDF').click()]);
+  const pdfBytes = fs.readFileSync(await papers.path());
+  fs.writeFileSync(`${process.env.SHOTS ?? '.'}/application.pdf`, pdfBytes); // kept to look at
+  ok('the admin gets the whole application in one PDF', /^LA-\d+\.pdf$/.test(papers.suggestedFilename()) && pdfBytes.subarray(0, 4).toString() === '%PDF' && pdfBytes.length > 2000, `${papers.suggestedFilename()} ${pdfBytes.length}`);
   await btn('Papers OK').click(); await wait(800); ok('needs accepted documents', (await toast()).includes('has not been accepted'));
   await btn('Problem').first().click(); await saveDlg(); ok('problem needs a note', (await dlg().innerText()).includes('Write a reason')); await p.keyboard.press('Escape'); await wait(300);
   for (let i = 0; i < 8; i += 1) { await btn('Accept').first().click(); await wait(800); }
@@ -145,7 +158,7 @@ await step('review', async () => {
   await p.locator('main', { hasText: 'PRJ-0003' }).waitFor({ timeout: 8000 }).catch(() => {}); // the page reloads after linking
   ok('project linked', (await main()).includes('PRJ-0003'), await main());
   await p.screenshot({ path: 'erp-application.png', fullPage: true });
-  await go('projects'); await btn('Publish').first().click(); await wait(800); ok('incomplete project is not published', /needs|both languages|location/.test(await toast()) && !/published\./i.test(await toast()), `toast: ${await toast()}`);
+  await go('projects'); await btn('Publish').first().click(); await wait(800); ok('a project without approved land is not published', /approved land application/.test(await toast()) && !/published\./i.test(await toast()), `toast: ${await toast()}`);
 });
 await step('reject', async () => {
   await go('applications?show=new_applications'); await p.locator('main a[href*="applications/"]').first().click(); await wait(900);
@@ -232,6 +245,7 @@ await step('estimate', async () => {
   const total = () => p.getByTestId('total').innerText();
   ok('dashboard button opens the estimator with the new defaults', (await p.locator('#est-slabThickness').inputValue()) === '0.15' && (await p.locator('#est-rateCement').inputValue()) === '520');
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
+  await p.fill('#est-rateBoredPile', ''); // the hand calculation has no piling work rate
   await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-rateCement', '500'); await p.fill('#est-pileCount', '16'); await p.fill('#est-bricksPerM3', '500'); await wait(300);
   // The same total as calculateEstimate() with these values. Doors and windows are taken off the walls (assumed from the rooms),
   // and mortar is wet mortar, so it is lower than the old 35,04,801.
@@ -246,6 +260,9 @@ await step('estimate', async () => {
   await p.fill('#est-pileCount', '60'); await wait(200);
   await btn('Pile count: confirm value').click(); await wait(200); ok('confirmed value leaves the list', await btn('Pile count: confirm value').count() === 0);
   await go('payments'); await go('estimates/new'); ok('unsaved work is kept', await p.locator('#est-name').inputValue() === 'My house' && await p.locator('#est-floors').inputValue() === '2');
+  // Both estimates need a piling rate before their costs can be compared.
+  await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
+  await p.fill('#est-rateBoredPile', '1800'); await wait(300);
   await btn('Save').click(); await wait(1200);
   ok('saved with a number', /EST-\d{4}/.test(await main()) && (await p.evaluate(() => location.hash)).match(/estimates\/[0-9a-f-]{36}/) !== null, await toast());
   ok('confirmation is saved', await btn('Pile count: confirm value').count() === 0);
@@ -321,6 +338,7 @@ await step('soil', async () => {
   await p.fill('#est-rateBoredPile', '1000'); await wait(300); ok('piling labour is added once', (await main()).includes('is not added again'));
   await p.fill('#est-name', 'Ten floors'); await btn('Save').click(); await wait(1500);
   ok('saved with its soil report', (await main()).includes('EST-') && await p.locator('#est-soil').inputValue() !== '', await toast());
+  await p.getByText('16 piles are not enough').first().waitFor({ timeout: 10000 }).catch(() => {}); // the check reloads after saving
   const [dl2] = await Promise.all([p.waitForEvent('download'), btn('CSV').click()]);
   ok('CSV has the warnings', fs.readFileSync(await dl2.path(), 'utf8').includes('16 piles are not enough'));
   await p.pdf({ path: 'erp-strict.pdf', preferCSSPageSize: true });

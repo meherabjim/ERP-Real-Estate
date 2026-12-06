@@ -91,7 +91,7 @@ export default function Applications() {
               {creating && (!isStaff || owners.length > 0) && (
                 <FormDialog
                   title={tr('নতুন আবেদন', 'New application')} onClose={() => setCreating(false)}
-                  saveLabel={tr('খসড়া সেভ করুন', 'Save draft')}
+                  saveLabel={tr('সেভ করে কাগজ দিন', 'Save and add papers')}
                   initial={{ owner: isStaff ? owners[0].id : user.id }}
                   fields={[
                     ...(isStaff ? [{
@@ -105,7 +105,7 @@ export default function Applications() {
                     navigate(`/applications/${id}`);
                   }}
                 >
-                  <p className="text-sm text-muted">{tr('এখন খসড়া সেভ করে পরে বাকি তথ্য ও কাগজ দিতে পারবেন।', 'You can save a draft now and add the remaining details and documents later.')}</p>
+                  <p className="text-sm text-muted">{tr('সেভ করার পর পরের পাতায় জমির কাগজ দেবেন: দলিল, খতিয়ান, নামজারি, খাজনার রসিদ, জমির ছবি ও NID। ছবি বা PDF দিলেই হবে।', 'After saving, you add the land papers on the next page: deed, khatian, mutation, tax receipt, photos of the land and NID. Photos or PDFs are fine.')}</p>
                 </FormDialog>
               )}
             </>

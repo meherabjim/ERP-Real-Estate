@@ -26,6 +26,9 @@ export function toFields(config: FormField[], lang: 'bn' | 'en', label: (f: Form
   return config.filter((f) => f.active).map((f) => ({
     name: f.key, label: label(f), type: f.type, required: f.required, full: f.type === 'textarea',
     options: f.options.map((o) => ({ value: o.value, label: lang === 'bn' ? o.bn : o.en })),
+    hint: f.type === 'number' && f.max_value
+      ? (lang === 'bn' ? `সর্বোচ্চ ${formatNumber(Number(f.max_value))}${f.whole ? ', পূর্ণ সংখ্যা' : ''}` : `Up to ${formatNumber(Number(f.max_value))}${f.whole ? ', a whole number' : ''}`)
+      : undefined,
   }));
 }
 

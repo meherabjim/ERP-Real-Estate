@@ -68,8 +68,8 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
             {links.map(([to, name]) => (
               <NavLink
                 key={to} to={to} end={to === '/'}
-                className={({ isActive }) => `relative flex min-h-17 items-center px-2.5 text-sm font-semibold whitespace-nowrap after:absolute after:inset-x-2.5 after:bottom-0 after:h-1 after:rounded-t ${
-                  isActive ? 'text-accent after:bg-gold' : 'text-ink hover:text-accent'}`}
+                className={({ isActive }) => `flex min-h-17 items-center px-2.5 text-sm font-semibold whitespace-nowrap ${
+                  isActive ? 'text-accent' : 'text-ink hover:text-accent'}`}
               >
                 {name}
               </NavLink>

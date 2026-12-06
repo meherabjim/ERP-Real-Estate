@@ -4,11 +4,9 @@
  */
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import {
-  ArrowRight, Bell, Building2, Calculator, ClipboardCheck, FileText, GitBranch, HardHat, Package, Pencil, Plus, Receipt, Scale,
-  ImageIcon, ScrollText, ShoppingCart, Type, type LucideIcon,
-} from 'lucide-react';
+import { ArrowRight, Pencil, Plus } from 'lucide-react';
 import { useApp, useData } from '../context/App';
+import { SETTINGS_GROUPS } from '../lib/settingsMenu';
 import { BackendError } from '../backend/types';
 import { FIELD_BY_KEY, SECTIONS, unitName } from '../estimator/fields';
 import type { DefaultRow } from '../estimator/inputs';
@@ -107,43 +105,7 @@ function useForm() {
   };
 }
 
-interface Page { id: string; icon: LucideIcon; name: Name; about: Name }
-const GROUPS: { name: Name; pages: Page[] }[] = [
-  {
-    name: ['জমির আবেদন', 'Land applications'],
-    pages: [
-      { id: 'workflow', icon: GitBranch, name: ['ধাপ ও নিয়ম', 'Stages and rules'], about: ['আবেদন কোন ধাপ থেকে কোথায় যাবে, আর কে তা করতে পারবেন', 'How an application moves, and who can move it'] },
-      { id: 'form_fields', icon: FileText, name: ['আবেদন ফরম', 'Application form'], about: ['আবেদনের সময় যেসব তথ্য নেওয়া হয়', 'What applicants fill in'] },
-      { id: 'document_types', icon: ScrollText, name: ['প্রয়োজনীয় কাগজ', 'Required documents'], about: ['যেসব কাগজ জমা দিতে হয়', 'Documents applicants upload'] },
-      { id: 'checklist_items', icon: ClipboardCheck, name: ['সাইট চেকলিস্ট', 'Site checklist'], about: ['সাইট পরিদর্শনে স্টাফ যা পূরণ করেন', 'What staff fill in during a site visit'] },
-    ],
-  },
-  {
-    name: ['টাকা ও এস্টিমেট', 'Money and estimates'],
-    pages: [
-      { id: 'payment_items', icon: Receipt, name: ['ফি', 'Fees'], about: ['নতুন পরিমাণ শুধু পরের ফিতে লাগবে, আগে ধার্য করা ফি একই থাকবে', 'A new amount applies only to future fees. Fees already charged stay the same.'] },
-      { id: 'rates', icon: Package, name: ['মালামালের দর', 'Material rates'], about: ['নতুন এস্টিমেটে এই দর বসে। বাজারদর প্রায়ই বদলায়, তাই আগে হালনাগাদ করুন।', 'New estimates use these rates. Prices change often, so update them first.'] },
-      { id: 'crew_templates', icon: HardHat, name: ['শ্রমিক দল', 'Crews'], about: ['এগুলো থেকে এস্টিমেটে কাজের দিন হিসাব হয়। ঠিকাদার নিশ্চিত না করা পর্যন্ত এগুলো অনুমান।', 'Used to work out the days in an estimate. They are assumptions until the contractor confirms them.'] },
-      { id: 'build_items', icon: ShoppingCart, name: ['নির্মাণের খরচের তালিকা', 'Construction items'], about: ['নির্মাণে যেসব মাল, শ্রমিক ও সেবার হিসাব রাখা হয়। ব্যবহার শুরু হলে একক বা খাত আর বদলানো যায় না।', 'Materials, labour and services used in construction. Units and categories cannot change once an item is in use.'] },
-      { id: 'estimator_inputs', icon: Calculator, name: ['এস্টিমেটের ডিফল্ট', 'Estimate defaults'], about: ['নতুন এস্টিমেট এই মান দিয়ে শুরু হয়। সেভ করা এস্টিমেট বদলায় না।', 'New estimates start with these values. Saved estimates do not change.'] },
-    ],
-  },
-  {
-    name: ['ওয়েবসাইট', 'Website'],
-    pages: [
-      { id: 'site_content', icon: Type, name: ['ওয়েবসাইটের লেখা', 'Website text'], about: ['হোমপেজ ও লগইন পেজের লেখা, সেবা, ধাপ, নিয়ম ও প্রশ্ন। সেভ করলে সাথে সাথে বদলায়।', 'The words, services, steps, rules and questions on the home and login pages. Changes show straight away.'] },
-      { id: 'site_images', icon: ImageIcon, name: ['লোগো ও ছবি', 'Logo and pictures'], about: ['লোগো এবং বড় ছবিগুলো বদলান', 'Change the logo and the large photos'] },
-    ],
-  },
-  {
-    name: ['সাধারণ', 'General'],
-    pages: [
-      { id: 'company_profile', icon: Building2, name: ['কোম্পানির তথ্য', 'Company details'], about: ['ওয়েবসাইটের ওপরে ও নিচে এই তথ্য দেখা যায়। ফাঁকা ঘর দেখানো হয় না।', 'Shown at the top and bottom of the website. Empty boxes are not shown.'] },
-      { id: 'app_settings', icon: Bell, name: ['নিয়ম ও বার্তা', 'Rules and messages'], about: ['সাধারণ নিয়ম, আর কখন SMS বা ইমেইল যাবে', 'General rules, and when to send an SMS or email'] },
-      { id: 'legal_documents', icon: Scale, name: ['আইনি লেখা', 'Legal text'], about: ['আসল ব্যবহারের আগে আইনজীবীকে দিয়ে চূড়ান্ত করান', 'Have a lawyer finalise these before real use'] },
-    ],
-  },
-];
+const GROUPS = SETTINGS_GROUPS;
 const PAGES = GROUPS.flatMap((g) => g.pages);
 
 export default function Config() {
@@ -153,7 +115,7 @@ export default function Config() {
   const open = (id: string) => setParams({ page: id }, { replace: true });
   return (
     <div>
-      <PageHeader title={tr('কনফিগারেশন', 'Configuration')} subtitle={tr('প্রতিটি পরিবর্তন অডিট লগে থাকে', 'Every change is saved in the audit log')} />
+      <PageHeader title={tr('সেটিংস', 'Settings')} subtitle={tr('প্রতিটি পরিবর্তন অডিট লগে থাকে', 'Every change is saved in the audit log')} />
       <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <select className="input lg:hidden" value={page.id} aria-label={tr('কী বদলাবেন, বেছে নিন', 'Choose what to change')} onChange={(e) => open(e.target.value)}>
           {GROUPS.map((g) => (
@@ -162,7 +124,8 @@ export default function Config() {
             </optgroup>
           ))}
         </select>
-        <nav className="card hidden p-3! lg:block" aria-label={tr('কনফিগারেশনের মেনু', 'Configuration menu')}>
+        {/* The list of settings stays in place while a long page is scrolled. */}
+        <nav className="card hidden p-3! lg:sticky lg:top-20 lg:block lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto" aria-label={tr('সেটিংসের মেনু', 'Settings menu')}>
           {GROUPS.map((g) => (
             <div key={g.name[1]} className="not-first:mt-3">
               <p className="px-2 pb-1 text-xs font-semibold text-muted">{pair(g.name)}</p>
@@ -190,6 +153,7 @@ export default function Config() {
           {page.id === 'app_settings' && <GeneralSettings />}
           {page.id === 'estimator_inputs' && <EstimateDefaults />}
           {page.id === 'legal_documents' && <LegalTexts />}
+          {page.id === 'payment_items' && <LandFees />}
           {['form_fields', 'document_types', 'checklist_items', 'payment_items', 'rates', 'crew_templates', 'build_items'].includes(page.id)
             && <SimpleList key={page.id} table={page.id} />}
         </div>
@@ -806,3 +770,64 @@ function LegalTexts() {
     </Ready>
   );
 }
+
+interface LandFee { key: string; label_bn: string; label_en: string; amount: number; active: boolean }
+
+/**
+ * One switch for the land application's fees. On: the applicant pays the amounts the admin types here.
+ * Off: no fee is charged. A fee already charged stays until it is paid or cancelled.
+ */
+function LandFees() {
+  const { backend, tr, label, notify, explain, refresh } = useApp();
+  const result = useData('land-fees', async (b) => (await b.select<LandFee>('payment_items', { eq: { module: 'land' }, order: 'sort' })));
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  return (
+    <Ready result={result}>
+      {(fees) => {
+        const on = fees.some((f) => f.active);
+        const value = (f: LandFee) => amounts[f.key] ?? String(f.amount);
+        const save = async (turnOn: boolean) => {
+          setBusy(true);
+          try {
+            for (const f of fees) {
+              const amount = parseNumber(value(f));
+              if (turnOn && (amount === null || amount < 0)) throw new BackendError('invalid_amount');
+              // A fee of 0 is switched off. Its last amount is kept, because a fee is always more than 0.
+              const charged = (amount ?? 0) > 0;
+              await backend.update('payment_items', { key: f.key }, { amount: charged ? amount : f.amount, active: turnOn && charged });
+            }
+            notify(turnOn ? tr('ফি চালু হয়েছে। নতুন আবেদনে এই ফি লাগবে।', 'Fees are on. New applications will pay them.') : tr('ফি বন্ধ হয়েছে। নতুন আবেদনে ফি লাগবে না।', 'Fees are off. New applications pay nothing.'));
+            refresh();
+          } catch (e) {
+            notify(explain(e), 'bad');
+          }
+          setBusy(false);
+        };
+        return (
+          <Card title={tr('জমির আবেদনের ফি', 'Land application fees')} subtitle={tr('বন্ধ থাকলে আবেদনে কোনো ফি লাগবে না', 'When off, applications pay no fee')}
+            action={<Toggle checked={on} disabled={busy} label={tr('জমির আবেদনের ফি', 'Land application fees')} onChange={(v) => save(v)} />}
+          >
+            {on ? (
+              <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {fees.map((f) => (
+                    <label key={f.key} className="text-sm font-medium">
+                      {label(f)} {tr('(টাকা)', '(taka)')}
+                      <input className="input mt-1" inputMode="numeric" value={value(f)} onChange={(e) => setAmounts((old) => ({ ...old, [f.key]: e.target.value }))} />
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-muted">{tr('যে ফি লাগবে না, সেখানে 0 লিখুন। নতুন পরিমাণ শুধু নতুন আবেদনে লাগবে।', 'Type 0 for a fee you do not want. A new amount applies only to new applications.')}</p>
+                <ActionButton className="btn btn-primary" disabled={busy} onClick={() => save(true)}>{tr('ফি সেভ করুন', 'Save fees')}</ActionButton>
+              </div>
+            ) : (
+              <p className="text-sm text-muted">{tr('এখন জমির আবেদনে কোনো ফি নেই। ফি নিতে চাইলে ওপরের সুইচ চালু করুন।', 'Land applications have no fee now. Turn the switch on to charge one.')}</p>
+            )}
+          </Card>
+        );
+      }}
+    </Ready>
+  );
+}
+

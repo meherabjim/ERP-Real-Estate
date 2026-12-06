@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarClock, Check, LocateFixed, Pencil, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Check, FileDown, LocateFixed, Pencil, TriangleAlert } from 'lucide-react';
 import type { Backend } from '../backend/types';
 import { useApp, useData } from '../context/App';
 import type {
   Action, AppEvent, Application, ChecklistItem, DocumentType, FileRow, FormField, Profile, Project, Stage, Visit,
 } from '../lib/models';
 import { isCustomer } from '../lib/models';
-import { formatDateTime, parseNumber } from '../lib/format';
+import { formatDate, formatDateTime, formatNumber, parseNumber, today } from '../lib/format';
+import { useCompany } from '../lib/company';
 import { HISTORY_STEPS, systemText } from '../lib/names';
 import { FormValue, latestFiles, MapLink, StageBadge, toFields, toFormData } from '../components/land';
 import {
@@ -57,6 +58,7 @@ export default function ApplicationPage() {
           return (
             <>
               <PageHeader title={app.ref_no} subtitle={[!isCustomer(user.role) && typed(owner?.full_name), String(app.form_data.area_name ?? '')].filter(Boolean).join(' · ')}>
+                {worksOn && <PdfButton data={data} />}
                 <StageBadge stage={stage} />
               </PageHeader>
               {app.status_reason && (
@@ -144,6 +146,92 @@ function Details({ data: { app, stage, fields, actsAsOwner } }: { data: Loaded }
   );
 }
 
+/** The whole application as one PDF for the admin: the details, site visit, history and every paper. */
+function PdfButton({ data: { app, stage, stages, fields, docTypes, files, people, visits, checklist, events, projects } }: { data: Loaded }) {
+  const { backend, tr, label, lang, typed, pair, notify, explain } = useApp();
+  const company = useCompany();
+  const [making, setMaking] = useState(false);
+  async function make() {
+    setMaking(true);
+    try {
+      const yes = (v: unknown) => (v ? tr('হ্যাঁ', 'Yes') : tr('না', 'No'));
+      const value = (f: FormField) => {
+        const v = app.form_data[f.key];
+        if (v === undefined || v === null || v === '') return '';
+        if (f.type === 'checkbox') return yes(v);
+        if (f.type === 'select') { const o = f.options.find((x) => x.value === v); return o ? (lang === 'bn' ? o.bn : o.en) : String(v); }
+        if (f.type === 'number') return formatNumber(Number(v));
+        return String(v);
+      };
+      const docs = files.filter((f) => f.kind === 'application_doc');
+      const latest = latestFiles(docs);
+      const status = (f: FileRow) => (f.review_status === 'accepted' ? tr('ঠিক আছে', 'Accepted') : f.review_status === 'problem' ? tr('সমস্যা আছে', 'Problem') : tr('যাচাই হয়নি', 'Not reviewed'));
+      const tone = (f: FileRow) => (f.review_status === 'accepted' ? 'good' as const : f.review_status === 'problem' ? 'bad' as const : 'warn' as const);
+      const visit = visits.find((v) => v.completed_at);
+      const project = projects.find((x) => x.id === app.project_id);
+      const owner = people.find((x) => x.id === app.owner_id);
+      const sitePhotos = files.filter((f) => f.kind === 'site_photo');
+      const { papersPdf } = await import('../lib/papersPdf');
+      const blob = await papersPdf(backend, {
+        company: company.name,
+        title: tr('জমির আবেদন', 'Land application'),
+        reference: app.ref_no,
+        status: label(stage),
+        applicant: typed(owner?.full_name),
+        date: formatDate(today()),
+        details: fields.filter((f) => f.active && f.key !== 'declaration').map((f) => [label(f), value(f)] as [string, string]),
+        sections: [
+          {
+            title: tr('সাইট পরিদর্শন', 'Site visit'),
+            rows: visit ? [
+              [tr('তারিখ', 'Date'), formatDateTime(visit.completed_at)],
+              [tr('ফল', 'Result'), `${visit.suitable ? tr('উপযুক্ত', 'Suitable') : tr('উপযুক্ত নয়', 'Not suitable')} · ${tr('স্কোর', 'Score')} ${visit.score}/100`],
+              ...checklist.filter((c) => Object.hasOwn(visit.checklist, c.key)).map((c): [string, string] => {
+                const a = visit.checklist[c.key];
+                return [label(c), typeof a === 'boolean' ? yes(a) : String(a ?? '')];
+              }),
+              ...(visit.latitude !== null ? [['GPS', `${visit.latitude}, ${visit.longitude}`] as [string, string]] : []),
+              ...(visit.notes ? [[tr('নোট', 'Notes'), visit.notes] as [string, string]] : []),
+            ] : [],
+          },
+          {
+            title: tr('আবেদনের ইতিহাস', 'Application history'),
+            rows: events.map((e): [string, string] => [
+              HISTORY_STEPS[e.action] ? pair(HISTORY_STEPS[e.action]) : label(stages.find((x) => x.code === e.to_stage)),
+              `${pair(systemText(typed(e.actor_name)))} · ${formatDateTime(e.at)}${e.reason ? ` · ${e.reason}` : ''}`,
+            ]),
+          },
+          { title: tr('প্রকল্প', 'Project'), rows: project ? [[project.code, typed(project.name)]] : [] },
+        ],
+        papers: [
+          ...docTypes.filter((d) => d.active || latest[d.key]).map((d) => ({
+            label: label(d), required: d.required, fileId: latest[d.key]?.id ?? null, mime: latest[d.key]?.mime ?? '', status: latest[d.key] ? status(latest[d.key]) : '', tone: latest[d.key] ? tone(latest[d.key]) : undefined,
+          })),
+          ...sitePhotos.map((f, n) => ({ label: `${tr('সাইট পরিদর্শনের ছবি', 'Site visit photo')} ${n + 1}`, required: false, fileId: f.id, mime: f.mime, status: tr('দেওয়া আছে', 'Given') })),
+        ],
+        words: {
+          details: tr('জমির তথ্য', 'Land details'), papers: tr('কাগজপত্র', 'Papers'), missing: tr('দেওয়া হয়নি', 'Not given'),
+          couldNotAdd: tr('এই ফাইলটি PDF-এ যোগ করা যায়নি। আলাদা করে খুলে দেখুন।', 'This file could not be added. Open it on its own.'),
+          applicant: tr('আবেদনকারী', 'Applicant'), status: tr('অবস্থা', 'Status'), date: tr('তৈরির তারিখ', 'Date'),
+          paper: tr('কাগজ', 'Paper'), required: tr('আবশ্যক', 'Required'),
+          checkedBy: tr('যাচাই করেছেন', 'Checked by'), approvedBy: tr('অনুমোদন করেছেন', 'Approved by'), signature: tr('নাম, সই ও তারিখ', 'Name, signature and date'),
+        },
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `${app.ref_no}.pdf`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      notify(explain(e), 'bad');
+    }
+    setMaking(false);
+  }
+  return (
+    <button type="button" className="btn btn-primary" disabled={making} onClick={make}>
+      <FileDown size={16} aria-hidden />{making ? tr('PDF তৈরি হচ্ছে…', 'Making the PDF…') : tr('PDF ডাউনলোড', 'Download PDF')}
+    </button>
+  );
+}
+
 function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn } }: { data: Loaded }) {
   const { backend, run, tr, label } = useApp();
   const [problem, setProblem] = useState<FileRow | null>(null);
@@ -153,11 +241,27 @@ function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn }
   const canReview = worksOn && stage.kind === 'review';
   const review = (file: FileRow, status: string, note = '') =>
     backend.rpc('review_document', { p_file: file.id, p_status: status, p_note: note });
+  const required = docTypes.filter((d) => d.active && d.required);
+  const missing = required.filter((d) => !latest[d.key]);
+  const shownTypes = docTypes.filter((d) => d.active || latest[d.key]);
 
   return (
-    <Card title={tr('কাগজপত্র', 'Documents')} subtitle={tr('প্রতিবার ফাইল খোলার রেকর্ড রাখা হয়', 'Every time a file is opened, it is logged')}>
+    <Card
+      title={tr('কাগজপত্র', 'Documents')}
+      subtitle={canUpload
+        ? tr('ছবি (JPG, PNG) বা PDF, প্রতিটি 25 MB পর্যন্ত। একই কাগজের কয়েকটি পাতা একটি PDF-এ দিন।', 'Photos (JPG, PNG) or PDF, up to 25 MB each. Put several pages of one paper in one PDF.')
+        : tr('প্রতিবার ফাইল খোলার রেকর্ড রাখা হয়', 'Every time a file is opened, it is logged')}
+    >
+      {canUpload && (
+        <Notice tone={missing.length ? 'warn' : 'good'} className="mb-3">
+          {missing.length
+            ? tr(`আবশ্যক ${required.length}টি কাগজের ${required.length - missing.length}টি দেওয়া হয়েছে। বাকি: ${missing.map((d) => label(d)).join(', ')}।`,
+              `${required.length - missing.length} of ${required.length} required papers are given. Still needed: ${missing.map((d) => label(d)).join(', ')}.`)
+            : tr('সব আবশ্যক কাগজ দেওয়া হয়েছে। এখন ওপরের "জমা দিন" চাপুন।', 'Every required paper is given. Now press "Submit" above.')}
+        </Notice>
+      )}
       <ul className="divide-y divide-line">
-        {docTypes.filter((d) => d.active || latest[d.key]).map((d) => {
+        {shownTypes.map((d) => {
           const file = latest[d.key];
           const older = docs.filter((f) => f.doc_type === d.key && f.id !== file?.id).sort((a, b) => b.version - a.version);
           return (

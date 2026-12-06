@@ -117,8 +117,8 @@ await group('the admin opens every dashboard', async () => {
   await A.locator('aside').getByRole('link', { name: 'Everyone’s dashboards' }).click(); await A.waitForTimeout(1200);
   await A.screenshot({ path: 'vf-list.png' });
   const links = A.locator('main a[target=_blank]');
-  ok('it has one user dashboard, one for staff, and the customer', await links.count() === 3, await A.locator('main').innerText());
-  for (const role of ['User', 'Staff']) {
+  ok('it has one user dashboard and the customer, with no staff one', await links.count() === 2, await A.locator('main').innerText());
+  for (const role of ['User']) {
     const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: `Open the ${role.toLowerCase()} dashboard` }).click()]);
     watch(v); await v.waitForSelector('[data-app=site]'); await v.waitForTimeout(2500);
     const t = await text(v); const staff = role === 'Staff';

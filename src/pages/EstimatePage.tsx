@@ -420,7 +420,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           fields={[]} onClose={() => setAsking(null)}
           onSave={async () => changeInputs(Object.fromEntries(Object.values(defaults).filter((d) => !d.editable).map((d) => [d.key, d.value])))}
         >
-          <p className="text-sm">{tr('কনফিগারেশনের এখনকার মালামালের দর, শ্রমিক খরচের হার ও শ্রমিক দলের মান এখানে বসবে। পাইলিং কাজের দর বদলাবে না।', 'This uses the current material rates, labour percentage and crews from the configuration. Piling work rates do not change.')}</p>
+          <p className="text-sm">{tr('সেটিংসের এখনকার মালামালের দর, শ্রমিক খরচের হার ও শ্রমিক দলের মান এখানে বসবে। পাইলিং কাজের দর বদলাবে না।', 'This uses the current material rates, labour percentage and crews from Settings. Piling work rates do not change.')}</p>
         </FormDialog>
       )}
       {copyFallback && (
@@ -504,7 +504,7 @@ function InputBox({ field: f, value, error, source, isDefault, onChange, placeho
                   ({source.price_date ? `${tr('দরের তারিখ', 'price date')} ${formatDate(source.price_date)}, ` : ''}{tr('হালনাগাদ', 'updated')} {formatDate(source.updated_at)})
                 </span>
               </>
-            ) : <span>{tr('কনফিগারেশনের মানের বদলে এখানে আলাদা মান দেওয়া হয়েছে।', 'This estimate uses its own value instead of the configured one.')}</span>}
+            ) : <span>{tr('সেটিংসের মানের বদলে এখানে আলাদা মান দেওয়া হয়েছে।', 'This estimate uses its own value instead of the configured one.')}</span>}
           </div>
         )}
       </div>

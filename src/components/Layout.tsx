@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, HardHat, History, Layers, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, Settings2, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
+  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, HardHat, History, Settings2, Layers, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import type { RoleDefault } from '../lib/models';
@@ -56,7 +56,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     [tr('পরিচালনা', 'Administration'), [
       ['/users', ShieldCheck, tr('ব্যবহারকারী ও অনুমতি', 'Users & permissions'), admin],
       ['/dashboards', Eye, tr('সবার ড্যাশবোর্ড', 'Everyone’s dashboards'), admin && Boolean(backend.viewAs)],
-      ['/config', Settings2, tr('কনফিগারেশন', 'Configuration'), admin],
+      ['/config', Settings2, tr('সেটিংস', 'Settings'), admin],
       ['/audit', History, tr('অডিট লগ', 'Audit log'), admin],
     ]],
     [tr('আমার', 'Me'), [
