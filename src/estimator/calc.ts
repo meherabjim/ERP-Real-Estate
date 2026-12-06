@@ -5,6 +5,8 @@
  * Cement and bricks are rounded up, because they are bought whole, and their cost
  * uses the rounded quantity, so quantity × rate always matches the cost shown.
  */
+import { foundation } from './piling';
+
 /** Checked inputs. Values are read by name, so the list of inputs can grow. */
 export type Inputs = Record<string, any>;
 export type MaterialId = 'cement' | 'sand' | 'stone' | 'steel' | 'bricks' | 'tiles';
@@ -146,12 +148,26 @@ export function calculateVolumes(i: Inputs) {
 
 export type Volumes = ReturnType<typeof calculateVolumes>;
 
+/**
+ * Piles and pile caps use the foundation take-off (src/estimator/piling.ts): the pile bars, spiral and rings, the
+ * concrete poured with the pile head and the extra for the bored hole, the cap bars and the lean concrete under the
+ * caps. Columns use their bar list too (main bars joined at every floor, ties, starter bars in the caps). Beams and
+ * slabs use the steel per m3 of concrete.
+ */
 export function calculateQuantities(i: Inputs, v: Volumes = calculateVolumes(i)) {
+  const found = foundation(i);
+  const pileMix = found.pile ? found.pile.pouredM3 : v.concrete.pile;
+  const pileSteel = found.pile ? found.pile.steelKg : v.concrete.pile * i.steelPerM3;
+  const capSteel = found.caps ? found.capSteelKg : v.concrete.cap * i.steelPerM3;
+  const columnSteel = found.column ? found.column.steelKg : v.concrete.column * i.steelPerM3;
+  /** Concrete that is mixed: everything, with the poured pile volume and the lean concrete under the caps. */
+  const mix = v.concreteTotal - v.concrete.pile + pileMix + found.capLeanM3;
+  const steel = (v.concrete.beam + v.concrete.slab) * i.steelPerM3 + pileSteel + capSteel + columnSteel;
   const net: Amounts = {
-    cement: v.concreteTotal * i.cementPerM3 + v.mortar * i.mortarCement + v.plasterArea * i.plasterCement,
-    sand: v.concreteTotal * i.sandPerM3 + v.mortar * i.mortarSand + v.plasterArea * i.plasterSand,
-    stone: v.concreteTotal * i.stonePerM3,
-    steel: v.concreteTotal * i.steelPerM3,
+    cement: mix * i.cementPerM3 + v.mortar * i.mortarCement + v.plasterArea * i.plasterCement,
+    sand: mix * i.sandPerM3 + v.mortar * i.mortarSand + v.plasterArea * i.plasterSand,
+    stone: mix * i.stonePerM3,
+    steel,
     bricks: v.wall * bricksPerM3(i),
     tiles: v.tileArea,
   };
@@ -159,10 +175,10 @@ export function calculateQuantities(i: Inputs, v: Volumes = calculateVolumes(i))
     const gross = q * (1 + i.waste / 100);
     return [k, k === 'cement' || k === 'bricks' ? ceil(gross) : gross];
   })) as Amounts;
-  return { net, total };
+  return { net, total, foundation: found, mix, pileMix, pileSteel };
 }
 
-export function calculateCost(i: Inputs, q: { total: Amounts }, v: Volumes) {
+export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantities>, v: Volumes) {
   const { sqft } = v.area;
   const rates: Amounts = {
     cement: i.rateCement, sand: i.rateSand, stone: i.rateStone,
@@ -176,14 +192,14 @@ export function calculateCost(i: Inputs, q: { total: Amounts }, v: Volumes) {
   const pileRateMissing = (pileRate === null || pileRate === undefined) && i.pileCount > 0;
   const pilingWork = i.pileCount * i.pileLength * (pileRate ?? 0);
   // If the piling rate already pays the piling workers, the labour percentage leaves out pile materials.
-  const perM3 = i.cementPerM3 * rates.cement + i.sandPerM3 * rates.sand + i.stonePerM3 * rates.stone + i.steelPerM3 * rates.steel;
-  const pileMaterials = v.concrete.pile * perM3 * (1 + i.waste / 100);
+  const mixRate = i.cementPerM3 * rates.cement + i.sandPerM3 * rates.sand + i.stonePerM3 * rates.stone;
+  const pileMaterials = (q.pileMix * mixRate + q.pileSteel * rates.steel) * (1 + i.waste / 100);
   const skipPiles = i.pileLabourIncluded && !pileRateMissing && i.pileCount > 0;
   const labourNotRepeated = skipPiles ? pileMaterials * (i.labourPct / 100) : 0;
   // A task with its own rate replaces the general rate for that task's materials only.
   const waste = 1 + i.waste / 100;
   const tasks = {
-    concrete: (v.concreteTotal - v.concrete.pile) * perM3 * waste,
+    concrete: ((q.mix - q.pileMix) * mixRate + (q.net.steel - q.pileSteel) * rates.steel) * waste,
     brick: (v.wall * bricksPerM3(i) * rates.bricks + v.mortar * (i.mortarCement * rates.cement + i.mortarSand * rates.sand)) * waste,
     plaster: v.plasterArea * (i.plasterCement * rates.cement + i.plasterSand * rates.sand) * waste,
     tile: byMaterial.tiles,

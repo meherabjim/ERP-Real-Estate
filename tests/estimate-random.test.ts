@@ -35,8 +35,72 @@ function makeInputs(next: () => number): Inputs {
   return out;
 }
 
+/** The foundation bar list, worked out bar by bar and cap by cap (the app uses formulas for the same rules). */
+function foundationSteel(i: Inputs) {
+  if (!(i.pileCount > 0)) return null;
+  const D = i.pileDia; const L = i.pileLength; const bored = i.pileType !== 'precast'; const square = i.pileShape === 'square';
+  const kg = (mm: number) => (mm * mm) / 162;
+  const joined = (len: number, mm: number) => { let joints = 0; while ((joints + 1) * 12 < len - 1e-9) joints += 1; return len + joints * 0.05 * mm; };
+  const cross = square ? D * D : (Math.PI * D * D) / 4;
+  const bar = bored ? (D <= 0.55 ? 16 : 20) : (D <= 0.35 ? 16 : 20);
+  let count = bored ? 6 : 4;
+  while (count * (Math.PI * bar * bar) / 4 < (bored ? 0.005 : 0.0125) * cross * 1e6 - 1e-6) count += 1;
+  if (square) while (count % 4) count += 1;
+  const cover = bored ? 0.075 : 0.04;
+  let perPile = count * joined(L - cover + 0.04 * bar, bar) * kg(bar);
+  if (bored) {
+    const ring = Math.PI * (D - 0.15 - 0.01);
+    const top = Math.min(3, L);
+    const spiral = (top / 0.075) * Math.hypot(ring, 0.075) + ((L - top) / 0.15) * Math.hypot(ring, 0.15);
+    perPile += joined(spiral, 10) * kg(10);
+    perPile += (Math.floor(L / 2) + 1) * (Math.PI * (D - 0.15 - (20 + bar) / 1000) + 0.3) * kg(12);
+  } else {
+    const end = Math.min(3 * D, L / 2);
+    const ties = 2 * Math.ceil(end / 0.075 - 1e-9) + Math.ceil((L - 2 * end) / 0.15 - 1e-9) + 1;
+    perPile += ties * ((square ? 4 * (D - 0.08) : Math.PI * (D - 0.08)) + 0.2) * kg(8);
+  }
+  const head = bored ? i.pileCount * cross * 0.6 : 0;
+  const poured = bored ? (i.pileCount * cross * L + head) * 1.1 : i.pileCount * cross * L;
+  // Caps: one under each column. On the design's grid, each column takes 1, 2 or 4 parts (corner, edge, inner) with at
+  // least 2 piles, and piles left over go to inner columns first. Otherwise the piles are shared out one by one.
+  const floorM2 = i.units * i.unitArea * 0.3048 * 0.3048;
+  const long = Math.sqrt(floorM2 * 1.3);
+  const nx = Math.max(2, Math.ceil(long / 5) + 1); const ny = Math.max(2, Math.ceil(floorM2 / long / 5) + 1);
+  const shares: number[] = [];
+  for (let x = 0; x < nx; x += 1) for (let y = 0; y < ny; y += 1) shares.push((x === 0 || x === nx - 1 ? 1 : 2) * (y === 0 || y === ny - 1 ? 1 : 2));
+  let under: number[] = [];
+  if (shares.length === i.columnCount && i.pileCount >= 2 * shares.length) {
+    let best = shares.map(() => 2);
+    for (let m = 1; m <= 4 * i.pileCount; m += 1) {
+      const tryIt = shares.map((w) => Math.max(2, Math.ceil((m / 4) * w - 1e-9)));
+      if (tryIt.reduce((a, b) => a + b, 0) > i.pileCount) break;
+      best = tryIt;
+    }
+    let left = i.pileCount - best.reduce((a, b) => a + b, 0);
+    for (const w of [4, 2, 1]) shares.forEach((sh, k) => { if (sh === w && left > 0) { best[k] += 1; left -= 1; } });
+    if (left === 0) under = best;
+  }
+  if (!under.length) {
+    const caps = Math.max(1, Math.min(i.columnCount || 1, i.pileCount));
+    under = Array(caps).fill(0);
+    for (let p = 0; p < i.pileCount; p += 1) under[p % caps] += 1;
+  }
+  let capM3 = 0; let capKg = 0; let lean = 0;
+  for (const n of under) {
+    const cols = Math.ceil(Math.sqrt(n)); const rows = Math.ceil(n / cols);
+    const a = (cols - 1) * 3 * D + D + 0.3; const b = (rows - 1) * 3 * D + D + 0.3; const h = Math.max(0.75, 2 * D);
+    capM3 += a * b * h;
+    lean += (a + 0.15) * (b + 0.15) * 0.075;
+    const mesh = (span: number, across: number, mm: number, at: number, legs: number) =>
+      (Math.floor((across - 0.15) / at + 1e-9) + 1) * (span - 0.15 + legs) * kg(mm);
+    capKg += mesh(a, b, 20, 0.15, 2 * (h - 0.15)) + mesh(b, a, 20, 0.15, 2 * (h - 0.15)) + mesh(a, b, 12, 0.2, 0) + mesh(b, a, 12, 0.2, 0);
+  }
+  const scale = i.capConcrete / capM3;
+  return { pileKg: perPile * i.pileCount, poured, capKg: capKg * scale, lean: lean * scale };
+}
+
 function separate(i: Inputs) {
-  let concrete = 0; let wall = 0; let plaster = 0; let area = 0;
+  let concrete = 0; let columnConcrete = 0; let wall = 0; let plaster = 0; let area = 0;
   // Foundation, built once.
   const cross = i.pileShape === 'square' ? i.pileDia * i.pileDia : (Math.PI * i.pileDia * i.pileDia) / 4;
   const pile = cross * i.pileLength * i.pileCount;
@@ -59,6 +123,7 @@ function separate(i: Inputs) {
     concrete += size * i.slabThickness; // the whole floor, including where beams and columns pass through it
     const clear = i.columnHeight - i.slabThickness; // from the floor up to the underside of the slab
     concrete += i.columnCount * i.columnWidth * i.columnDepth * clear;
+    columnConcrete += i.columnCount * i.columnWidth * i.columnDepth * clear;
     const drop = i.beamDepth - i.slabThickness; // the part of the beam that hangs below the slab
     if (drop > 0) concrete += i.beamLength * i.beamWidth * drop;
 
@@ -77,26 +142,48 @@ function separate(i: Inputs) {
     const replaced = beamLengthOnWall * hidden * Math.min(i.beamWidth, i.wallThickness);
     wall += Math.max(0, solid - replaced);
   }
+  // Piles and caps use the bar list; everything else uses the steel per m³.
+  const found = foundationSteel(i);
+  const mixed = found ? concrete - pile + found.poured + found.lean : concrete;
+  // Columns: bars by the column rules, floor by floor, with starter bars in the caps.
+  let columnKg = 0;
+  if (i.columnCount > 0) {
+    const b = i.columnWidth; const d = i.columnDepth; const h = i.columnHeight;
+    const bar = Math.min(b, d) >= 0.4 ? 20 : 16;
+    let bars = 4;
+    while (bars * Math.PI * bar * bar / 4 < 0.015 * b * d * 1e6 - 1e-6 || bars % 2) bars += 1;
+    const end = Math.max(b, d, h / 6, 0.45);
+    const gap = Math.floor(Math.min(0.016 * bar, 0.48, b, d, 0.3) / 0.025 + 1e-9) * 0.025;
+    const ties = 2 * Math.ceil(end / 0.1 - 1e-9) + Math.max(0, Math.ceil((h - 2 * end) / gap - 1e-9)) + 1;
+    let one = 0;
+    for (let floor = 0; floor < i.floors; floor += 1) one += bars * (h + 0.05 * bar) * bar * bar / 162 + ties * (2 * (b + d - 0.16) + 0.25) * 100 / 162;
+    if (found) one += bars * (Math.max(0.75, 2 * i.pileDia) - 0.075 + 0.012 * bar) * bar * bar / 162;
+    columnKg = one * i.columnCount;
+  }
+  const beamsAndSlabs = concrete - pile - i.capConcrete - columnConcrete;
+  const steelNet = beamsAndSlabs * i.steelPerM3 + columnKg + (found ? found.pileKg + found.capKg : (pile + i.capConcrete) * i.steelPerM3);
+  const pileMix = found ? found.poured : pile;
+  const pileSteel = found ? found.pileKg : pile * i.steelPerM3;
   const mortar = wall * i.mortarRatio / 1.33; // the ratio is dry mortar; cement and sand are per m³ of wet mortar
   const extra = (100 + i.waste) / 100;
   const whole = (x: number) => Math.ceil(x - 1e-9);
   const buy = {
-    cement: whole((concrete * i.cementPerM3 + mortar * i.mortarCement + plaster * i.plasterCement) * extra),
-    sand: (concrete * i.sandPerM3 + mortar * i.mortarSand + plaster * i.plasterSand) * extra,
-    stone: concrete * i.stonePerM3 * extra,
-    steel: concrete * i.steelPerM3 * extra,
+    cement: whole((mixed * i.cementPerM3 + mortar * i.mortarCement + plaster * i.plasterCement) * extra),
+    sand: (mixed * i.sandPerM3 + mortar * i.mortarSand + plaster * i.plasterSand) * extra,
+    stone: mixed * i.stonePerM3 * extra,
+    steel: steelNet * extra,
     bricks: whole(wall * bricks * extra),
     tiles: area * extra,
   };
   const materials = buy.cement * i.rateCement + buy.sand * i.rateSand + buy.stone * i.rateStone
     + buy.steel * i.rateSteel + buy.bricks * i.rateBricks + buy.tiles * i.rateTiles;
   const rate = i.pileType === 'precast' ? i.ratePrecastPile : i.rateBoredPile;
-  const pileParts = pile * extra
-    * (i.cementPerM3 * i.rateCement + i.sandPerM3 * i.rateSand + i.stonePerM3 * i.rateStone + i.steelPerM3 * i.rateSteel);
+  const mixRate = i.cementPerM3 * i.rateCement + i.sandPerM3 * i.rateSand + i.stonePerM3 * i.rateStone;
+  const pileParts = (pileMix * mixRate + pileSteel * i.rateSteel) * extra;
   const payPilesTwice = i.pileLabourIncluded && rate !== null && i.pileCount > 0;
   // Each task's own labour rate, if it has one, replaces the general rate for its materials.
   const parts: [number, number | null][] = [
-    [(concrete - pile) * extra * (i.cementPerM3 * i.rateCement + i.sandPerM3 * i.rateSand + i.stonePerM3 * i.rateStone + i.steelPerM3 * i.rateSteel), i.labourConcrete],
+    [((mixed - pileMix) * mixRate + (steelNet - pileSteel) * i.rateSteel) * extra, i.labourConcrete],
     [extra * (wall * bricks * i.rateBricks + mortar * i.mortarCement * i.rateCement + mortar * i.mortarSand * i.rateSand), i.labourBrick],
     [extra * plaster * (i.plasterCement * i.rateCement + i.plasterSand * i.rateSand), i.labourPlaster],
     [buy.tiles * i.rateTiles, i.labourTile],
@@ -148,8 +235,11 @@ describe('a separate version of the maths', () => {
         if (more > f.max || more === i[key]) continue;
         // A beam above a wall, or a thicker slab, replaces part of the wall or column, which can cost more than concrete.
         if (['beamLength', 'slabThickness'].includes(key)) continue;
-        const before = calculateEstimate(i).cost.total;
-        const after = calculateEstimate({ ...i, [key]: more }).cost.total;
+        // One more pile can share the piles out differently under the caps. With the cap concrete fixed, the cap
+        // steel can then drop a little, so for the pile count the piles' own cost is checked.
+        const pick = (r: ReturnType<typeof calculateEstimate>) => (key === 'pileCount' ? r.cost.piles : r.cost.total);
+        const before = pick(calculateEstimate(i));
+        const after = pick(calculateEstimate({ ...i, [key]: more }));
         if (after < before - 1e-6 * Math.max(1, before)) wrong.push(`${key} from ${i[key]} to ${more}: ${before} became ${after}`);
       }
     }

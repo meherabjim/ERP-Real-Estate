@@ -181,8 +181,8 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
   const steelShare = result.cost.total > 0 ? result.cost.byMaterial.steel / result.cost.total : 0;
   if (info.some((x) => x.field.key === 'steelPerM3') && steelShare > 0.2) {
     add('steel-default', 'fix',
-      `রড মোট খরচের ${Math.round(steelShare * 100)}%, কিন্তু ${i.steelPerM3} কেজি/ঘনমিটার শুধু একটি গড় মান। পাইল, কলাম, বিম ও স্ল্যাবে রড আলাদা লাগে। প্রকৌশলীর রডের তালিকা থেকে পরিমাণ নিন।`,
-      `Steel is ${Math.round(steelShare * 100)}% of the cost, but ${i.steelPerM3} kg/m³ is only an average. Piles, columns, beams and slabs each need different amounts. Get the quantity from the engineer’s bar schedule.`);
+      `রড মোট খরচের ${Math.round(steelShare * 100)}%, কিন্তু বিম ও স্ল্যাবের ${i.steelPerM3} কেজি/ঘনমিটার শুধু একটি গড় মান, আর পাইল ও কলামের রড প্রচলিত নিয়মে আন্দাজ করা। প্রকৌশলীর রডের তালিকা থেকে পরিমাণ নিন।`,
+      `Steel is ${Math.round(steelShare * 100)}% of the cost, but ${i.steelPerM3} kg/m³ for beams and slabs is only an average, and the pile and column bars follow common rules. Get the quantity from the engineer’s bar schedule.`);
   }
   const brick = brickCheck(i);
   // A price above the local range can be right for Sylhet sand, once someone has checked it. Above both ranges, it always warns.

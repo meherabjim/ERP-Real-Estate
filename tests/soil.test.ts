@@ -626,7 +626,7 @@ describe('what missing wall details change', () => {
 
   it('asks for the bar schedule while the steel is still an average', () => {
     const steel = [{ field: FIELD_BY_KEY.steelPerM3, state: 'default', source: 'engineer' }];
-    expect(text({}, 'steel-default', steel)).toContain('Steel is 33% of the cost');
+    expect(text({}, 'steel-default', steel)).toContain('Steel is 34% of the cost, but 100 kg/m³ for beams and slabs');
     expect(text({}, 'steel-default', [])).toBe('');
   });
 });

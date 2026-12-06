@@ -11,10 +11,11 @@
  * - at least 2 piles under each column, 3 pile widths apart, and the cap 150 mm past the piles
  * - concrete 25 MPa, steel 420 MPa, 1.5% steel in columns, loads multiplied by 1.4 for the column size
  */
-import { SQFT_TO_M2, type Inputs, type Result } from './calc';
+import type { Inputs, Result } from './calc';
+import { capSize, columnGrid, pilesPerColumn } from './piling';
 import { floorLoad, ownWeight } from './strict';
 
-export const DESIGN = { span: 5, aspect: 1.3, extra: 0.1, minPiles: 2, fc: 25, fy: 420, steel: 0.015, factor: 1.4, edge: 0.15 };
+export const DESIGN = { extra: 0.1, fc: 25, fy: 420, steel: 0.015, factor: 1.4 };
 
 export interface Design {
   footprintM2: number; lengthM: number; widthM: number;
@@ -33,17 +34,9 @@ export interface Design {
 
 /** `perPileKn` is the strict capacity of one pile from the soil report check; `pileDia` its width in metres. */
 export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null, pileDia: number): Design {
-  const footprintM2 = i.units * i.unitArea * SQFT_TO_M2;
-  const lengthM = Math.sqrt(footprintM2 * DESIGN.aspect);
-  const widthM = footprintM2 / lengthM;
-  const columnsX = Math.max(2, Math.ceil(lengthM / DESIGN.span) + 1);
-  const columnsY = Math.max(2, Math.ceil(widthM / DESIGN.span) + 1);
-  const columns = columnsX * columnsY;
+  const { footprintM2, lengthM, widthM, columnsX, columnsY, columns, corners, edges, inner } = columnGrid(i);
   const load = Math.max((ownWeight(r) + floorLoad(i, r)) * (1 + DESIGN.extra), i.buildingLoad ?? 0);
   // Parts of the floor: corners 1 each, edges 2, inner columns 4.
-  const corners = 4;
-  const edges = 2 * (columnsX - 2) + 2 * (columnsY - 2);
-  const inner = (columnsX - 2) * (columnsY - 2);
   const parts = corners + 2 * edges + 4 * inner;
   const onePart = load / parts;
   const columnLoad = onePart * (inner > 0 ? 4 : edges > 0 ? 2 : 1);
@@ -55,13 +48,9 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
 
   let piles: Design['piles'] = null;
   if (perPileKn && perPileKn > 0) {
-    const count = (share: number) => Math.max(DESIGN.minPiles, Math.ceil((onePart * share) / perPileKn));
-    const perColumn = { corner: count(1), edge: count(2), inner: count(4) };
+    const perColumn = pilesPerColumn(onePart / perPileKn);
     const total = corners * perColumn.corner + edges * perColumn.edge + inner * perColumn.inner;
-    const cap = (n: number) => {
-      const cols = Math.ceil(Math.sqrt(n)); const rows = Math.ceil(n / cols); const s = 3 * pileDia; const pad = pileDia + 2 * DESIGN.edge;
-      return ((cols - 1) * s + pad) * ((rows - 1) * s + pad) * Math.max(0.75, 2 * pileDia);
-    };
+    const cap = (n: number) => { const c = capSize(n, pileDia); return c.a * c.b * c.h; };
     const capConcrete = corners * cap(perColumn.corner) + edges * cap(perColumn.edge) + inner * cap(perColumn.inner);
     piles = { perColumn, total, capConcrete };
   }

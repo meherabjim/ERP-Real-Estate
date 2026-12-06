@@ -95,7 +95,8 @@ try {
   ok('the print keeps every warning about the cost', ['Incomplete – piling rate missing', 'Not included in this cost', 'Some rates have no date', 'rough estimate', '60 piles', 'This schedule may not be realistic'].every((x) => paper.includes(x)));
   const pdf = await p.pdf({ path: `${SHOTS}/estimate.pdf`, preferCSSPageSize: true, printBackground: true });
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
-  ok('the PDF is short (it used to be 9 pages)', pages > 0 && pages <= 3, pages);
+  ok('the PDF is short (it used to be 9 pages), with the piling estimate', pages > 0 && pages <= 5, pages);
+  ok('the PDF has the piling estimate with its bar list and cost', ['Piling estimate', 'Bars in one pile', 'Main bars', 'Spiral', 'Pile caps', 'Cost of the piling', 'Piles and pile caps'].every((x) => paper.includes(x)), (paper.match(/Piling estimate[\s\S]{0,600}/) ?? [''])[0]);
   ok('the PDF has no rates table, which is only for the admin', !paper.includes('Where the rates come from'));
   await p.emulateMedia({ media: 'screen' });
   await p.locator('main section.card', { hasText: 'What to fix before building' }).first().screenshot({ path: `${SHOTS}/estimate-checks.png` });
@@ -169,6 +170,14 @@ try {
     const columns = text.match(/(\d+) a floor, about 5 m apart/)?.[1];
     await card.getByRole('button', { name: 'Use in the estimate' }).click(); await p.waitForTimeout(600);
     ok('it can be used in the estimate', await p.locator('#est-columnCount').inputValue() === columns, `${await p.locator('#est-columnCount').inputValue()} vs ${columns}`);
+  }
+  {
+    const card = p.locator('section.card', { hasText: 'Piling estimate' });
+    const text = await card.innerText();
+    ok('the piling estimate lists the bars, rings, caps and columns', ['Bars in one pile', 'Main bars', 'mm apart in the top 3 m', 'Stiffener rings', 'Clear cover to the bars: 75 mm', 'Corner columns', 'Inner columns', 'Bars in one column for one floor', 'Boring and piling work'].every((x) => text.includes(x)), text.slice(0, 900));
+    const share = (await main(p)).match(/Of this, \d+ piles \(materials, labour and piling\)\s*৳([\d,]+)/)?.[1];
+    const own = text.match(/Piles in all\s*৳([\d,]+)/)?.[1];
+    ok('its pile cost is the same as in the whole estimate', Boolean(share) && share === own, `${share} vs ${own}`);
   }
   t = await main(p);
   const bn = t.split('\n').filter((l) => BN.test(l) && !l.startsWith('SOIL-')); // a report's name is shown as its owner typed it

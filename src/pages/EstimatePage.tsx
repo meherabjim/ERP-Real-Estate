@@ -21,6 +21,7 @@ import { downloadCsv, formatDate, formatNumber, today } from '../lib/format';
 import type { SoilReport } from '../soil/model';
 import EstimateReport from '../components/EstimateReport';
 import RatesDialog from '../components/RatesDialog';
+import PilingEstimate from '../components/PilingEstimate';
 import PreliminaryDesign from '../components/PreliminaryDesign';
 import CostChart from '../components/CostChart';
 import { PileOptions, RateSources, SoilFacts, StrictCheck, type RateRow, type ReportSummary } from '../components/StrictCheck';
@@ -284,6 +285,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       </Card>
 
       <PreliminaryDesign inputs={inputs} result={result} capacity={capacity} onUse={changeInputs} />
+
+      <PilingEstimate inputs={inputs} result={result} />
 
       <StrictCheck issues={issues} inputs={inputs} result={result} capacity={capacity} report={soil} goTo={goTo}
         limits={defaults} onRates={onRates}

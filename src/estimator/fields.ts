@@ -188,8 +188,8 @@ export const SECTIONS: Section[] = [
     fields: [
       f('waste', 5, 0, 20, '%', 'contractor', ['অপচয়', 'Waste'],
         ['কাটা, ভাঙা ও নষ্ট মালামালের জন্য বাড়তি। কম ধরলে কাজের মাঝে মাল কম পড়বে।', 'Extra for cutting, breakage and loss. If too low, you will run short during work.']),
-      f('steelPerM3', 100, 40, 250, 'kg/m³', 'engineer', ['প্রতি ঘনমিটার কংক্রিটে রড', 'Steel per m³ of concrete'],
-        ['একটি গড় মান; আসল পরিমাণ প্রকৌশলীর রডের তালিকা থেকে আসে। রড বড় খরচ, তাই ভুল হলে মোট খরচ অনেক বদলায়।', 'An average; the real amount comes from the bar schedule (BBS). Steel is a major cost, so errors move the total a lot.']),
+      f('steelPerM3', 100, 40, 250, 'kg/m³', 'engineer', ['বিম ও স্ল্যাবে প্রতি ঘনমিটারে রড', 'Steel per m³ of beams and slabs'],
+        ['বিম ও স্ল্যাবের গড় মান; আসল পরিমাণ প্রকৌশলীর রডের তালিকা থেকে আসে। পাইল, পাইল ক্যাপ ও কলামের রড পাইলিংয়ের হিসাবে রড ধরে ধরে গোনা হয়। রড বড় খরচ, তাই ভুল হলে মোট খরচ অনেক বদলায়।', 'An average for beams and slabs; the real amount comes from the bar schedule (BBS). Piles, pile caps and columns are counted bar by bar in the piling estimate. Steel is a major cost, so errors move the total a lot.']),
       f('cementPerM3', 6.5, 4, 12, 'bags/m³', 'engineer', ['কংক্রিটে সিমেন্ট', 'Cement in concrete'],
         ['প্রতি ঘনমিটার কংক্রিটে 50 কেজির ব্যাগ। কম হলে কংক্রিট দুর্বল হবে।', '50 kg bags in each m³ of concrete. Too little makes weak concrete.']),
       f('sandPerM3', 0.45, 0.2, 1, 'm³/m³', 'engineer', ['কংক্রিটে বালি', 'Sand in concrete'],

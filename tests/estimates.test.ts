@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bricksFromSize, calculateEstimate, canCompareCost, openingsFromRooms, partEstimate, roomFit, scheduleWarnings, slabVolume, soilGuidance, syncDepths, type Inputs } from '../src/estimator/calc';
+import { capDetail, capSize, columnDetail, foundation, pileDetail, pileGroups } from '../src/estimator/piling';
+import { preliminaryDesign } from '../src/estimator/design';
 import { FIELDS } from '../src/estimator/fields';
 import { checkInputs, parseInputs, type Limits } from '../src/estimator/inputs';
 import { costName, NOT_INCLUDED, resultRows, wholeCost } from '../src/estimator/tables';
@@ -50,12 +52,54 @@ describe('calculations', () => {
     expect(r.volumes.wall).toBeCloseTo(54.76875, 6);
     expect(r.volumes.plasterArea).toBeCloseTo(862.5, 6);
     // Mortar is 0.3 dry ÷ 1.33 = 0.2256 m³ wet per m³ of wall, so 30 fewer bags than when 0.3 was used as wet mortar.
-    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1187, 28754]);
-    expect(Math.round(r.cost.materials)).toBe(3025719); // 30 bags of cement and 4.08 m³ less mortar sand than before
-    expect(Math.round(r.cost.total)).toBe(3479577); // 3,504,801 before the mortar fix: 21,934 of materials plus 15% labour
+    // Piles are poured with 0.6 m extra at the head and 10% extra for the hole, and 75 mm of lean concrete goes under the caps.
+    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1250, 28754]);
+    expect(Math.round(r.cost.materials)).toBe(3092340); // 3,025,719 with 100 kg of steel in each m³ of pile, cap and column
+    expect(Math.round(r.cost.total)).toBe(3556191); // 3,479,577 with steel per m³ in the piles, caps and columns
     expect(r.labour.totalDays).toBe(103);
     expect(r.cost.shell + r.cost.interior).toBeCloseTo(r.cost.total, 6);
     expect(scheduleWarnings(r.labour)).toEqual([]);
+  });
+  it('works out the pile bars as an engineer does', () => {
+    // 16 bored piles, 508 mm, 18.3 m. Main bars: 0.5% of 0.2027 m² = 1,013 mm², so 6 bars of 16 mm, each
+    // 18.3 - 0.075 + 40 x 0.016 = 18.865 m plus one 0.8 m joint. Spiral: 10 mm on a 0.348 m circle, 40 turns at 75 mm
+    // in the top 3 m and 102 at 150 mm below, 156.4 m plus 13 joints of 0.5 m. Rings: 12 mm, one every 2 m, 10 of them.
+    const p = pileDetail(old)!;
+    expect(p.bars.map((b) => [b.role, b.mm, b.count, Number(b.length.toFixed(3))])).toEqual([['main', 16, 6, 19.665], ['spiral', 10, 1, 162.892], ['rings', 12, 10, 1.312]]);
+    expect(p.bars.map((b) => Number(b.kg.toFixed(2)))).toEqual([186.45, 100.55, 11.66]);
+    expect(p.steelKg).toBeCloseTo(16 * 298.663, 2);
+    expect(p.pouredM3).toBeCloseTo((59.346 + 16 * 0.20268 * 0.6) * 1.1, 2);
+    expect(p.ties).toMatchObject({ kind: 'spiral', closeAt: 0.075, closeLength: 3, at: 0.15 });
+    // A 24 inch pile gets 20 mm bars; a precast 16 inch square pile 1.25% steel, 4 bars on each side, and 8 mm ties.
+    expect(pileDetail({ ...old, pileDia: 0.6096 })!.bars[0]).toMatchObject({ mm: 20, count: 6 });
+    const pre = pileDetail({ ...old, pileType: 'precast', pileShape: 'square', pileDia: 0.4064 })!;
+    expect(pre.bars[0]).toMatchObject({ mm: 20, count: 8 });
+    expect(pre.bars[1]).toMatchObject({ role: 'ties', mm: 8 });
+    // A 4-pile cap for 508 mm piles: 3 x 0.508 + 0.508 + 2 x 0.15 = 2.332 m square, 1.016 m deep.
+    const cap = capSize(4, 0.508);
+    expect([cap.a, cap.b, cap.h].map((x) => Number(x.toFixed(3)))).toEqual([2.332, 2.332, 1.016]);
+    expect(capDetail({ ...old, pileCount: 0 })).toBeNull();
+    // Columns: 300 x 300 mm, 1.5% steel = 1,350 mm², so 8 bars of 16 mm (even); ties at 100 mm over 0.5 m at each end.
+    const col = columnDetail(old, 1)!;
+    expect(col.bars[0]).toMatchObject({ role: 'main', mm: 16, count: 8 });
+    expect(col.ties).toMatchObject({ closeAt: 0.1, closeLength: 0.5, at: 0.25 });
+  });
+  it('uses the same pile caps as the preliminary design', () => {
+    for (const [units, unitArea, floors, perPile] of [[4, 1200, 10, 400], [2, 1520, 6, 600], [6, 900, 14, 350], [1, 800, 3, 500]]) {
+      const i: Inputs = { ...old, units, unitArea, floors };
+      const d = preliminaryDesign(i, calculateEstimate(i), perPile, i.pileDia);
+      const used = { ...i, columnCount: d.columns, pileCount: d.piles!.total, capConcrete: d.piles!.capConcrete };
+      const groups = pileGroups(used)!;
+      for (const kind of ['corner', 'edge', 'inner'] as const) {
+        for (const g of groups.filter((x) => x.kind === kind)) expect(g.piles).toBe(d.piles!.perColumn[kind]);
+      }
+      const caps = capDetail(used)!;
+      expect(caps.m3).toBeCloseTo(d.piles!.capConcrete, 6);
+      expect(foundation(used).capSteelKg).toBeCloseTo(caps.steelKg, 6);
+      // One more pile goes to an inner column.
+      const more = pileGroups({ ...used, pileCount: used.pileCount + 1 })!;
+      expect(more.reduce((a, g) => a + g.piles * g.caps, 0)).toBe(used.pileCount + 1);
+    }
   });
   it('a square pile has its full area', () => {
     const pile = (shape: string) => calculateEstimate({ ...old, pileType: 'precast', pileDia: 0.4064, pileShape: shape }).volumes.concrete.pile;
@@ -66,7 +110,7 @@ describe('calculations', () => {
   it('counts shared volumes once', () => {
     // With the old pile size, the old formulas gave 3,074,212. Removing the overlaps leaves 2,925,529.
     const r = calculateEstimate({ ...old, pileDia: 0.4, pileLength: 15 });
-    expect(Math.round(r.cost.total)).toBe(2900304); // 2,925,529 before the mortar fix
+    expect(Math.round(r.cost.total)).toBe(3140511); // 2,900,304 before the bar lists
     expect(r.volumes.concreteTotal).toBeCloseTo(98.158, 3);
     expect(r.volumes.removed.beam).toBeCloseTo(5.75, 6);
     expect(r.volumes.removed.column).toBeCloseTo(0.27, 6);
@@ -74,13 +118,14 @@ describe('calculations', () => {
     // A beam no deeper than the slab is already part of the slab.
     const flat = { ...old, beamDepth: 0.2, slabThickness: 0.2 };
     expect(calculateEstimate(flat).volumes.concrete.beam).toBe(0);
-    expect(calculateEstimate({ ...old, waste: 0 }).quantities.total.steel).toBeCloseTo(12734.4, 1);
+    // Beams and slabs at 100 kg/m³; the piles, caps and columns from their bar lists.
+    expect(calculateEstimate({ ...old, waste: 0 }).quantities.total.steel).toBeCloseTo(12724.5, 1); // columns: 24 x (8 x 16 mm x 3.8 m + 19 ties + starters) = 1,814.7 kg
   });
   it('takes openings and beams off the walls, but never more than the wall', () => {
     const r = calculateEstimate({ ...old, openingArea: 40, wallUnderBeam: 100 });
     expect(r.volumes.wall).toBeCloseTo(45.56125, 6); // (431.25 - 40 - 100 x 0.325) x 0.127
     expect(r.volumes.plasterArea).toBeCloseTo(782.5, 6);
-    expect(Math.round(r.cost.total)).toBe(3383932); // 3,404,366 before the mortar fix
+    expect(Math.round(r.cost.total)).toBe(3460546); // 3,383,932 before the bar lists
     const none = calculateEstimate({ ...old, openingArea: 5000, wallUnderBeam: 5000 });
     expect([none.volumes.wall, none.volumes.plasterArea, none.quantities.total.bricks]).toEqual([0, 0, 0]);
     // A 0.23 m beam fills only part of a 0.4 m wall.
@@ -90,10 +135,10 @@ describe('calculations', () => {
   it('does not add piling labour twice', () => {
     const r = calculateEstimate({ ...old, rateBoredPile: 1000 });
     expect(r.cost.pilingWork).toBeCloseTo(292800, 6);
-    expect(r.cost.labourNotRepeated).toBeCloseTo(153663.51, 2);
-    expect(Math.round(r.cost.total)).toBe(3618713); // 3,643,938 before the mortar fix
+    expect(r.cost.labourNotRepeated).toBeCloseTo(145193.82, 2);
+    expect(Math.round(r.cost.total)).toBe(3703797); // 3,618,713 before the bar lists
     const separate = calculateEstimate({ ...old, rateBoredPile: 1000, pileLabourIncluded: false });
-    expect(separate.cost.total - r.cost.total).toBeCloseTo(153663.51, 2);
+    expect(separate.cost.total - r.cost.total).toBeCloseTo(145193.82, 2);
     expect(calculateEstimate(old).cost.labourNotRepeated).toBe(0); // no rate, so nothing else pays for it
   });
   it('more floors multiply the frame, walls and floors, but not the foundation', () => {
@@ -343,7 +388,8 @@ describe('the amounts shown', () => {
     const ten = calculateEstimate({ ...base, floors: 10, pileCount: 60, pileDia: 0.508, pileLength: 18.3 });
     const c = wholeCost(ten);
     // It used to print 2,47,56,523 (one taka short), then 2,47,56,524. With wet mortar it is 2.52 lakh less.
-    expect([c.materials, c.labour, c.total]).toEqual([21308066, 3196210, 24504276]);
+    // 2,45,04,276 with 100 kg of steel in each m³ of pile and cap.
+    expect([c.materials, c.labour, c.total]).toEqual([21944292, 3291644, 25235936]);
     for (let n = 0; n < 200; n += 1) {
       const r = calculateEstimate({ ...base, floors: 1 + (n % 12), unitArea: 700 + n * 7.3, rateSteel: 90 + n / 7, waste: n % 9, rateBoredPile: n % 3 ? 900.35 + n : null });
       const w = wholeCost(r);
@@ -362,10 +408,13 @@ describe('the cost of the piles', () => {
     const now = calculateEstimate(one);
     const old = calculateEstimate({ ...one, pileCount: 16, pileDia: 0.4064 });
     const none = calculateEstimate({ ...one, pileCount: 0 });
-    // Everything else is the same, apart from rounding cement up to whole bags.
-    expect(Math.abs(now.cost.total - now.cost.piles - none.cost.total)).toBeLessThan(600);
-    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(66);
-    expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(25); // with the brick formula; 24% with the old 500 bricks
+    // Without the caps, everything else is the same, apart from rounding cement up to whole bags. (With piles, the
+    // cap steel comes from the cap bar list instead of the steel per m³.)
+    const noCaps = { ...one, capConcrete: 0, columnCount: 0 }; // columns start in the caps, so they are left out too
+    expect(Math.abs(calculateEstimate(noCaps).cost.total - calculateEstimate(noCaps).cost.piles - calculateEstimate({ ...noCaps, pileCount: 0 }).cost.total)).toBeLessThan(600);
+    expect(none.cost.total).toBeGreaterThan(0);
+    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(64);
+    expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(26); // 25% with 100 kg of steel a m³; the pile head and the bored hole add concrete
     expect(wholeCost(now).piles).toBeLessThanOrEqual(wholeCost(now).total);
     const priced = calculateEstimate({ ...one, rateBoredPile: 1500 });
     expect(priced.cost.piles - now.cost.piles).toBeCloseTo(60 * 18.3 * 1500 - (now.cost.labour - priced.cost.labour), 2);
