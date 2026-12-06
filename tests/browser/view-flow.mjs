@@ -49,7 +49,7 @@ const signUp = async (p, n, en) => {
 const uploadInEstimate = async (p, file, site) => {
   await btn(p, 'Upload soil report').first().click();
   await dlg(p).locator('input[type=file]').setInputFiles(file);
-  await dlg(p).locator('[class*=rounded-lg]', { hasText: /Found data|will be kept/ }).first().waitFor();
+  await dlg(p).locator('[class*=rounded-lg]', { hasText: /found data|will be kept/i }).first().waitFor();
   const said = await dlg(p).innerText();
   if (site) await dlg(p).locator('input:not([type=file])').fill(site);
   return said;
@@ -90,6 +90,11 @@ await group('a customer uploads their own report', async () => {
   ok('the 7 MB PDF is recognised, with 5 boreholes', said.includes('Found data for 5 boreholes'), said);
   await btn(U, 'Upload').click(); await U.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 60000 }); await U.waitForTimeout(2500);
   ok('it is selected', (await U.locator('#est-soil option:checked').innerText()).includes('East Kafrul'));
+  // A report the app has not seen (one byte added, so its sha256 differs) is read page by page.
+  const fsm = await import('node:fs');
+  said = await uploadInEstimate(U, { name: 'new-report.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([fsm.readFileSync(`${R}d4fedb23.pdf`), Buffer.from([10])]) });
+  ok('an unseen PDF is read page by page', said.includes('Read 42 pages and found data for 5 boreholes') && ['BH-1', 'BH-5', '30.5 m', '508 mm pile at 19.8 m: 65 ton', 'clay 2.5, sand 3'].every((x) => said.includes(x)), said);
+  await btn(U, 'Cancel').click();
   // A PDF the app does not know: nothing is guessed.
   said = await uploadInEstimate(U, { name: 'other.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj\n%%EOF') }, 'Uttara');
   ok('an unknown PDF is kept without guessing any numbers', said.includes('will be kept') && said.includes('never guessed'), said);

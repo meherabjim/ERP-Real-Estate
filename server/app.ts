@@ -532,7 +532,7 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
   /* The website -------------------------------------------------------------------------------- */
 
   const TYPES: Record<string, string> = {
-    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
     '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2',
   };
   const root = options.site ? resolve(options.site) : null;

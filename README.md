@@ -16,7 +16,7 @@ A website for one real estate company, in Bangla and English. It runs on the com
   - Waste (5%) and labour (15%) are set under **Percentage settings** for new estimates, and with **Change** in each estimate.
   - The estimate is checked against the soil report and the piles. Warnings say what is missing and who must give it.
   - It prints as a PDF report of 3 pages. With one floor, one flat or added floors chosen, the PDF starts with that cost.
-- **Soil reports:** boreholes, lab tests and pile capacities are checked for mistakes and missing data.
+- **Soil reports:** boreholes, lab tests and pile capacities are checked for mistakes and missing data. An uploaded report PDF is read page by page: the SPT tables, the bored and precast pile tables, the boring logs (depth, water level, layers) and the conclusion. The admin sees what was found before it is saved.
 - **Flats and rent:** flats and shops for sale or rent, applications, agreements and rent.
 - **Payments:** dues, cash payments, receipts and statements.
 - **User dashboard:** each user's own page: applications to sell land, investing, buying or renting a flat, payments due and estimates. The admin can open the same page to see it as a user does, without changing anything.
@@ -96,7 +96,7 @@ The browser tests make their own build and empty data in a temporary folder, on 
 | `build` | Construction records, corrections, closed months and reports |
 | `server` | Logging in, sessions and security |
 | `erp`, `market` | Land applications, payments and offers, in the browser-only test version |
-| `view` | The two soil report PDFs. Needs `SOIL_PDFS` set to their folder |
+| `view` | The two soil report PDFs. Needs `SOIL_PDFS` set to their folder (the unit test `tests/soil-pdf.test.ts` uses it too) |
 
 ## Project structure
 

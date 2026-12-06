@@ -1,6 +1,7 @@
 /**
- * Adds a soil report from a PDF, a photo or a saved data file. Numbers come only from a data
- * file, or from the checked data of exactly the same PDF. They are never read from a PDF by guessing.
+ * Adds a soil report from a PDF, a photo or a saved data file. Numbers come from a data file, from the checked data
+ * of exactly the same PDF, or from reading the PDF's tables page by page (src/soil/readPdf.ts). A table that does not
+ * match the expected layout is skipped, never guessed, and the reader shows what it found before anything is saved.
  */
 import { useRef, useState } from 'react';
 import { FileText, Upload } from 'lucide-react';
@@ -8,7 +9,10 @@ import { BackendError } from '../backend/types';
 import { useApp } from '../context/App';
 import { checkUpload, uploadFile } from '../lib/files';
 import type { Project } from '../lib/models';
+import { pdfPages } from '../soil/pdfText';
+import { readSoilPages, type ReadResult } from '../soil/readPdf';
 import { readSoilFile, type SoilFile } from '../soil/transfer';
+import { formatNumber } from '../lib/format';
 import { Dialog, Notice } from './ui';
 
 async function sha256(file: File) {
@@ -16,7 +20,7 @@ async function sha256(file: File) {
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-interface Chosen { file: File | null; data: SoilFile | null; name: string }
+interface Chosen { file: File | null; data: SoilFile | null; name: string; read?: ReadResult }
 
 /** With `project`, the report is added to that project. An empty `project` adds it to the user's own site. */
 export default function SoilUpload({ project, projects = [], onDone, onClose }: {
@@ -28,6 +32,7 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
   const [site, setSite] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<[number, number] | null>(null);
   /** If only the file upload fails, trying again uses the report that was already created. */
   const created = useRef<string | null>(null);
 
@@ -41,13 +46,27 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
         setChosen({ file: null, data: readSoilFile(await file.text()), name: file.name });
       } else {
         checkUpload(file, 'soil_report');
-        const data = file.type === 'application/pdf' && backend.knownSoilReport ? await backend.knownSoilReport(await sha256(file)) : null;
-        setChosen({ file, data: data ? readSoilFile(JSON.stringify(data)) : null, name: file.name });
+        const pdf = file.type === 'application/pdf';
+        const known = pdf && backend.knownSoilReport ? await backend.knownSoilReport(await sha256(file)) : null;
+        if (known) setChosen({ file, data: readSoilFile(JSON.stringify(known)), name: file.name });
+        else if (pdf) {
+          // Not a report we already have: read every page.
+          setProgress([0, 0]);
+          let read: ReadResult | undefined;
+          try {
+            read = readSoilPages(await pdfPages(await file.arrayBuffer(), (done, total) => setProgress([done, total])));
+          } catch {
+            read = undefined;
+          }
+          const found = read && read.file.report.boreholes.length > 0;
+          setChosen({ file, data: found ? read!.file : null, name: file.name, read });
+        } else setChosen({ file, data: null, name: file.name });
       }
     } catch (e) {
       setChosen(null);
       setError(explain(e));
     }
+    setProgress(null);
     setBusy(false);
   }
 
@@ -77,6 +96,9 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
   }
 
   const count = chosen?.data?.report.boreholes.length ?? 0;
+  const read = chosen?.read;
+  const r = chosen?.data?.report;
+  const fixed = (x: number, d = 1) => formatNumber(Number(x.toFixed(d)));
   return (
     <Dialog title={tr('মাটির রিপোর্ট আপলোড', 'Upload a soil report')} onClose={onClose}>
       <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
@@ -93,9 +115,63 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
             }}
           />
         </label>
-        {chosen && (chosen.data
-          ? <Notice tone="good">{tr(`${count}টি বোরহোলের তথ্য পাওয়া গেছে। ইঞ্জিনিয়ারকে দিয়ে মিলিয়ে নিন।`, `Found data for ${count} boreholes. Have an engineer check it.`)}</Notice>
-          : <Notice>{tr('ফাইলটি রাখা হবে। সংখ্যাগুলো রিপোর্টের পাতায় বসাতে হবে, ফাইল থেকে আন্দাজ করা হবে না।', 'The file will be kept. Enter its numbers on the report page. They are never guessed from the file.')}</Notice>)}
+        {progress && (
+          <Notice>{progress[1]
+            ? tr(`পাতা পড়া হচ্ছে: ${progress[0]} / ${progress[1]}`, `Reading pages: ${progress[0]} of ${progress[1]}`)
+            : tr('PDF খোলা হচ্ছে…', 'Opening the PDF…')}</Notice>
+        )}
+        {chosen && !busy && (chosen.data
+          ? <Notice tone="good">{read
+            ? tr(`${read.pages}টি পাতা পড়া হয়েছে। ${count}টি বোরহোলের তথ্য পাওয়া গেছে। সংরক্ষণের আগে নিচের হিসাব রিপোর্টের সাথে মিলিয়ে নিন।`, `Read ${read.pages} pages and found data for ${count} boreholes. Check the summary below against the report before saving.`)
+            : tr(`${count}টি বোরহোলের তথ্য পাওয়া গেছে। ইঞ্জিনিয়ারকে দিয়ে মিলিয়ে নিন।`, `Found data for ${count} boreholes. Have an engineer check it.`)}</Notice>
+          : <Notice>{read && read.textPages === 0
+            ? tr('PDF-টি স্ক্যান করা ছবি, এতে লেখা নেই। ফাইলটি রাখা হবে, সংখ্যাগুলো রিপোর্টের পাতায় বসাতে হবে।', 'The PDF is a scanned image with no text. The file will be kept. Enter its numbers on the report page.')
+            : tr('ফাইলটি রাখা হবে। এর টেবিল পড়া যায়নি, তাই সংখ্যাগুলো রিপোর্টের পাতায় বসাতে হবে। আন্দাজ করা হবে না।', 'The file will be kept. Its tables could not be read, so enter its numbers on the report page. They are never guessed.')}</Notice>)}
+        {read && r && !busy && (
+          <div className="space-y-2 text-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="text-xs text-muted">
+                  <tr>
+                    <th className="py-1 pr-3 font-medium">{tr('বোরহোল', 'Borehole')}</th>
+                    <th className="py-1 pr-3 font-medium">{tr('গভীরতা', 'Depth')}</th>
+                    <th className="py-1 pr-3 font-medium">{tr('পানির স্তর', 'Water level')}</th>
+                    <th className="py-1 pr-3 font-medium">SPT</th>
+                    <th className="py-1 pr-3 font-medium">{tr('মাটির স্তর', 'Layers')}</th>
+                    <th className="py-1 font-medium">{tr('পাইলের মান', 'Pile values')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {r.boreholes.map((b) => (
+                    <tr key={b.code}>
+                      <td className="py-1 pr-3 font-semibold">{b.code}</td>
+                      <td className="py-1 pr-3">{tr(`${fixed(b.total_depth_m)} মি`, `${fixed(b.total_depth_m)} m`)}</td>
+                      <td className="py-1 pr-3">{b.groundwater_m === null ? '—' : tr(`${fixed(b.groundwater_m, 2)} মি`, `${fixed(b.groundwater_m, 2)} m`)}</td>
+                      <td className="py-1 pr-3">{formatNumber(b.spt.length)}</td>
+                      <td className="py-1 pr-3">{formatNumber(b.layers.length)}</td>
+                      <td className="py-1">{formatNumber(b.capacities.length)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {r.conclusions.length > 0 && (
+              <p>{tr('রিপোর্টের সুপারিশ', 'Report recommends')}: {r.conclusions.map((c) => tr(
+                `${fixed(c.diameter_m * 1000, 0)} মিমি পাইল ${fixed(c.depth_m)} মিটারে ${fixed(c.value)} টন`,
+                `${fixed(c.diameter_m * 1000, 0)} mm pile at ${fixed(c.depth_m)} m: ${fixed(c.value)} ton`,
+              )).join('; ')}</p>
+            )}
+            <p>{tr('নিরাপত্তা গুণক', 'Safety factor')}: {r.fs_used ?? '—'}
+              {r.fs_clay !== null && r.fs_sand !== null && tr(` (পদ্ধতির পাতায় কাদায় ${r.fs_clay}, বালিতে ${r.fs_sand})`, ` (method page: clay ${r.fs_clay}, sand ${r.fs_sand})`)}
+            </p>
+            {read.skipped.length > 0 && (
+              <Notice tone="warn">{tr(
+                `এই পাতাগুলোর টেবিল পড়া যায়নি, হাতে বসাতে হবে: ${read.skipped.map(([n]) => n).join(', ')}`,
+                `The tables on these pages could not be read and must be entered by hand: ${read.skipped.map(([n]) => n).join(', ')}`,
+              )}</Notice>
+            )}
+          </div>
+        )}
         {project === undefined && projects.length > 0 && (
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{tr('প্রকল্প', 'Project')}</span>
