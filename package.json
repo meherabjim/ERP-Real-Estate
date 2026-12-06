@@ -1,0 +1,51 @@
+{
+  "name": "real-estate-erp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "npm run build:server && npm run serve",
+    "serve": "node dist-server/main.js",
+    "showcase": "node dist-server/main.js --showcase",
+    "add-admin": "node dist-server/main.js --add-admin",
+    "restore": "node dist-server/main.js --restore",
+    "dev": "vite",
+    "dev:demo": "vite --mode demo",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:browser": "node tests/browser/run.mjs",
+    "build": "tsc --noEmit && vite build",
+    "build:server": "tsc --noEmit && vite build --mode server --outDir dist-server-site && vite build --mode server --ssr server/main.ts --outDir dist-server",
+    "build:live": "node scripts/check-live.mjs && npm run build",
+    "build:demo": "tsc --noEmit && vite build --mode demo",
+    "preview": "vite preview",
+    "demo:users": "node scripts/demo-supabase.mjs users",
+    "demo:files": "node scripts/demo-supabase.mjs files"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@fontsource-variable/noto-sans-bengali": "^5.3.0",
+    "@supabase/supabase-js": "^2.119.2",
+    "lucide-react": "^1.84.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "recharts": "^3.11.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "deno": "^2.9.6",
+    "playwright-core": "^1.65.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

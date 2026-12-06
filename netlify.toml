@@ -1,0 +1,4 @@
+# The security headers are in public/_headers.
+[build]
+  command = "npm run build:live"
+  publish = "dist"

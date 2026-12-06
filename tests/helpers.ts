@@ -1,0 +1,143 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import type { PGlite } from '@electric-sql/pglite';
+import { callFunction, createLogin, openDatabase, runAs, setUpDatabase, type DbRole, type SqlFiles } from '../src/backend/localDb';
+
+const read = (path: string) => readFileSync(new URL(`../supabase/${path}`, import.meta.url), 'utf8');
+
+export const sqlFiles: SqlFiles = {
+  shim: read('demo/local_shim.sql'),
+  migrations: readdirSync(new URL('../supabase/migrations', import.meta.url)).sort().map((f) => read(`migrations/${f}`)),
+  seed: read('demo/seed_demo.sql'),
+};
+
+export const REQUIRED_DOCS = ['deed', 'khatian', 'mutation', 'tax_receipt', 'owner_nid'];
+export const FORM = {
+  area_name: 'Uttara', address: 'Road 1', dag_no: '10', khatian_no: '20', area_katha: 5, land_type: 'vacant', declaration: true,
+};
+export const CHECKLIST = { access_road: true, flood_risk: false, boundary_clear: true };
+export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
+
+/** A real Postgres database, with helpers that act as a chosen user through the normal access rules. */
+export class TestDb {
+  private phone = 0;
+
+  private constructor(readonly pg: PGlite) {}
+
+  static async create(withDemoData = false, keepFeesOff = false) {
+    const pg = await openDatabase();
+    await setUpDatabase(pg, sqlFiles, withDemoData);
+    // Fees start switched off. The tests switch them on to check the fee rules.
+    if (!keepFeesOff) await pg.query('update public.payment_items set active = true');
+    return new TestDb(pg);
+  }
+
+  /** Runs SQL as the database owner. Only for setting up and checking results. */
+  async sql<T = Record<string, any>>(text: string, params: unknown[] = []) {
+    return (await this.pg.query<T>(text, params)).rows;
+  }
+
+  as<T = Record<string, any>>(user: string | null, text: string, params: unknown[] = [], role: DbRole = user ? 'authenticated' : 'anon') {
+    return runAs(this.pg, role, user, async (tx) => (await tx.query<T>(text, params)).rows);
+  }
+
+  rpc<T = any>(user: string | null, name: string, args: Record<string, unknown> = {}, role: DbRole = user ? 'authenticated' : 'anon') {
+    return runAs(this.pg, role, user, (tx) => callFunction(tx, name, args)) as Promise<T>;
+  }
+
+  service<T = any>(name: string, args: Record<string, unknown> = {}) {
+    return this.rpc<T>(null, name, args, 'service_role');
+  }
+
+  nextPhone() {
+    this.phone += 1;
+    return `0171${String(this.phone).padStart(7, '0')}`;
+  }
+
+  async user(role: string, patch: Record<string, unknown> = {}, consent = true) {
+    const id = await createLogin(this.pg, `${randomUUID()}@test.local`, 'changeme', `Test ${role}`);
+    const values: Record<string, unknown> = { role, ...(role === 'super_admin' ? { can_see_personal: true } : {}), ...patch };
+    const keys = Object.keys(values);
+    await this.sql(`update public.profiles set ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [id, ...keys.map((k) => values[k])]);
+    if (consent) await this.rpc(id, 'accept_legal');
+    return id;
+  }
+
+  staff(patch: Record<string, unknown> = {}) {
+    return this.user('staff', { queues: ['new_applications', 'document_review', 'site_visit', 'payment_verification'], ...patch });
+  }
+
+  /** The full upload: storage first, then registering the file. Storage rules apply. */
+  async upload(user: string, kind: string, ref: string, docType: string | null = null, mime = 'image/png') {
+    const path = `${kind}/${ref}/${randomUUID()}.${mime === 'application/pdf' ? 'pdf' : 'png'}`;
+    await this.as(user, `insert into storage.objects (bucket_id, name, owner_id, metadata) values ('documents', $1, $2, $3)`,
+      [path, user, { mimetype: mime, size: 100 }]);
+    const id = await this.rpc<string>(user, 'register_file', { p_path: path, p_doc_type: docType, p_name: 'file.png' });
+    return { id, path };
+  }
+
+  async draft(owner: string, actor = owner, form: Record<string, unknown> = FORM) {
+    const id = await this.rpc<string>(actor, 'save_application', { p_id: null, p_owner: owner, p_form: form });
+    for (const doc of REQUIRED_DOCS) await this.upload(actor, 'application_doc', id, doc);
+    return id;
+  }
+
+  act(user: string, id: string, action: string, reason = '') {
+    return this.rpc<string>(user, 'transition_application', { p_id: id, p_action: action, p_reason: reason });
+  }
+
+  async acceptDocuments(user: string, id: string) {
+    for (const f of await this.sql(`select id from app.latest_documents($1) where review_status = 'pending'`, [id])) {
+      await this.rpc(user, 'review_document', { p_file: f.id, p_status: 'accepted' });
+    }
+  }
+
+  pay(user: string, due: string, method: string, amount: number, extra: Record<string, unknown> = {}) {
+    return this.rpc<string>(user, 'create_payment', {
+      p_due: due, p_method: method, p_amount: amount, p_paid_on: today(), p_note: '', p_request_key: randomUUID(), ...extra,
+    });
+  }
+
+  async payFee(owner: string, admin: string, id: string) {
+    const [due] = await this.sql(`select id, amount from public.payment_dues where application_id = $1 and item_key = 'application_fee'`, [id]);
+    const payment = await this.pay(owner, due.id, 'cash', Number(due.amount));
+    await this.rpc(admin, 'verify_cash_payment', { p_id: payment, p_receipt_no: randomUUID() });
+  }
+
+  /** Takes a new application to the site visit stage. */
+  async toVisit(owner: string, staff: string, admin: string) {
+    const id = await this.draft(owner);
+    await this.act(owner, id, 'submit');
+    await this.act(staff, id, 'start_review');
+    await this.acceptDocuments(staff, id);
+    await this.payFee(owner, admin, id);
+    await this.act(staff, id, 'papers_ok');
+    return id;
+  }
+
+  async visit(staff: string, id: string, suitable: boolean, extra: Record<string, unknown> = {}) {
+    await this.upload(staff, 'site_photo', id);
+    await this.rpc(staff, 'complete_visit', {
+      p_id: id, p_checklist: CHECKLIST, p_latitude: 23.8, p_longitude: 90.4, p_score: suitable ? 80 : 20,
+      p_suitable: suitable, p_notes: '', ...extra,
+    });
+  }
+
+  async due(user: string, amount: number, module = 'land') {
+    const [row] = await this.sql<{ id: string }>(
+      `insert into public.payment_dues (user_id, module, label_bn, label_en, amount, due_date)
+       values ($1, $2, 'ফি', 'Fee', $3, current_date) returning id`, [user, module, amount]);
+    return row.id;
+  }
+
+  async payment(id: string) {
+    return (await this.sql(`select * from public.payments where id = $1`, [id]))[0];
+  }
+
+  /** Reads the newest one-time code the way the message sender would. */
+  async latestCode(user: string) {
+    const [row] = await this.sql<{ body: string }>(
+      `select app.decrypt(body_enc) as body from app.outbox where user_id = $1 and event = 'phone_code' order by created_at desc limit 1`, [user]);
+    return row.body.match(/\d{6}/)![0];
+  }
+}

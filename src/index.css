@@ -1,0 +1,158 @@
+@import "@fontsource-variable/noto-sans-bengali/index.css";
+@import "tailwindcss" source("../src");
+
+/* Colours are CSS variables, so light, dark and print share the same classes. */
+:root {
+  color-scheme: light;
+  --c-page: #f5f7fb;
+  --c-surface: #ffffff;
+  --c-sunken: #edf1f8;
+  --c-line: #d5deec;
+  --c-ink: #14203a;
+  --c-muted: #51607a;
+  --c-accent: #1d4f91;
+  --c-accent-strong: #143a6d;
+  --c-accent-soft: #e1ebf8;
+  --c-on-accent: #ffffff;
+  --c-good: #0b7a35;
+  --c-good-soft: #dff3e6;
+  --c-warn: #8a5300;
+  --c-warn-soft: #fdf0d3;
+  --c-bad: #b3261e;
+  --c-bad-soft: #fce4e2;
+  --c-night: #0c1f3f; /* the menu and the panels over photos, in both themes */
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-page: #0c1322;
+  --c-surface: #141d30;
+  --c-sunken: #1d2840;
+  --c-line: #33425f;
+  --c-ink: #e9eef8;
+  --c-muted: #a5b3cc;
+  --c-accent: #82b1f5;
+  --c-accent-strong: #a9cafa;
+  --c-accent-soft: #1b345b;
+  --c-on-accent: #06182f;
+  --c-good: #5ccf85;
+  --c-good-soft: #15352a;
+  --c-warn: #f0b94d;
+  --c-warn-soft: #3b2f16;
+  --c-bad: #ff8e86;
+  --c-bad-soft: #452220;
+  --c-night: #070f20;
+}
+
+@theme inline {
+  --font-sans: "Noto Sans Bengali Variable", "Noto Sans Bengali", system-ui, sans-serif;
+  --color-page: var(--c-page);
+  --color-surface: var(--c-surface);
+  --color-sunken: var(--c-sunken);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-accent: var(--c-accent);
+  --color-accent-strong: var(--c-accent-strong);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-on-accent: var(--c-on-accent);
+  --color-good: var(--c-good);
+  --color-good-soft: var(--c-good-soft);
+  --color-warn: var(--c-warn);
+  --color-warn-soft: var(--c-warn-soft);
+  --color-bad: var(--c-bad);
+  --color-bad-soft: var(--c-bad-soft);
+  --color-night: var(--c-night);
+  --color-gold: #f2b632;      /* brand highlight, the same in both themes */
+  --color-on-gold: #1f1600;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-page text-ink font-sans; line-height: 1.6; overflow-wrap: anywhere; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.4; }
+  button:not(:disabled), summary, select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+  dialog { margin: auto; color: inherit; }
+  dialog::backdrop { background: rgb(5 13 28 / 0.6); }
+  body:has(dialog[open]) { overflow: hidden; }
+}
+
+@layer components {
+  .card { @apply rounded-2xl border border-line bg-surface p-4 shadow-xs sm:p-5; }
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-1.5
+      text-sm font-medium text-ink transition-colors hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary { @apply border-accent bg-accent text-on-accent hover:border-accent-strong hover:bg-accent-strong; }
+  .btn-gold { @apply border-gold bg-gold text-on-gold font-semibold hover:bg-gold/85; }
+  .btn-danger { @apply border-bad text-bad hover:bg-bad-soft; }
+  .btn-icon { @apply inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink; }
+  .input {
+    @apply block min-h-10 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-1.5 text-base text-ink sm:text-sm
+      disabled:cursor-not-allowed disabled:bg-sunken disabled:text-muted;
+  }
+  .input[aria-invalid="true"] { border-color: var(--c-bad); }
+  /* break-word keeps whole words when columns shrink; the page default would split them. */
+  .table { @apply w-full border-collapse text-sm; overflow-wrap: break-word; }
+  .table th { @apply border-b border-line bg-sunken px-2 py-2 text-start font-medium text-muted; }
+  .table td { @apply border-b border-line px-2 py-2 align-top; }
+  .table tbody tr:last-child > * { border-bottom: 0; }
+  .table .num { @apply whitespace-nowrap text-end; font-variant-numeric: tabular-nums; }
+  .table tfoot > tr > * { @apply border-t border-b-0 border-line font-semibold text-ink; }
+}
+
+/* Buttons and focus outlines on the dark panels. */
+.on-night :focus-visible { outline-color: var(--color-gold); }
+.on-night .btn:not(.btn-gold) { border-color: rgb(255 255 255 / 0.3); background: transparent; color: #fff; }
+.on-night .btn:not(.btn-gold):hover { background: rgb(255 255 255 / 0.12); }
+/* Search boxes and cards on a dark panel keep their normal colours. */
+.on-night .text-ink :focus-visible { outline-color: var(--c-accent); }
+.on-night .btn-icon { color: rgb(255 255 255 / 0.85); }
+.on-night .btn-icon:hover { background: rgb(255 255 255 / 0.12); color: #fff; }
+
+/* A slim dark scroll bar, so it does not stand out on the dark menu. */
+.slim-scroll { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.25) transparent; }
+
+.print-only { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* Print always uses the light colours and hides everything that is only for the screen. */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  :root, :root[data-theme="dark"] {
+    color-scheme: light;
+    --c-page: #fff; --c-surface: #fff; --c-sunken: #f1f4f5; --c-line: #c4cfd3;
+    --c-ink: #000; --c-muted: #3c4a50; --c-accent: #1d4f91; --c-accent-soft: #e1ebf8;
+    --c-good: #0b7a35; --c-warn: #8a5300; --c-warn-soft: #fff; --c-bad: #b3261e; --c-bad-soft: #fff;
+  }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body { font-size: 10.5pt; }
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  .card { border-radius: 4px; padding: 10px; }
+  .card, tr { break-inside: avoid; }
+  .print-break-ok { break-inside: auto; }
+  h2, h3 { break-after: avoid; }
+  .overflow-x-auto { overflow: visible !important; }
+  /* The estimate uses small text, and its table headings repeat on each page. */
+  .estimate-report { font-size: 9.5pt; line-height: 1.45; }
+  @page {
+    @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #51607a; }
+    @top-left { font-size: 8pt; color: #51607a; }
+    @top-right { font-size: 8pt; color: #51607a; }
+  }
+  .estimate-report .report-values { font-size: 7.6pt; line-height: 1.32; }
+  .estimate-report .report-heading { border-bottom: 1.5px solid #f2b632; padding-bottom: 4px; break-after: avoid; }
+  .estimate-report .table { border: 1px solid var(--c-line); border-radius: 6px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+  .estimate-report .table thead th { background: #0c1f3f; color: #fff; font-weight: 600; border-bottom: 0; }
+  .estimate-report .table tbody tr:nth-child(even) > td { background: #f6f8fc; }
+  .estimate-report .table tfoot > tr > * { background: #fff8e6; color: #0c1f3f; border-top: 1.5px solid #f2b632; }
+  .estimate-report .table, .estimate-report .text-xs { font-size: 8.5pt; line-height: 1.4; }
+  .estimate-report .table :is(th, td) { padding: 3px 6px; }
+  .estimate-report thead { display: table-header-group; }
+  .estimate-report tfoot { display: table-row-group; } /* so a total is printed once, at the end */
+}

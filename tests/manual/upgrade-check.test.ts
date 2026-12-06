@@ -1,0 +1,70 @@
+// Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
+// Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database and showcase/database.
+// This version checks migration 2200: the admin-button account becomes the one admin again, and any other admin a switched-off user.
+// Only profiles, the audit log and login sessions may change, nothing is lost except sessions of switched-off accounts, exactly one active admin
+// remains and it is the admin-button account, and everyone else keeps the same permissions. For a later update, list the tables that may change.
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { PGlite } from '@electric-sql/pglite';
+import { expect, it } from 'vitest';
+import { migrations } from '../../server/database';
+import { calculateEstimate } from '../../src/estimator/calc';
+import { openDatabase, updateDatabase } from '../../src/backend/localDb';
+import shim from '../../supabase/demo/local_shim.sql?raw';
+
+const base = resolve(process.env.COPIES ?? '');
+if (process.env.COPIES && !/update-trial-\d+$/.test(base)) throw new Error('Only for the trial copies.');
+type Shape = Record<string, { cols: string[]; n: number; hash: string }>;
+async function read(db: PGlite, old?: Shape): Promise<Shape> {
+  const { rows } = await db.query<{ t: string; cols: string[] }>(`select table_schema || '.' || table_name as t, array_agg(column_name::text order by ordinal_position) as cols
+    from information_schema.columns join pg_tables on schemaname = table_schema and tablename = table_name
+    where table_schema in ('public','app','storage','auth') and table_name <> 'local_migrations' group by 1 order by 1`);
+  const out: Shape = {};
+  for (const { t, cols } of rows) {
+    const use = old?.[t]?.cols ?? cols;
+    const { rows: [r] } = await db.query<{ n: number; hash: string }>(`select count(*)::int as n, coalesce(md5(string_agg(x, '|' order by x)), '') as hash
+      from (select md5(jsonb_build_array(${use.map((c) => `"${c}"`).join(',')})::text) as x from ${t}) y`);
+    out[t] = { cols: use, ...r };
+  }
+  return out;
+}
+for (const name of ['real', 'showcase']) {
+  it.skipIf(!process.env.COPIES)(name, async () => {
+    const db = await openDatabase(join(base, name, 'database'));
+    const walls = async () => (await db.query<{ id: string; inputs: any }>('select id, inputs from public.estimates order by id')).rows;
+    const oldWall = (i: any) => Math.max(0, i.wallLength + (i.autoWall ? i.units * ((i.bedrooms - 3) * i.wallPerBedroom + (i.washrooms - 3) * i.wallPerWashroom
+      + (i.kitchens - 1) * i.wallPerKitchen + (i.balconies - 2) * i.wallPerBalcony) : 0));
+    const rights = async () => JSON.stringify((await db.query<any>(`select p.id, x.can_pay_online, x.can_pay_cash, x.approval_threshold, x.can_verify_cash,
+      (select array_agg(m order by m) from unnest(x.modules) m) as modules from public.profiles p cross join lateral app.permissions(p.id) x order by p.id`)).rows);
+    const rightsBefore = await rights();
+    // Everyone except the admins and the admin-button account. Their role and permissions must not change at all.
+    const kept = (await db.query<{ id: string }>(`select p.id from public.profiles p join auth.users u on u.id = p.id
+      where p.role <> 'super_admin' and u.email <> 'admin@button.invalid'`)).rows.map((r) => r.id);
+    const keptRights = async () => JSON.stringify((await db.query<any>(`select p.id, p.role, x.can_pay_online, x.can_pay_cash, x.approval_threshold, x.can_verify_cash,
+      (select array_agg(m order by m) from unnest(x.modules) m) as modules from public.profiles p cross join lateral app.permissions(p.id) x
+      where p.id = any($1::uuid[]) order by p.id`, [kept])).rows);
+    const keptBefore = await keptRights();
+    const before = await read(db);
+    const estimates = (await walls()).map((e) => oldWall(e.inputs));
+    const audit = (await db.query<{ x: string }>('select md5(a::text) as x from public.audit_log a')).rows.map((r) => r.x);
+    await updateDatabase(db, shim, migrations);
+    const after = await read(db, before);
+    const now = new Set((await db.query<{ x: string }>('select md5(a::text) as x from public.audit_log a')).rows.map((r) => r.x));
+    const changed = Object.keys(before).filter((t) => before[t].hash !== after[t]?.hash).map((t) => `${t} ${before[t].n}->${after[t]?.n}`);
+    const fewer = Object.keys(before).filter((t) => (after[t]?.n ?? 0) < before[t].n);
+    const same = (await walls()).map((e) => calculateEstimate(e.inputs).volumes.wallLength);
+    writeFileSync(join(base, `${name}-result.json`), JSON.stringify({ tables: Object.keys(before).length, changed, fewer, auditLost: audit.filter((x) => !now.has(x)).length,
+      permissionsSame: rightsBefore === await rights(), oldRoles: (await db.query<any>(`select count(*)::int as n from public.profiles where role in ('investor','contractor','tenant')`)).rows[0].n, estimates: estimates.length, wallsSame: JSON.stringify(same) === JSON.stringify(estimates) }));
+    expect(fewer.filter((t) => t !== 'auth.sessions')).toEqual([]);
+    expect(await keptRights()).toBe(keptBefore);
+    expect(changed.filter((c) => !/^(public\.(profiles|audit_log)|auth\.sessions) /.test(c))).toEqual([]);
+    expect((await db.query<any>(`select count(*)::int as n from public.profiles where role = 'super_admin' and active`)).rows[0].n).toBe(1);
+    // Where the admin-button account exists, it is the admin. The showcase has none, so nothing changes there.
+    const button = (await db.query<any>(`select p.role, p.active from public.profiles p join auth.users u on u.id = p.id where u.email = 'admin@button.invalid'`)).rows[0];
+    if (button) expect(button).toEqual({ role: 'super_admin', active: true });
+    else expect(changed).toEqual([]);
+    expect(audit.filter((x) => !now.has(x))).toEqual([]);
+    expect(same).toEqual(estimates);
+    await db.close();
+  }, 120000);
+}

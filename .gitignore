@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-server
+dist-server-site
+dist-trial*
+browser-results
+server.env
+erp-data
+erp-showcase-data
+new-admin.json
+*.local
+.env
+supabase/.temp
+supabase/functions/.env
+.DS_Store

@@ -1,0 +1,437 @@
+import { randomUUID } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { bricksFromSize, calculateEstimate, canCompareCost, openingsFromRooms, partEstimate, roomFit, scheduleWarnings, slabVolume, soilGuidance, syncDepths, type Inputs } from '../src/estimator/calc';
+import { FIELDS } from '../src/estimator/fields';
+import { checkInputs, parseInputs, type Limits } from '../src/estimator/inputs';
+import { costName, NOT_INCLUDED, resultRows, wholeCost } from '../src/estimator/tables';
+import { TestDb } from './helpers';
+
+let db: TestDb;
+let admin: string;
+let contractor: string;
+let base: Inputs;
+/** The values that the older hand calculations used. */
+let old: Inputs;
+let limits: Limits;
+
+beforeAll(async () => {
+  db = await TestDb.create();
+  admin = await db.user('super_admin');
+  contractor = await db.user('contractor');
+  const rows = await db.rpc<any[]>(admin, 'estimate_defaults');
+  // The hand calculations below are for solid walls, so they enter no doors or windows. Left empty, the area is assumed from the rooms.
+  base = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), openingArea: 0 };
+  old = { ...base, pileCount: 16, bricksPerM3: 500 };
+  limits = Object.fromEntries(rows.map((r) => [r.key, r]));
+});
+
+const save = (user: string, inputs: Inputs = base, extra: Record<string, unknown> = {}) => db.rpc<string>(user, 'save_estimate', {
+  p_id: null, p_revision: null, p_name: 'Test estimate', p_project: null, p_inputs: inputs, p_confirmed: {}, ...extra,
+});
+
+describe('calculations', () => {
+  it('a 1 m x 1 m x 0.1 m slab is 0.1 m3 before waste', () => {
+    expect(slabVolume(1, 0.1)).toBeCloseTo(0.1, 10);
+    const r = calculateEstimate({
+      ...old, floors: 1, units: 1, unitArea: 1 / 0.09290304, slabThickness: 0.1, pileCount: 0, beamLength: 0,
+      columnCount: 0, capConcrete: 0, wallLength: 0, waste: 0,
+    });
+    expect(r.volumes.concreteTotal).toBeCloseTo(0.1, 10);
+  });
+  // These numbers come from a separate hand calculation, not from this code.
+  it('matches a hand calculation for one floor', () => {
+    const r = calculateEstimate(old);
+    expect(r.volumes.concrete).toMatchObject({ cap: 12 });
+    expect(r.volumes.concrete.pile).toBeCloseTo(59.346, 3);
+    expect(r.volumes.concrete.column).toBeCloseTo(6.21, 6);
+    expect(r.volumes.concrete.beam).toBeCloseTo(14.95, 6);
+    expect(r.volumes.concreteTotal).toBeCloseTo(127.344, 3);
+    expect(r.volumes.wall).toBeCloseTo(54.76875, 6);
+    expect(r.volumes.plasterArea).toBeCloseTo(862.5, 6);
+    // Mortar is 0.3 dry ÷ 1.33 = 0.2256 m³ wet per m³ of wall, so 30 fewer bags than when 0.3 was used as wet mortar.
+    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1187, 28754]);
+    expect(Math.round(r.cost.materials)).toBe(3025719); // 30 bags of cement and 4.08 m³ less mortar sand than before
+    expect(Math.round(r.cost.total)).toBe(3479577); // 3,504,801 before the mortar fix: 21,934 of materials plus 15% labour
+    expect(r.labour.totalDays).toBe(103);
+    expect(r.cost.shell + r.cost.interior).toBeCloseTo(r.cost.total, 6);
+    expect(scheduleWarnings(r.labour)).toEqual([]);
+  });
+  it('a square pile has its full area', () => {
+    const pile = (shape: string) => calculateEstimate({ ...old, pileType: 'precast', pileDia: 0.4064, pileShape: shape }).volumes.concrete.pile;
+    expect(pile('square')).toBeCloseTo(16 * 0.4064 ** 2 * 18.3, 8);
+    expect(pile('round') / pile('square')).toBeCloseTo(Math.PI / 4, 8); // a round pile has 21% less
+    expect(canCompareCost(old, { ...old, pileShape: 'square' })).toBe(false);
+  });
+  it('counts shared volumes once', () => {
+    // With the old pile size, the old formulas gave 3,074,212. Removing the overlaps leaves 2,925,529.
+    const r = calculateEstimate({ ...old, pileDia: 0.4, pileLength: 15 });
+    expect(Math.round(r.cost.total)).toBe(2900304); // 2,925,529 before the mortar fix
+    expect(r.volumes.concreteTotal).toBeCloseTo(98.158, 3);
+    expect(r.volumes.removed.beam).toBeCloseTo(5.75, 6);
+    expect(r.volumes.removed.column).toBeCloseTo(0.27, 6);
+    expect(r.volumes.removed.wall).toBeCloseTo(2.38125, 6);
+    // A beam no deeper than the slab is already part of the slab.
+    const flat = { ...old, beamDepth: 0.2, slabThickness: 0.2 };
+    expect(calculateEstimate(flat).volumes.concrete.beam).toBe(0);
+    expect(calculateEstimate({ ...old, waste: 0 }).quantities.total.steel).toBeCloseTo(12734.4, 1);
+  });
+  it('takes openings and beams off the walls, but never more than the wall', () => {
+    const r = calculateEstimate({ ...old, openingArea: 40, wallUnderBeam: 100 });
+    expect(r.volumes.wall).toBeCloseTo(45.56125, 6); // (431.25 - 40 - 100 x 0.325) x 0.127
+    expect(r.volumes.plasterArea).toBeCloseTo(782.5, 6);
+    expect(Math.round(r.cost.total)).toBe(3383932); // 3,404,366 before the mortar fix
+    const none = calculateEstimate({ ...old, openingArea: 5000, wallUnderBeam: 5000 });
+    expect([none.volumes.wall, none.volumes.plasterArea, none.quantities.total.bricks]).toEqual([0, 0, 0]);
+    // A 0.23 m beam fills only part of a 0.4 m wall.
+    const thick = { ...old, wallThickness: 0.4 };
+    expect(calculateEstimate(thick).volumes.wall - calculateEstimate({ ...thick, wallUnderBeam: 100 }).volumes.wall).toBeCloseTo(100 * 0.325 * 0.23, 6);
+  });
+  it('does not add piling labour twice', () => {
+    const r = calculateEstimate({ ...old, rateBoredPile: 1000 });
+    expect(r.cost.pilingWork).toBeCloseTo(292800, 6);
+    expect(r.cost.labourNotRepeated).toBeCloseTo(153663.51, 2);
+    expect(Math.round(r.cost.total)).toBe(3618713); // 3,643,938 before the mortar fix
+    const separate = calculateEstimate({ ...old, rateBoredPile: 1000, pileLabourIncluded: false });
+    expect(separate.cost.total - r.cost.total).toBeCloseTo(153663.51, 2);
+    expect(calculateEstimate(old).cost.labourNotRepeated).toBe(0); // no rate, so nothing else pays for it
+  });
+  it('more floors multiply the frame, walls and floors, but not the foundation', () => {
+    const one = calculateEstimate(old);
+    const two = calculateEstimate({ ...old, floors: 2 });
+    for (const part of ['slab', 'beam', 'column'] as const) {
+      expect(two.volumes.concrete[part]).toBeCloseTo(one.volumes.concrete[part] * 2, 8);
+    }
+    expect(two.volumes.concrete.pile).toBe(one.volumes.concrete.pile);
+    expect(two.volumes.concrete.cap).toBe(one.volumes.concrete.cap);
+    expect([two.volumes.wall, two.volumes.plasterArea, two.volumes.area.sqft]).toEqual([one.volumes.wall * 2, 1725, 6000]);
+    // The building covers the same amount of land however many floors it has.
+    expect(soilGuidance({ ...old, floors: 2, plotKatha: 5 }).coverage).toBe(soilGuidance({ ...old, plotKatha: 5 }).coverage);
+  });
+  it('does not compare costs while a piling rate is missing', () => {
+    expect(canCompareCost(old, { ...old, pileType: 'precast' })).toBe(false);
+    expect(canCompareCost(old, { ...old, bedrooms: 2 })).toBe(true);
+    expect(canCompareCost(old, { ...old, pileDia: 0.61 })).toBe(false); // the unknown piling cost would differ
+    expect(syncDepths([20, 25], 3)).toEqual([20, 25, 25]);
+  });
+});
+
+describe('corrected rules', () => {
+  it('the 10-floor wall of 547.69 m3 needs about 231,000 bricks with 5% waste', () => {
+    // 1 / (0.251 x 0.124 x 0.080) = 401.62 bricks in each m3
+    expect(bricksFromSize(base)).toBeCloseTo(401.62, 2);
+    const r = calculateEstimate({ ...base, floors: 10 });
+    expect(r.volumes.wall).toBeCloseTo(547.6875, 4);
+    expect(r.quantities.total.bricks).toBe(230960);
+    expect(Math.abs(r.quantities.total.bricks - 231000)).toBeLessThan(100);
+    expect(calculateEstimate({ ...base, bricksPerM3: 350 }).quantities.net.bricks).toBeCloseTo(54.76875 * 350, 6);
+    const thin = { ...base, brickJoint: 6 };
+    expect(bricksFromSize(thin)).toBeGreaterThan(bricksFromSize(base)); // thinner joints leave room for more bricks
+  });
+
+  it('walls come either from the rooms or from the total, never both', () => {
+    // Each unit: 3 x 8 + 3 x 5 + 1 x 5 + 2 x 3 = 50 m, and there are 2 units.
+    const rooms = { ...base, autoWall: true };
+    expect(calculateEstimate(rooms).volumes.wallLength).toBe(100);
+    expect(calculateEstimate({ ...rooms, wallLength: 999 }).volumes.wallLength).toBe(100);
+    expect(calculateEstimate({ ...rooms, bedrooms: 2 }).volumes.wallLength).toBe(84);
+    const total = { ...base, autoWall: false };
+    expect(calculateEstimate(total).volumes.wallLength).toBe(150);
+    expect(calculateEstimate({ ...total, bedrooms: 9 }).volumes.wallLength).toBe(150);
+  });
+
+  it('no concrete is counted twice: 60.2 m3 of the beams and columns is inside the slab', () => {
+    const r = calculateEstimate({ ...base, floors: 10 });
+    // The whole beams are 10 x 200 x 0.23 x 0.45 = 207 m3, and the whole columns 10 x 24 x 0.3 x 0.3 x 3 = 64.8 m3.
+    expect(r.volumes.concrete.beam).toBeCloseTo(149.5, 6);
+    expect(r.volumes.concrete.column).toBeCloseTo(62.1, 6);
+    expect(r.volumes.removed.beam + r.volumes.removed.column).toBeCloseTo(60.2, 6);
+    expect(r.volumes.concrete.beam + r.volumes.removed.beam).toBeCloseTo(207, 6);
+    expect(r.volumes.concrete.column + r.volumes.removed.column).toBeCloseTo(64.8, 6);
+    expect(r.volumes.concrete.slab).toBeCloseTo(3000 * 0.09290304 * 10 * 0.125, 6); // the full slab, so that part is already in it
+  });
+
+  it('never calls the cost a total, and says when the piling rate is missing', () => {
+    const missing = calculateEstimate(base);
+    expect(missing.cost.pileRateMissing).toBe(true);
+    expect(costName(missing, 'en')).toBe('Incomplete – piling rate missing: subtotal (materials + labour)');
+    const priced = calculateEstimate({ ...base, rateBoredPile: 1000 });
+    expect(costName(priced, 'en')).toBe('Partial cost (materials + labour + piling)');
+    for (const [r, inputs] of [[missing, base], [priced, { ...base, rateBoredPile: 1000 }]] as const) {
+      for (const lang of ['bn', 'en'] as const) {
+        const text = resultRows('Test', r, inputs, lang, true, []).map((x) => x.join(' ')).join('\n');
+        expect(text).not.toMatch(/Estimated total cost|আনুমানিক মোট খরচ|^Total \d|Number of boreholes|Depth of each borehole/m);
+      }
+    }
+    for (const word of ['Excavation', 'ground-floor slab', 'shuttering', 'columns below ground', 'grade beams', 'stairs', 'lift', 'roof extras', 'plumbing',
+      'electrical', 'sanitary', 'doors and windows', 'grilles', 'paint', 'ceiling', 'wall tiles', 'septic tank', 'boundary wall', 'VAT', 'RAJUK and design fees']) {
+      expect(NOT_INCLUDED.en).toContain(word);
+    }
+  });
+
+  it('shows the cost per sq ft separately for built-up and carpet area', () => {
+    expect(calculateEstimate(base).cost.perCarpetSqft).toBeNull(); // not guessed
+    const r = calculateEstimate({ ...base, floors: 4, carpetArea: 1200 });
+    expect(r.cost.perSqft).toBeCloseTo(r.cost.total / 12000, 8);
+    expect(r.cost.perCarpetSqft).toBeCloseTo(r.cost.total / 9600, 8);
+  });
+
+  it('a task’s own labour rate changes only that task', () => {
+    const normal = calculateEstimate(base);
+    const same = calculateEstimate({ ...base, labourConcrete: 15, labourBrick: 15, labourPlaster: 15, labourTile: 15 });
+    expect(same.cost.total).toBeCloseTo(normal.cost.total, 6);
+    const tiles = calculateEstimate({ ...base, labourTile: 25 });
+    expect(tiles.cost.labour - normal.cost.labour).toBeCloseTo(normal.cost.byMaterial.tiles * 0.1, 6);
+    expect(tiles.cost.shell + tiles.cost.interior).toBeCloseTo(tiles.cost.total, 6);
+    expect(tiles.cost.shell).toBeCloseTo(normal.cost.shell, 6);
+    const none = calculateEstimate({ ...base, labourPct: 0, labourBrick: 10 });
+    // Brickwork only: bricks, and the cement and sand in the mortar, with waste.
+    const brickwork = (54.76875 * bricksFromSize(base) * 12 + (16.430625 / 1.33) * (7 * 500 + 0.9 * 1800)) * 1.05; // wet mortar
+    expect(none.cost.labour).toBeCloseTo(brickwork * 0.1, 4);
+  });
+
+  it('tasks can overlap, but nothing overlaps with piling, and a long job still gets its warning', () => {
+    const days = (overlapPct: number, more: Inputs = {}) => calculateEstimate({ ...base, pileCount: 16, floors: 10, ...more, overlapPct }).labour;
+    const one = days(0);
+    expect(one.elapsedDays).toBe(one.totalDays);
+    const half = days(50);
+    expect(half.totalDays).toBe(one.totalDays); // the amount of work is the same
+    const d = Object.fromEntries(half.rows.map((r) => [r.task, r.days]));
+    expect(one.totalDays - half.elapsedDays).toBe(Math.floor(Math.min(d.concrete, d.brick) / 2)
+      + Math.floor(Math.min(d.brick, d.plaster) / 2) + Math.floor(Math.min(d.plaster, d.tile) / 2));
+    expect(one.totalDays).toBeGreaterThan(600);
+    expect(scheduleWarnings(days(80)).map((w) => w.code)).toContain('tooLong');
+  });
+
+  it('the building size for boring comes from the floors, and no borehole is made up', () => {
+    expect([soilGuidance({ ...base, floors: 1 }).size, soilGuidance({ ...base, floors: 10 }).size]).toEqual(['small', 'large']);
+    expect(soilGuidance({ ...base, boreDepths: [5, 5] }).warnings).not.toContain('shallowBoring'); // no report, so no depths
+    expect(soilGuidance(base, [30, 18.3]).warnings).toContain('shallowBoring');
+    expect(soilGuidance(base, [30.48, 28.956]).warnings).not.toContain('shallowBoring');
+    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize']);
+  });
+
+  it('starts with 60 piles, and accepts every pile size in the brief', async () => {
+    expect(base.pileCount).toBe(60);
+    for (const [pileDia, pileLength] of [[0.457, 18.3], [0.508, 19.8], [0.61, 18.288], [0.61, 22.5], [0.75, 19.812]]) {
+      const inputs = { ...base, pileDia, pileLength };
+      expect(checkInputs(inputs, limits)).toEqual({});
+      expect(await save(admin, inputs)).toBeTruthy();
+    }
+    expect([60 * 0.3048, 65 * 0.3048, 10 * 0.3048].map((x) => Number(x.toFixed(3)))).toEqual([18.288, 19.812, 3.048]);
+  });
+});
+
+describe('inputs', () => {
+  it('the form and the database have the same inputs, limits and defaults', async () => {
+    const rows = await db.sql('select * from public.estimator_inputs order by sort');
+    expect(rows.map((r) => r.key)).toEqual(FIELDS.map((f) => f.key));
+    for (const f of FIELDS) {
+      const row = rows.find((r) => r.key === f.key)!;
+      // The hand calculations set openingArea to 0, so its default is read from the database row itself.
+      expect(f.key === 'openingArea' ? row.default_value : base[f.key], f.key).toEqual(f.value);
+      expect(row.optional, f.key).toBe(Boolean(f.optional));
+      if (f.type === 'select') expect([...row.choices].sort(), f.key).toEqual(Object.keys(f.options!).sort());
+      if (f.type === 'number' || f.type === 'depths') expect([row.min_value, row.max_value], f.key).toEqual([f.min, f.max]);
+    }
+    expect(checkInputs(base, limits)).toEqual({});
+  });
+
+  it.each([
+    ['slabThickness', 0.21], ['pileDia', 0.2], ['pileCount', 2.5], ['wallLength', -1], ['units', null],
+    ['rateSteel', 'abc'], ['pileType', 'gold'], ['boreDepths', [20]], ['boreDepths', [20, 2]],
+  ])('%s = %j is refused by the form and by the database', async (key, value) => {
+    const bad = { ...base, [key]: value };
+    expect(checkInputs(parseInputs(bad), limits)).toHaveProperty(key);
+    await expect(save(admin, bad)).rejects.toMatchObject({ message: 'estimate_invalid', detail: key });
+  });
+
+  it('unknown or missing inputs are refused', async () => {
+    await expect(save(admin, { ...base, hacked: 1 })).rejects.toThrow('estimate_invalid');
+    const { units, ...rest } = base;
+    expect(units).toBe(2);
+    await expect(save(admin, rest)).rejects.toThrow('estimate_invalid');
+    await expect(save(admin, base, { p_confirmed: { hacked: 1 } })).rejects.toThrow('invalid_value');
+  });
+
+  it('Bangla digits work in the form', () => {
+    expect(parseInputs({ ...base, pileCount: '১৮', boreDepths: ['২০', '25'] })).toMatchObject({ pileCount: 18, boreDepths: [20, 25] });
+  });
+});
+
+describe('defaults from the configuration', () => {
+  it('new estimates use new rates, crews and defaults, but saved ones do not change', async () => {
+    const other = await TestDb.create();
+    const boss = await other.user('super_admin');
+    const read = async () => Object.fromEntries((await other.rpc<any[]>(boss, 'estimate_defaults')).map((r) => [r.key, r]));
+    const start = Object.fromEntries(Object.entries(await read()).map(([k, r]: [string, any]) => [k, r.value]));
+    const id = await other.rpc(boss, 'save_estimate', { p_id: null, p_revision: null, p_name: 'Saved', p_project: null, p_inputs: start, p_confirmed: {} });
+
+    await other.as(boss, `update public.rates set value = 530, source_bn = 'দোকান', status = 'confirmed', price_date = current_date - 1 where key = 'cement'`);
+    await other.as(boss, `update public.crew_templates set helpers = 10 where key = 'piling'`);
+    await other.rpc(boss, 'set_estimate_default', { p_key: 'pileCount', p_change: { value: 20 } });
+    const now = await read();
+    expect(now.rateCement).toMatchObject({ value: 530, source_bn: 'দোকান', status: 'confirmed', editable: false });
+    expect([now.crewPiling.value, now.pileCount.value]).toEqual([12, 20]);
+    const [saved] = await other.as(boss, 'select inputs from public.estimates where id = $1', [id]);
+    expect([saved.inputs.rateCement, saved.inputs.pileCount]).toEqual([500, 60]);
+    await other.pg.close();
+  });
+
+  it('a default must be within its limits, and only admins can change it', async () => {
+    const set = (user: string, key: string, value: unknown) =>
+      db.rpc(user, 'set_estimate_default', { p_key: key, p_change: { value } });
+    await expect(set(admin, 'slabThickness', 0.5)).rejects.toThrow('estimate_invalid');
+    await expect(set(admin, 'slabThickness', null)).rejects.toThrow('estimate_invalid');
+    await expect(set(admin, 'rateCement', 1)).rejects.toThrow('not_found'); // this one is set under rates
+    await expect(set(contractor, 'slabThickness', 0.15)).rejects.toThrow('access_denied');
+    await expect(db.as(admin, 'update public.estimator_inputs set max_value = 5')).rejects.toThrow('permission denied');
+    // Every kind of value can be saved and cleared.
+    for (const [key, value] of [['plotKatha', 5], ['plotKatha', null], ['pileType', 'precast'], ['pileType', 'bored'],
+      ['soilSummary', 'Clay'], ['soilSummary', ''], ['autoWall', false], ['autoWall', true], ['boreDepths', [20, 20]]] as const) {
+      await set(admin, key, value);
+      expect((await db.sql('select default_value from public.estimator_inputs where key = $1', [key]))[0].default_value).toEqual(value);
+    }
+  });
+
+  it.each([
+    ['self_submit_needs_phone', '"yes"'], ['investor_online_payments', '1'],
+    ['external_channels', '[]'], ['external_channels', '{"payment_due":["fax"]}'], ['external_channels', '{"payment_due":"sms"}'],
+  ])('the setting %s cannot be %s', async (key, value) => {
+    await expect(db.as(admin, 'update public.app_settings set value = $1::jsonb where key = $2', [value, key])).rejects.toThrow('invalid_value');
+  });
+});
+
+describe('who can use estimates', () => {
+  it('people see only their own estimates, and admins see all of them', async () => {
+    const id = await save(contractor);
+    const other = await db.user('contractor');
+    const seen = async (user: string) => (await db.as(user, 'select id from public.estimates where id = $1', [id])).length;
+    expect([await seen(contractor), await seen(other), await seen(admin)]).toEqual([1, 0, 1]);
+    const edit = (user: string, revision = 1) => save(user, base, { p_id: id, p_revision: revision, p_name: 'Changed' });
+    await expect(edit(other)).rejects.toThrow('not_found');
+    await expect(db.rpc(other, 'archive_estimate', { p_id: id })).rejects.toThrow('not_found');
+    await edit(contractor);
+    await expect(edit(admin)).rejects.toThrow('changed_elsewhere'); // the admin opened the older version
+    await edit(admin, 2);
+    await db.rpc(contractor, 'archive_estimate', { p_id: id });
+    await expect(edit(contractor, 3)).rejects.toThrow('not_found');
+  });
+
+  it('needs the construction module, and writes only through the function', async () => {
+    const owner = await db.user('landowner', { modules: ['land'] });
+    await expect(save(owner)).rejects.toThrow('access_denied');
+    expect(await db.as(owner, 'select id from public.estimates')).toEqual([]);
+    expect(await save(await db.staff())).toBeTruthy();
+    await expect(save(await db.user('staff', { modules: ['land'] }))).rejects.toThrow('access_denied');
+    await expect(db.as(admin, `update public.estimates set name = 'x1'`)).rejects.toThrow('permission denied');
+    await expect(db.as(null, 'select * from public.estimator_inputs')).rejects.toThrow('permission denied');
+  });
+
+  it('cannot be linked to a project the user cannot see', async () => {
+    const project = await db.rpc<string>(admin, 'save_project', {
+      p_id: null, p_name: 'Private', p_location: '', p_description: '', p_latitude: null, p_longitude: null,
+    });
+    await expect(save(contractor, base, { p_project: project })).rejects.toThrow('not_found');
+    await expect(save(contractor, base, { p_project: randomUUID() })).rejects.toThrow('not_found');
+    expect(await save(admin, base, { p_project: project })).toBeTruthy();
+  });
+});
+
+describe('the amounts shown', () => {
+  it('always add up exactly, as in the printed 10-floor estimate', () => {
+    const ten = calculateEstimate({ ...base, floors: 10, pileCount: 60, pileDia: 0.508, pileLength: 18.3 });
+    const c = wholeCost(ten);
+    // It used to print 2,47,56,523 (one taka short), then 2,47,56,524. With wet mortar it is 2.52 lakh less.
+    expect([c.materials, c.labour, c.total]).toEqual([21308066, 3196210, 24504276]);
+    for (let n = 0; n < 200; n += 1) {
+      const r = calculateEstimate({ ...base, floors: 1 + (n % 12), unitArea: 700 + n * 7.3, rateSteel: 90 + n / 7, waste: n % 9, rateBoredPile: n % 3 ? 900.35 + n : null });
+      const w = wholeCost(r);
+      expect(Object.values(w.byMaterial).reduce((a, x) => a + x, 0)).toBe(w.materials);
+      expect(w.materials + w.labour + w.pilingWork).toBe(w.total);
+      expect(w.shell + w.interior).toBe(w.total);
+      expect(Object.values(w.byMaterial).every(Number.isInteger) && Number.isInteger(w.total)).toBe(true);
+      expect(Math.abs(w.total - r.cost.total)).toBeLessThan(5);
+    }
+  });
+});
+
+describe('the cost of the piles', () => {
+  it('is shown on its own, and is why a 1-floor estimate with 60 piles costs about twice as much as with 16', () => {
+    const one = { ...base, floors: 1, units: 2, unitArea: 1520 };
+    const now = calculateEstimate(one);
+    const old = calculateEstimate({ ...one, pileCount: 16, pileDia: 0.4064 });
+    const none = calculateEstimate({ ...one, pileCount: 0 });
+    // Everything else is the same, apart from rounding cement up to whole bags.
+    expect(Math.abs(now.cost.total - now.cost.piles - none.cost.total)).toBeLessThan(600);
+    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(66);
+    expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(25); // with the brick formula; 24% with the old 500 bricks
+    expect(wholeCost(now).piles).toBeLessThanOrEqual(wholeCost(now).total);
+    const priced = calculateEstimate({ ...one, rateBoredPile: 1500 });
+    expect(priced.cost.piles - now.cost.piles).toBeCloseTo(60 * 18.3 * 1500 - (now.cost.labour - priced.cost.labour), 2);
+  });
+});
+
+describe('doors and windows, assumed from the rooms', () => {
+  it('takes about 58 m² a floor off the walls for 2 flats with 3 bedrooms, and the architect’s value replaces it', () => {
+    const empty = { ...base, openingArea: null };
+    // Each flat: main 1.89 + living 4.5 + 3 bedrooms × (1.68 + 1.8) + 3 washrooms × (1.47 + 0.36) + kitchen (1.68 + 1.08) + 2 balconies × 1.89 = 28.86 m²
+    expect(openingsFromRooms(empty)).toBeCloseTo(57.72, 6);
+    expect(openingsFromRooms({ ...empty, bedrooms: 4 })).toBeCloseTo(57.72 + 2 * 3.48, 6);
+    const ten = calculateEstimate({ ...empty, floors: 10 });
+    expect(ten.volumes.wall).toBeCloseTo((150 * 2.875 - 57.72) * 0.127 * 10, 6); // 474.38 m³, not the solid 547.69
+    expect(ten.volumes.plasterArea).toBeCloseTo((150 * 2.875 - 57.72) * 2 * 10, 6);
+    expect(calculateEstimate({ ...empty, floors: 10, openingArea: 58 }).volumes.wall).toBeCloseTo((431.25 - 58) * 0.127 * 10, 6);
+    expect(calculateEstimate({ ...empty, openingArea: 0 }).volumes.wall).toBeCloseTo(54.76875, 6); // solid walls when the architect says so
+  });
+});
+
+
+describe('the cost of one part of the building', () => {
+  const ten = (): Inputs => ({ ...base, floors: 10, rateBoredPile: 1000 });
+  it('one floor has no piles or pile caps, and every floor costs the same', () => {
+    const i = ten();
+    const floor = partEstimate(i, 'floor');
+    const noFoundation = calculateEstimate({ ...i, pileCount: 0, capConcrete: 0 });
+    // Cement and bricks are rounded up once for the building, so ten floors can differ by a few taka.
+    expect(Math.abs(floor.total * 10 - noFoundation.cost.total) / noFoundation.cost.total).toBeLessThan(0.0005);
+    expect(floor.pilingWork).toBe(0);
+    expect(floor.sqft).toBe(i.units * i.unitArea);
+  });
+  it('one flat is the whole building, piles included, shared between all flats', () => {
+    const i = ten();
+    const flat = partEstimate(i, 'flat');
+    const all = calculateEstimate(i);
+    expect(flat.total * i.units * 10).toBeCloseTo(all.cost.total, 4);
+    expect(flat.pilingWork * i.units * 10).toBeCloseTo(all.cost.pilingWork, 4);
+    expect(flat.quantities.steel * i.units * 10).toBeCloseTo(all.quantities.total.steel, 6);
+  });
+  it('adding floors prices only the new floors, without piles or pile caps', () => {
+    const one = partEstimate({ ...base, floors: 2 }, 'addFloors', 1);
+    expect(one.floors).toBe(1);
+    expect(one.total).toBeCloseTo(partEstimate(base, 'floor').total, 6);
+    const three = partEstimate({ ...base, floors: 5 }, 'addFloors', 2);
+    expect(three.floors).toBe(3);
+    expect(three.total).toBeCloseTo(calculateEstimate({ ...base, floors: 3, pileCount: 0, capConcrete: 0 }).cost.total, 6);
+    expect(three.total).toBeLessThan(calculateEstimate({ ...base, floors: 3 }).cost.total);
+  });
+});
+
+describe('rooms must fit in the flat', () => {
+  it('1500 sq ft with 1200 carpet fits 3 bedrooms, and refuses more than fit', () => {
+    expect(roomFit(base).fits).toBe(true);
+    expect(checkInputs(base, limits).bedrooms).toBeUndefined();
+    // 800 sq ft, carpet taken as 80%: 640 sq ft = 59.46 m2, 85% for rooms = 50.54 m2.
+    // Living 9.5 + 3 washrooms 8.4 + kitchen 4 + 2 balconies 3 = 24.9 m2, which leaves room for 2 bedrooms of 9.5 m2.
+    const small = { ...base, unitArea: 800, carpetArea: null, bedrooms: 3 };
+    const fit = roomFit(small);
+    expect(fit.maxBedrooms).toBe(2);
+    expect(fit.fits).toBe(false);
+    const error = checkInputs(small, limits).bedrooms;
+    expect(error?.en).toContain('at most 2 bedrooms');
+    expect(error?.en).toContain('80% of the unit area');
+    expect(checkInputs({ ...small, bedrooms: 2 }, limits).bedrooms).toBeUndefined();
+  });
+  it('a carpet area larger than the flat is refused', () => {
+    expect(checkInputs({ ...base, carpetArea: 1600 }, limits).carpetArea?.en).toContain('cannot be more');
+  });
+});

@@ -1,0 +1,28 @@
+project_id = "real-estate-erp"
+
+[auth]
+enable_signup = true
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+# The app asks for a code, so the password reset email must contain {{ .Token }}.
+[auth.email.template.recovery]
+subject = "পাসওয়ার্ড বদলানোর কোড / Password reset code"
+content_path = "./supabase/templates/recovery.html"
+
+# These functions are called without a Supabase login, so each one does its own check:
+# a gateway signature, a secret header or a one-time code. payment-return changes nothing.
+[functions.payment-webhook]
+verify_jwt = false
+
+[functions.payment-return]
+verify_jwt = false
+
+[functions.activate-account]
+verify_jwt = false
+
+[functions.send-messages]
+verify_jwt = false
