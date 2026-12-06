@@ -162,6 +162,14 @@ try {
   ok('each pile size has its cost, and the cheapest one is named', t.includes('Piling cost') && /Lowest cost: \d+ bored piles of .+, about ৳[\d,]+/.test(t) && t.includes('Best'), (t.match(/Lowest cost.{0,160}/) ?? [''])[0]);
   await p.getByRole('button', { name: 'Choose 24″ × 65′', exact: true }).click(); await p.waitForTimeout(1500);
   ok('choosing a size fills in the pile boxes', await p.locator('#est-pileDia').inputValue() === '0.61' && await p.locator('#est-pileLength').inputValue() === '19.8' && (await main(p)).includes('Chosen'));
+  {
+    const card = p.locator('section.card', { hasText: 'Preliminary design estimate' });
+    const text = await card.innerText();
+    ok('the preliminary design shows columns, load and piles', /Columns\s+\d+ × \d+ rows/.test(text) && text.includes('Total building load') && /Total piles\s+\d+/.test(text) && text.includes('not a structural design'), text.slice(0, 400));
+    const columns = text.match(/(\d+) a floor, about 5 m apart/)?.[1];
+    await card.getByRole('button', { name: 'Use in the estimate' }).click(); await p.waitForTimeout(600);
+    ok('it can be used in the estimate', await p.locator('#est-columnCount').inputValue() === columns, `${await p.locator('#est-columnCount').inputValue()} vs ${columns}`);
+  }
   t = await main(p);
   const bn = t.split('\n').filter((l) => BN.test(l) && !l.startsWith('SOIL-')); // a report's name is shown as its owner typed it
   ok('it is all in English', bn.length === 0, bn.join(' | '));

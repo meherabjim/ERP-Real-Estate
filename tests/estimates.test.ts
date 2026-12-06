@@ -444,3 +444,24 @@ describe('the piling work rate', () => {
   });
 });
 
+
+describe('the preliminary design', () => {
+  it('puts columns about 5 m apart, carries the whole load, and never gives a column too few piles', async () => {
+    const { preliminaryDesign } = await import('../src/estimator/design');
+    const i: Inputs = { ...base, floors: 10, units: 2, unitArea: 1500 };
+    const r = calculateEstimate(i);
+    const d = preliminaryDesign(i, r, 300, 0.508);
+    // 3,000 sq ft = 278.7 m2, about 19.0 x 14.6 m: 5 x 4 columns.
+    expect([d.columnsX, d.columnsY, d.columns]).toEqual([5, 4, 20]);
+    expect(d.columnSide).toBeGreaterThanOrEqual(0.3);
+    expect(d.piles).not.toBeNull();
+    // The piles together carry at least the whole load, and every column has at least 2.
+    expect(d.piles!.total * 300).toBeGreaterThanOrEqual(d.load);
+    expect(Math.min(d.piles!.perColumn.corner, d.piles!.perColumn.edge, d.piles!.perColumn.inner)).toBeGreaterThanOrEqual(2);
+    expect(d.piles!.capConcrete).toBeGreaterThan(0);
+    // The engineer's load is used when it is higher.
+    expect(preliminaryDesign({ ...i, buildingLoad: d.load * 2 }, r, 300, 0.508).load).toBeCloseTo(d.load * 2, 6);
+    // Without a soil report there is no pile count.
+    expect(preliminaryDesign(i, r, null, 0.508).piles).toBeNull();
+  });
+});
