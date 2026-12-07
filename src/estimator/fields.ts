@@ -255,6 +255,30 @@ export const SECTIONS: Section[] = [
           '0 means one after another. For example, plastering can start on lower floors while brickwork continues above. Nothing overlaps with piling.'], { noConfirm: true }),
     ]),
   },
+  {
+    id: 'bars', name: { bn: 'রডের নকশা', en: 'Bar design' },
+    note: { bn: 'প্রকৌশলীর নকশা থেকে দিন। খালি রাখলে প্রচলিত নিয়মে হিসাব হয়।', en: 'From the engineer’s drawings. Left empty, the usual rules are used.' },
+    fields: [
+      f('pileBarMm', null, 10, 32, 'mm', 'engineer', ['পাইলের মূল রডের মাপ', 'Pile main bar size'],
+        ['যেমন 16 বা 20 মিমি। খালি থাকলে 550 মিমি পর্যন্ত পাইলে 16, বড় পাইলে 20 মিমি।', 'Such as 16 or 20 mm. Empty: 16 mm up to 550 mm piles, 20 mm above.'], { optional: true, noConfirm: true }),
+      f('pileBars', null, 4, 40, '', 'engineer', ['প্রতি পাইলে মূল রড', 'Main bars in each pile'],
+        ['খালি থাকলে পাইলের আয়তনের অন্তত 0.5% রড, কমপক্ষে 6টি।', 'Empty: at least 0.5% of the pile area, and at least 6 bars.'], { optional: true, noConfirm: true, integer: true }),
+      f('pileTieMm', null, 6, 16, 'mm', 'engineer', ['পাইলের রিংয়ের রডের মাপ', 'Pile spiral or tie bar size'],
+        ['খালি থাকলে বোরড পাইলে 10, প্রিকাস্টে 8 মিমি।', 'Empty: 10 mm for bored piles and 8 mm for precast.'], { optional: true, noConfirm: true }),
+      f('pileTieCloseAt', null, 40, 300, 'mm', 'engineer', ['মাথার দিকে রিংয়ের দূরত্ব', 'Spiral or tie spacing near the head'],
+        ['খালি থাকলে 75 মিমি পরপর (বোরড পাইলের ওপরের 3 মিটারে)।', 'Empty: 75 mm (the top 3 m of a bored pile).'], { optional: true, noConfirm: true }),
+      f('pileTieAt', null, 40, 400, 'mm', 'engineer', ['বাকি অংশে রিংয়ের দূরত্ব', 'Spiral or tie spacing elsewhere'],
+        ['খালি থাকলে 150 মিমি পরপর।', 'Empty: 150 mm.'], { optional: true, noConfirm: true }),
+      f('pileCover', null, 25, 150, 'mm', 'engineer', ['পাইলের রডের ওপর কংক্রিট (কভার)', 'Clear cover to the pile bars'],
+        ['খালি থাকলে বোরড পাইলে 75, প্রিকাস্টে 40 মিমি।', 'Empty: 75 mm for bored piles and 40 mm for precast.'], { optional: true, noConfirm: true }),
+      f('columnBarMm', null, 12, 32, 'mm', 'engineer', ['কলামের মূল রডের মাপ', 'Column main bar size'],
+        ['খালি থাকলে 400 মিমি থেকে বড় কলামে 20, ছোট কলামে 16 মিমি।', 'Empty: 20 mm for columns from 400 mm, 16 mm below.'], { optional: true, noConfirm: true }),
+      f('columnBars', null, 4, 40, '', 'engineer', ['প্রতি কলামে মূল রড', 'Main bars in each column'],
+        ['খালি থাকলে কলামের আয়তনের 1.5% রড, কমপক্ষে 4টি।', 'Empty: 1.5% of the column area, and at least 4 bars.'], { optional: true, noConfirm: true, integer: true }),
+      f('columnTieAt', null, 50, 300, 'mm', 'engineer', ['কলামের রিংয়ের দূরত্ব (মাঝের অংশে)', 'Column tie spacing (middle part)'],
+        ['খালি থাকলে নিয়ম অনুযায়ী (16 রডের মাপ, কলামের প্রস্থ বা 300 মিমির মধ্যে যেটি কম)। দুই মাথায় 100 মিমি।', 'Empty: by the rule (16 bar sizes, the column width or 300 mm, whichever is least). 100 mm at both ends.'], { optional: true, noConfirm: true }),
+    ],
+  },
 ];
 
 export const FIELDS: (InputField & { section: string })[] =

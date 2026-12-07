@@ -87,3 +87,35 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
     .filter((x) => Object.values(x.amounts).some((a) => a > 0))
     .map((x) => ({ ...x, cost: (Object.keys(x.amounts) as MaterialId[]).reduce((a, k) => a + x.amounts[k] * rates[k], 0) }));
 }
+
+/** Bar sizes that construction buys and stocks on their own. Other sizes go under steel whose size is not given. */
+export const STEEL_SIZES = [8, 10, 12, 16, 20, 25] as const;
+
+/**
+ * The estimate's steel by bar size, with waste, in kg: the piles, pile caps and columns from their bar lists. Beams
+ * and slabs use the steel per m³, which has no size, so their steel is under 'steel'. The parts add up to the total.
+ */
+export function steelBySize(i: Inputs, r: Result): Record<string, number> {
+  const f = r.quantities.foundation;
+  const w = 1 + i.waste / 100;
+  const out: Record<string, number> = {};
+  const put = (mm: number, kg: number) => {
+    const key = (STEEL_SIZES as readonly number[]).includes(mm) ? `steel_${mm}` : 'steel';
+    out[key] = (out[key] ?? 0) + kg * w;
+  };
+  let sized = 0;
+  if (f.pile) for (const b of f.pile.bars) { put(b.mm, b.kg * f.pile.count); sized += b.kg * f.pile.count; }
+  if (f.caps && f.caps.steelKg > 0) {
+    const scale = f.capSteelKg / f.caps.steelKg;
+    for (const g of f.caps.groups) for (const b of g.bars) { put(b.mm, b.kg * g.caps * scale); sized += b.kg * g.caps * scale; }
+  }
+  if (f.column) {
+    for (const b of f.column.bars) {
+      const kg = b.kg * f.column.count * (b.role === 'starter' ? 1 : f.column.floors);
+      put(b.mm, kg); sized += kg;
+    }
+  }
+  const rest = r.quantities.net.steel - sized;
+  if (rest > 1e-9) out.steel = (out.steel ?? 0) + rest * w;
+  return out;
+}

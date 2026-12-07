@@ -196,3 +196,34 @@ describe('file sizes', () => {
     await expect(upload(owner, offer.id, 10, 'offer_legal')).rejects.toThrow('row-level security');
   });
 });
+
+describe('one report for one estimate', () => {
+  it('a report without a project belongs to the estimate it was saved with, and no other', async () => {
+    const person = await db.user('landowner');
+    const report = await add(person);
+    const first = await saveEstimate(person, report);
+    await expect(saveEstimate(person, report, { p_name: 'Another house' })).rejects.toThrow('soil_other_estimate');
+    // The same estimate can be saved again with its report.
+    const [{ revision }] = await db.sql<{ revision: number }>('select revision from public.estimates where id = $1', [first]);
+    await saveEstimate(person, report, { p_id: first, p_revision: revision, p_name: 'My house, again' });
+    // Once that estimate is removed from the list, the report is free again.
+    await db.rpc(person, 'archive_estimate', { p_id: first });
+    await saveEstimate(person, report, { p_name: 'Another house' });
+  });
+});
+
+describe('the engineer’s bars', () => {
+  it('replace the usual rules in the bar list', async () => {
+    const { pileDetail, columnDetail } = await import('../src/estimator/piling');
+    const base = { ...await estimateInputs(owner), pileCount: 10, pileDia: 0.508, pileLength: 18.3, pileType: 'bored', pileShape: 'round' };
+    const usual = pileDetail(base)!;
+    expect(usual.bars[0]).toMatchObject({ role: 'main', mm: 16 });
+    expect(usual.ties).toMatchObject({ mm: 10, closeAt: 0.075, at: 0.15 });
+    const own = pileDetail({ ...base, pileBarMm: 20, pileBars: 8, pileTieMm: 12, pileTieCloseAt: 100, pileTieAt: 200, pileCover: 50 })!;
+    expect(own.bars[0]).toMatchObject({ role: 'main', mm: 20, count: 8 });
+    expect(own).toMatchObject({ cover: 0.05, ties: { mm: 12, closeAt: 0.1, at: 0.2 } });
+    const column = columnDetail({ ...base, columnBarMm: 25, columnBars: 12, columnTieAt: 150 }, null)!;
+    expect(column.bars[0]).toMatchObject({ role: 'main', mm: 25, count: 12 });
+    expect(column.ties.at).toBe(0.15);
+  });
+});

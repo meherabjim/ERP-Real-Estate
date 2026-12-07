@@ -102,7 +102,7 @@ await group('buying, using and paying', async () => {
   await btn(A, 'Overview').click(); await A.waitForTimeout(1200); t = await main(A);
   ok('the overview has the right total and progress', t.includes('৳1,55,946.25') && t.includes('2%'), t);
   await A.screenshot({ path: 'bf-overview.png', fullPage: true });
-  await btn(A, 'Costs').click(); await A.waitForTimeout(1200);
+  await btn(A, 'Costs and suppliers').click(); await A.waitForTimeout(1200);
   await A.locator('main input[type=file]').first().setInputFiles({ name: 'bill.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') }); await A.waitForTimeout(1500);
   ok('a receipt can be attached', (await main(A)).includes('bill.pdf'));
   await A.screenshot({ path: 'bf-costs.png', fullPage: true });
@@ -110,7 +110,7 @@ await group('buying, using and paying', async () => {
   ok('the stock is right: 100 bought, 30 used, 70 left', /Cement \(50 kg\)\s+bags\s+0\s+100\s+30\s+70/.test(t), t);
 });
 await group('correcting a mistake', async () => {
-  await btn(A, 'Costs').click(); await A.waitForTimeout(1000);
+  await btn(A, 'Costs and suppliers').click(); await A.waitForTimeout(1000);
   await A.locator('main tr', { hasText: 'Cement' }).getByRole('button', { name: /correct this/ }).click(); await field(A, 'Reason').fill('Wrong amount');
   await dlg(A).getByRole('button', { name: 'Correct it' }).click(); await A.waitForTimeout(900);
   ok('cement that has been used cannot be taken back', (await dlg(A).innerText()).includes('not enough in stock'), await dlg(A).innerText());

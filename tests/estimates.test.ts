@@ -561,3 +561,15 @@ describe('the foundation taken from the soil report', () => {
     expect(planFromReport(i, [choices[2]])).toBeNull();
   });
 });
+
+describe('steel by bar size', () => {
+  it('adds up to the estimate’s steel, with the piles, caps and columns by size', async () => {
+    const { steelBySize } = await import('../src/estimator/boq');
+    for (const i of [base, { ...base, floors: 6, units: 2, pileCount: 40, capConcrete: 30 }, { ...base, pileCount: 0, capConcrete: 0 }, { ...base, pileBarMm: 14 }] as Inputs[]) {
+      const r = calculateEstimate(i);
+      const bySize = steelBySize(i, r);
+      expect(Object.values(bySize).reduce((a, b) => a + b, 0)).toBeCloseTo(r.quantities.total.steel, 6);
+      if (i.pileCount > 0 && !i.pileBarMm) expect(bySize.steel_10).toBeGreaterThan(0); // the spiral
+    }
+  });
+});

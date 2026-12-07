@@ -1,8 +1,8 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
 // Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
-// This version checks migration 2600: document review with the landowner (SMS for approved and problem documents, new files
-// during the review, messages). Only the message settings and the audit log may change, nothing is lost, everyone keeps the same role and permissions,
-// and applications and estimates stay as they were. For a later update, list the tables that may change.
+// This version checks migrations 2700 and 2800: a soil report without a project belongs to one estimate, a landowner can add a soil report,
+// the engineer's bars in an estimate, steel by bar size in construction, and deleting users (nobody is deleted by the update). Only the estimate fields, document types, construction items
+// and the audit log may change, nothing is lost, everyone keeps the same role and permissions, and estimates stay as they were.
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
@@ -57,11 +57,12 @@ for (const name of ['real']) {
       permissionsSame: rightsBefore === await rights(), oldRoles: (await db.query<any>(`select count(*)::int as n from public.profiles where role in ('investor','contractor','tenant')`)).rows[0].n, estimates: estimates.length, wallsSame: JSON.stringify(same) === JSON.stringify(estimates) }));
     expect(fewer).toEqual([]);
     expect(await keptRights()).toBe(keptBefore);
-    expect(changed.filter((c) => !/^public\.(app_settings|audit_log) /.test(c))).toEqual([]);
-    const [channels] = (await db.query<{ v: Record<string, string[]> }>(`select value as v from public.app_settings where key = 'external_channels'`)).rows;
-    expect(channels.v.document_accepted).toEqual(['sms']);
-    expect((await db.query<any>('select count(*)::int as n from public.application_messages')).rows[0].n).toBe(0);
-    expect((await db.query<any>(`select count(*)::int as n from public.form_fields where active and key in ('sub_registry', 'mutation_case')`)).rows[0].n).toBe(0);
+    expect(changed.filter((c) => !/^public\.(estimator_inputs|document_types|build_items|audit_log) /.test(c))).toEqual([]);
+    const keys = async (t: string, k: string[]) => (await db.query<{ key: string }>(`select key from public.${t} where key = any($1::text[]) order by key`, [k])).rows.map((r) => r.key);
+    expect(await keys('build_items', ['steel_8', 'steel_10', 'steel_12', 'steel_16', 'steel_20', 'steel_25'])).toHaveLength(6);
+    expect(await keys('document_types', ['soil_test'])).toEqual(['soil_test']);
+    expect(await keys('estimator_inputs', ['pileBarMm', 'columnTieAt'])).toEqual(['columnTieAt', 'pileBarMm']);
+    expect((await db.query<any>('select count(*)::int as n from public.profiles where deleted_at is not null')).rows[0].n).toBe(0);
     expect(audit.filter((x) => !now.has(x))).toEqual([]);
     expect(same).toEqual(estimates);
     await db.close();

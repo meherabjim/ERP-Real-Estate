@@ -34,6 +34,10 @@ const enter = async (p, label) => {
 const go = async (p, r) => { await p.evaluate((x) => { location.hash = `#/${x}`; }, r); await p.waitForTimeout(1500); };
 const main = (p) => p.locator('main').innerText();
 const total = (p) => p.getByTestId('total').innerText();
+const expectRefused = async (p, name, args, code) => {
+  const r = await p.evaluate(async ([n, a]) => (await fetch('/api/rpc', { method: 'POST', headers: { 'X-ERP': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: n, args: a }) })).json(), [name, args]);
+  ok(`${name} is refused with ${code}`, JSON.stringify(r.error ?? '').includes(code), JSON.stringify(r).slice(0, 300));
+};
 const rpc = async (p, name, args) => {
   const r = await p.evaluate(async ([n, a]) => (await fetch('/api/rpc', { method: 'POST', headers: { 'X-ERP': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: n, args: a }) })).json(), [name, args]);
   if (r.error) throw new Error(`${name}: ${JSON.stringify(r)}`);
@@ -148,20 +152,18 @@ try {
     report_date: null, storeys: 10, groundwater_m: 3.048, fs_used: 2.5, fs_clay: 2.5, fs_sand: 3,
     boreholes: [hole('BH-1', 60, 1.2), hole('BH-2', 50, 2.1)], conclusions: [{ ...sizes[2], value: 55, unit: 'short_ton' }],
   };
-  await rpc(p, 'save_soil_report', { p_id: null, p_revision: null, p_doc: doc });
-  await p.reload(); await p.waitForSelector('[data-app=office]'); await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
+  // A report is no longer chosen from a list: it is the paper of the one estimate it belongs to. So the estimate is
+  // saved with it here, as the upload on the estimate page does, and then opened.
+  const reportId = await rpc(p, 'save_soil_report', { p_id: null, p_revision: null, p_doc: doc });
+  const defaults = Object.fromEntries((await rpc(p, 'estimate_defaults', {})).map((r) => [r.key, r.value]));
+  const soilEstimate = await rpc(p, 'save_estimate', {
+    p_id: null, p_revision: null, p_name: 'Soil test estimate', p_project: null, p_inputs: { ...defaults, floors: 10, rateBoredPile: null }, p_confirmed: {}, p_soil_report: reportId,
+  });
+  await expectRefused(p, 'save_estimate', { p_id: null, p_revision: null, p_name: 'Another', p_project: null, p_inputs: defaults, p_confirmed: {}, p_soil_report: reportId }, 'soil_other_estimate');
+  await p.reload(); await p.waitForSelector('[data-app=office]'); await go(p, `estimates/${soilEstimate}`); await p.getByTestId('total').waitFor();
   await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
-  await p.fill('#est-floors', '10');
-  const oldPile = await Promise.all(['#est-pileDia', '#est-pileLength', '#est-pileCount'].map((x) => p.locator(x).inputValue()));
-  await p.locator('#est-soil').selectOption({ index: 1 }); await p.waitForTimeout(3000);
-  t = await main(p);
-  // Choosing the report sets the foundation from it: a pile size the report covers, enough piles, the caps and columns.
-  ok('the foundation is set from the report', ['0.457', '0.508', '0.61'].includes(await p.locator('#est-pileDia').inputValue())
-    && await p.locator('#est-pileCount').inputValue() !== oldPile[2] && !t.includes('are not enough'),
-  `${await p.locator('#est-pileDia').inputValue()} ${await p.locator('#est-pileCount').inputValue()} ${(t.match(/.{0,80}are not enough.{0,80}/) ?? [''])[0]}`);
-  // The checks below are for the old values, typed back in.
-  for (const [n, x] of ['#est-pileDia', '#est-pileLength', '#est-pileCount'].entries()) await p.fill(x, oldPile[n]);
-  await p.waitForTimeout(1500); t = await main(p);
+  await p.waitForTimeout(2500); t = await main(p);
+  ok('the estimate shows its own report, and no list of reports', (await p.locator('#est-soil').innerText()).includes('SOIL-') && await p.locator('select#est-soil').count() === 0, await p.locator('#est-soil').innerText());
   ok('borehole facts come from the report', t.includes('2 boreholes in the soil report') && t.includes('30.48 m') && t.includes('Highest groundwater, used for the design: 1.2 m'), t.match(/boreholes[^\n]*/g)?.join(' | '));
   ok('different groundwater levels are a warning', t.includes('The main report says 3.05 m') || t.includes('The main report says 3.048 m'), t.match(/main report[^\n]*/)?.[0]);
   // 50 short tons x 8.896443 = 444.82 kN. x 2.5 / 3, then 50%, is 185.3 kN.
@@ -254,11 +256,11 @@ try {
   await q.getByRole('button', { name: 'তলা বাড়ানো', exact: true }).click();
   await q.getByTestId('part-cost').screenshot({ path: `${SHOTS}/estimate-part.png` });
   ok('Bangla: adding floors works', (await q.getByTestId('part-cost').innerText()).includes('নতুন 1 তলার খরচ'));
-  await q.locator('#est-soil').selectOption({ index: 1 }); await q.waitForTimeout(2500);
+  await go(q, `estimates/${soilEstimate}`); await q.getByTestId('total').waitFor(); await q.waitForTimeout(2500);
   await q.locator('main section.card', { hasText: 'ভবন তৈরির আগে যা ঠিক করতে হবে' }).first().screenshot({ path: `${SHOTS}/estimate-phone-checks.png` });
   await q.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; })); await q.waitForTimeout(500);
   t = await main(q);
-  const latin = t.split('\n').filter((l) => !l.startsWith('SOIL-') && !l.includes('Test supplier quote') && /[A-Za-z]{3,}/.test(l.replace(/BNBC|CSV|SPT|UCS|RAJUK|SOIL-\d+|English/g, '')));
+  const latin = t.split('\n').filter((l) => !l.startsWith('SOIL-') && !/^EST-\d+$/.test(l.trim()) && !l.includes('Test supplier quote') && !l.includes('Soil test estimate') && /[A-Za-z]{3,}/.test(l.replace(/BNBC|CSV|SPT|UCS|RAJUK|SOIL-\d+|English/g, '')));
   ok('Bangla has no English words', latin.length === 0, latin.slice(0, 8).join(' | '));
   ok('no missing values', !/NaN|undefined|Infinity/.test(t));
   ok('the phone page does not scroll sideways', await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

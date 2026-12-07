@@ -15,6 +15,7 @@ import { Dialog as UiDialog,
 } from '../components/ui';
 import { useApp, useData } from '../context/App';
 import { calculateEstimate } from '../estimator/calc';
+import { steelBySize } from '../estimator/boq';
 import {
   allPeriod, BUILD_STATUS, CATEGORIES, DUTIES, ESTIMATE_ITEMS, GATES, MONTHS, monthPeriod, PAID_BY, plannedProgress, WORK_GATES, yearPeriod,
   type BuildItem, type BuildPlan, type BuildReport, type BuildStage, type Category, type Duty, type Entries, type GateSign, type Period, type Supplier,
@@ -76,17 +77,19 @@ function Manager({ data }: { data: Data }) {
   const canEdit = !backend.viewing;
   const [params, setParams] = useSearchParams();
   const { money, work } = plan;
+  // Seven tabs, the way a site office keeps its books: the daily record, money (purchases and supplier accounts together),
+  // approvals (purchase requests and contractor bills together), stock, the plan and the reports.
   const tabs: [string, string][] = [
-    ['overview', tr('সারসংক্ষেপ', 'Overview')],
-    ...(money ? [['costs', tr('খরচ', 'Costs')] as [string, string]] : []),
-    ['requests', tr('কেনার অনুমোদন', 'Purchase requests')], ['bills', tr('ঠিকাদারের বিল', 'Contractor bills')],
-    ['stock', tr('মালের স্টক', 'Stock')], ['diary', tr('দৈনিক হিসাব', 'Daily record')],
-    ...(money ? [['suppliers', tr('সাপ্লায়ার', 'Suppliers')] as [string, string]] : []),
+    ['overview', tr('সারসংক্ষেপ', 'Overview')], ['diary', tr('দৈনিক হিসাব', 'Daily record')],
+    ...(money ? [['money', tr('খরচ ও সাপ্লায়ার', 'Costs and suppliers')] as [string, string]] : []),
+    ['approvals', tr('অনুমোদন ও বিল', 'Approvals and bills')], ['stock', tr('মালের স্টক', 'Stock')],
     ['plan', tr('পরিকল্পনা ও ধাপ', 'Plan and steps')], ['report', tr('রিপোর্ট', 'Reports')],
   ];
-  const asked = params.get('tab');
+  // Older links and notifications still name the tabs that were merged.
+  const merged: Record<string, string> = { costs: 'money', suppliers: 'money', requests: 'approvals', bills: 'approvals' };
+  const asked = merged[params.get('tab') ?? ''] ?? params.get('tab');
   const tab = tabs.some(([t]) => t === asked) ? asked! : 'overview';
-  const withPeriod = !['plan', 'requests', 'bills'].includes(tab);
+  const withPeriod = !['plan', 'approvals'].includes(tab);
   const [period, setPeriod] = useState<Period>(() => (plan.status === 'finished' ? allPeriod(today()) : monthPeriod(today().slice(0, 7))));
   const [dialog, setDialog] = useState<Dialog | null>(null);
   // The same key is used until the form closes, so trying again cannot save the entry twice.
@@ -95,7 +98,7 @@ function Manager({ data }: { data: Data }) {
   const ready = period.from <= period.to;
   const key = ready && withPeriod ? `${project.id}-${period.from}-${period.to}` : null;
   const report = useData(key && `build-report-${key}`, (b) => b.rpc<BuildReport>('build_report', { p_project: project.id, p_from: period.from, p_to: period.to }));
-  const entries = useData(key && ['costs', 'stock', 'suppliers', 'report', 'diary'].includes(tab) ? `build-entries-${key}` : null,
+  const entries = useData(key && ['money', 'stock', 'report', 'diary'].includes(tab) ? `build-entries-${key}` : null,
     (b) => b.rpc<Entries>('build_entries', { p_project: project.id, p_from: period.from, p_to: period.to }));
   const name = lang === 'en' ? project.name_en || project.name : project.name;
   // With no active staff on the project, the admin works alone and does every step. The server checks the same thing.
@@ -143,22 +146,20 @@ function Manager({ data }: { data: Data }) {
       />
       {withPeriod && <PeriodPicker period={period} plan={plan} onChange={setPeriod} />}
       {tab === 'plan' && <Plan {...props} />}
-      {tab === 'requests' && <Requests {...approvals} />}
-      {tab === 'bills' && <Bills {...approvals} />}
+      {tab === 'approvals' && <><Requests {...approvals} /><Bills {...approvals} /></>}
       {withPeriod && !ready && <Notice tone="bad" role="alert">{tr('শুরুর তারিখ শেষের তারিখের আগে হতে হবে।', 'The start date must be before the end date.')}</Notice>}
       {withPeriod && ready && (
         <Ready result={report}>
           {(r) => (
             <>
               {tab === 'overview' && <Overview {...props} report={r} />}
-              {['costs', 'stock', 'suppliers', 'report', 'diary'].includes(tab) && (
+              {['money', 'stock', 'report', 'diary'].includes(tab) && (
                 <Ready result={entries}>
                   {(e) => (
                     <>
                       {tab === 'diary' && <DiaryList {...props} entries={e} report={r} />}
-                      {tab === 'costs' && <Costs {...props} entries={e} report={r} />}
+                      {tab === 'money' && <><Costs {...props} entries={e} report={r} /><Suppliers {...props} entries={e} report={r} /></>}
                       {tab === 'stock' && <Stock {...props} entries={e} report={r} />}
-                      {tab === 'suppliers' && <Suppliers {...props} entries={e} report={r} />}
                       {tab === 'report' && <Report {...props} entries={e} report={r} name={name} />}
                     </>
                   )}
@@ -1034,11 +1035,11 @@ function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog; onClos
             {
               name: 'estimate', label: tr('এস্টিমেট থেকে আনুন', 'Copy from an estimate'), type: 'select', full: true,
               options: data.estimates.map((e) => ({ value: e.id, label: `${e.ref_no} · ${e.name}` })),
-              hint: tr('সিমেন্ট, বালি, পাথর, রড, ইট ও টাইলস অপচয়সহ আসবে। এস্টিমেট পরে বদলালে এখানে নিজে থেকে বদলাবে না।', 'Copies cement, sand, stone, steel, bricks and tiles, including waste. Later changes to the estimate are not copied.'),
+              hint: tr('সিমেন্ট, বালি, পাথর, রড, ইট ও টাইলস অপচয়সহ আসবে। পাইল, ক্যাপ ও কলামের রড মাপ অনুযায়ী (8–25 মিমি) আলাদা আসবে; বিম ও ছাদের রডের মাপ এস্টিমেটে নেই, তাই সেটা মাপ উল্লেখ ছাড়া রডে আসবে। এস্টিমেট পরে বদলালে এখানে নিজে থেকে বদলাবে না।', 'Copies cement, sand, stone, steel, bricks and tiles, including waste. Pile, cap and column steel comes by bar size (8–25 mm); beam and slab steel has no size in the estimate, so it comes as steel with no size given. Later changes to the estimate are not copied.'),
             },
             ...materials.map((i): Field => ({
               name: i.key, label: names.item(i.key), type: 'number', suffix: names.unit(i.key),
-              show: (v) => !v.estimate || !(ESTIMATE_ITEMS as readonly string[]).includes(i.key),
+              show: (v) => !v.estimate || !((ESTIMATE_ITEMS as readonly string[]).includes(i.key) || i.key.startsWith('steel_')),
             })),
           ]}
           onSave={(v) => {
@@ -1046,8 +1047,14 @@ function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog; onClos
             for (const i of materials) if (v[i.key] !== undefined && v[i.key] !== null && v[i.key] !== '') planned[i.key] = amount(v[i.key], 'invalid_quantity');
             const estimate = data.estimates.find((e) => e.id === v.estimate);
             if (estimate) {
-              const { total } = calculateEstimate(estimate.inputs).quantities;
-              for (const k of ESTIMATE_ITEMS) planned[k] = Math.round(total[k] * 1000) / 1000;
+              const result = calculateEstimate(estimate.inputs);
+              for (const k of ESTIMATE_ITEMS) planned[k] = Math.round(result.quantities.total[k] * 1000) / 1000;
+              // Steel by bar size, as it is bought. Beam and slab steel has no size in the estimate, so it stays under "steel".
+              for (const k of Object.keys(planned)) if (k.startsWith('steel')) delete planned[k];
+              for (const [k, kg] of Object.entries(steelBySize(estimate.inputs, result))) {
+                if (materials.some((m) => m.key === k)) planned[k] = Math.round(kg * 1000) / 1000;
+                else planned.steel = Math.round(((planned.steel ?? 0) + kg) * 1000) / 1000;
+              }
             }
             return call('save_build_plan', {
               p_project: id, p_revision: plan.revision, p_starts: plan.starts_on, p_ends: plan.ends_on, p_status: plan.status, p_budget: plan.budget, p_planned: planned,

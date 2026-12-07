@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { HardHat, Pencil } from 'lucide-react';
+import { HardHat, Layers, Pencil } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import type { FileRow, Project } from '../lib/models';
 import { parseNumber } from '../lib/format';
 import { PublicProgress, usePublicProgress } from '../components/build';
 import { ProjectActions, useProjects } from '../components/projects';
 import { MapLink } from '../components/land';
+import SoilUpload from '../components/SoilUpload';
+import type { SoilReport } from '../soil/model';
 import { OfferPhoto } from '../components/market';
 import { ActionButton, AddButton, Badge, Card, Empty, FileButton, FormDialog, Notice, PageHeader, Ready, UploadButton } from '../components/ui';
 
@@ -18,12 +20,15 @@ export default function Projects() {
   const progress = usePublicProgress();
   const info = useProjects().data;
   const [editing, setEditing] = useState<Partial<Project> | null>(null);
+  const [soilFor, setSoilFor] = useState<string | null>(null);
   const result = useData('projects', async (b) => {
-    const [projects, photos] = await Promise.all([
+    const [projects, photos, soil] = await Promise.all([
       b.select<Project>('projects', { order: 'code' }),
       b.select<FileRow>('files', { eq: { kind: 'project_photo' }, order: 'created_at' }),
+      // Only the reports this user may see: the company sees every project's reports.
+      b.select<SoilReport>('soil_reports', { eq: { archived: false }, order: 'ref_no' }),
     ]);
-    return { projects, photos };
+    return { projects, photos, soil };
   });
 
   return (
@@ -38,7 +43,7 @@ export default function Projects() {
         )}
       </Notice>
       <Ready result={result}>
-        {({ projects, photos }) => (
+        {({ projects, photos, soil }) => (
           <>
             {projects.length === 0 && <Empty>{tr('দেখার মতো কোনো প্রকল্প নেই।', 'There are no projects to show.')}</Empty>}
             <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -55,6 +60,11 @@ export default function Projects() {
                       <PublicProgress progress={progress.find((x) => x.project_id === p.id)} />
                       {info?.filter((x) => x.project.id === p.id).map((x) => <ProjectActions key={p.id} info={x} />)}
                       <p>{tr('ম্যাপ', 'Map')}: <MapLink latitude={p.latitude} longitude={p.longitude} /></p>
+                      {soil.some((r) => r.project_id === p.id) && (
+                        <p>{tr('মাটির রিপোর্ট', 'Soil report')}: {soil.filter((r) => r.project_id === p.id).map((r, n) => (
+                          <span key={r.id}>{n > 0 && ', '}<Link to={`/soil/${r.id}`} className="text-accent hover:underline">{r.ref_no}</Link></span>
+                        ))}</p>
+                      )}
                       {mine.length > 0 && (
                         <ul className="flex flex-wrap gap-x-4">
                           {mine.map((f, n) => <li key={f.id}><FileButton id={f.id} name={admin ? f.name : tr(`ছবি ${n + 1}`, `Photo ${n + 1}`)} /></li>)}
@@ -65,6 +75,7 @@ export default function Projects() {
                           <Link to={progress.some((x) => x.project_id === p.id) ? `/construction/${p.id}` : '/construction'} className="btn"><HardHat size={16} aria-hidden />{tr('নির্মাণ', 'Construction')}</Link>
                           <button type="button" className="btn" onClick={() => setEditing(p)}><Pencil size={16} aria-hidden />{tr('পরিবর্তন', 'Edit')}</button>
                           <UploadButton kind="project_photo" refId={p.id} label={tr('ছবি যোগ করুন', 'Add photo')} imagesOnly />
+                          <button type="button" className="btn" onClick={() => setSoilFor(p.id)}><Layers size={16} aria-hidden />{tr('মাটির রিপোর্ট যোগ করুন', 'Add soil report')}</button>
                           <ActionButton
                             className={`btn ${p.published ? '' : 'btn-primary'}`}
                             onClick={() => run(
@@ -84,6 +95,7 @@ export default function Projects() {
           </>
         )}
       </Ready>
+      {soilFor && <SoilUpload project={soilFor} onClose={() => setSoilFor(null)} onDone={() => setSoilFor(null)} />}
       {editing && (
         <FormDialog
           title={editing.id ? tr('প্রকল্প পরিবর্তন', 'Edit project') : tr('নতুন প্রকল্প', 'New project')} initial={editing} onClose={() => setEditing(null)}

@@ -196,7 +196,10 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
           `Includes ${i.waste}% waste. This is part of the whole-building estimate, not extra. Breaking the pile heads, carting soil, load and integrity tests, and the contractor's equipment are not included unless they are in the piling rate.`,
         )}</p>
       </Part>
-      <p className={note}>{tr(
+      <p className={note}>{['pileBarMm', 'pileBars', 'pileTieMm', 'pileTieCloseAt', 'pileTieAt', 'pileCover', 'columnBarMm', 'columnBars', 'columnTieAt'].some((k) => i[k])
+        ? tr('যেসব রডের মাপ, সংখ্যা ও দূরত্ব "রডের নকশা" অংশে দেওয়া আছে, সেগুলো প্রকৌশলীর নকশা থেকে নেওয়া। বাকিগুলো প্রচলিত নিয়মে। কাজ প্রকৌশলীর সই করা নকশা মেনে করতে হবে।',
+          'The bar sizes, numbers and spacing entered under "Bar design" are the engineer’s; the rest follow common rules. The work must follow the structural engineer’s signed drawings.')
+        : tr(
         'রডের সংখ্যা, মাপ ও দূরত্ব প্রচলিত নিয়মে আন্দাজ করা (জাতীয় বিল্ডিং কোডের সর্বনিম্ন মান ও ঢাকার সাধারণ নকশা)। কাঠামো প্রকৌশলীর সই করা নকশায় যা থাকবে, কাজ সেভাবেই হবে।',
         'The bars, sizes and spacing follow common rules (the national building code’s minimums and usual Dhaka drawings). The work must follow the structural engineer’s signed drawings.',
       )}</p>

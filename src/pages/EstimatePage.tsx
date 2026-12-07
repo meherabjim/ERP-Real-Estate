@@ -88,7 +88,9 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const dirty = Object.keys(draft).length > 0;
   // With a project, its reports. Without one, the estimate owner's own reports, because each report is for one site.
   const owner = saved?.created_by ?? me!.id;
-  const choices = reports.filter((r) => (project ? r.project_id === project : !r.project_id && r.created_by === owner));
+  // No list of reports to choose from. With a project, its latest report is used. Without one, only the report uploaded
+  // for this estimate: it belongs to this estimate alone (the database checks this too).
+  const projectReport = (id: string) => reports.filter((r) => r.project_id === id).sort((a, b) => b.ref_no.localeCompare(a.ref_no))[0];
   // The database checks this again. Nobody can add a report to someone else's estimate that its owner could not see.
   const canUpload = !backend.viewing && (project ? me!.role === 'super_admin' || me!.role === 'staff' : owner === me!.id);
 
@@ -122,6 +124,10 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // Choosing a soil report sets the foundation from it: the lowest-cost bored pile size the report covers, the piles under
   // each column, the pile caps and the column size. A design signed at step 6 of the project always comes first.
   const [planFor, setPlanFor] = useState<string | null>(null);
+  // The foundation values when the report was chosen. If the user changes one before the report's values arrive, theirs are kept.
+  const PLAN_KEYS = ['pileType', 'pileShape', 'pileDia', 'pileLength', 'pileCount', 'capConcrete', 'columnCount', 'columnWidth', 'columnDepth'];
+  const planBase = useRef('');
+  const foundationNow = JSON.stringify(PLAN_KEYS.map((k) => raw[k]));
   const sizes = PILE_LENGTHS.flatMap(([, pileLength]) => PILE_SIZES.map(([, pileDia]) => ({ pileDia, pileLength })));
   const plan = useData(planFor ? `soil-plan-${planFor}` : null, (b) => Promise.all(sizes.map(async (s) => ({
     ...s, capacity: await loadCapacity(b, planFor!, { ...inputs, pileType: 'bored', ...s }),
@@ -129,7 +135,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   useEffect(() => {
     if (!planFor || !plan.data) return;
     setPlanFor(null);
-    if (design) return;
+    if (design || foundationNow !== planBase.current) return;
     const best = planFromReport(inputs, plan.data);
     if (!best) {
       notify(tr('এই রিপোর্টে কোনো বোরড পাইলের মাপের পুরো মান নেই, তাই পাইল বসানো যায়নি। রিপোর্টটি খুলে দেখুন।', 'The report has no complete values for any bored pile size, so the piles could not be set. Open the report to check it.'), 'bad');
@@ -141,7 +147,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // Runs once when the report's values arrive.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planFor, plan.data]);
-  const chooseSoil = (id: string) => { setDraft((d) => ({ ...d, soil: id })); setPlanFor(id || null); };
+  const chooseSoil = (id: string) => { setDraft((d) => ({ ...d, soil: id })); planBase.current = foundationNow; setPlanFor(id || null); };
   const issues = useMemo(
     () => strictIssues({ inputs, result, capacity, hasReport: Boolean(soil), info, defaults, today: today(), confirmed }),
     [inputs, result, capacity, soil, info, defaults, confirmed],
@@ -231,14 +237,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const confirm = (values: Inputs) => setDraft((d) => ({ ...d, confirmed: { ...confirmed, ...values } }));
   const onRates = me!.role === 'super_admin' && !backend.viewing ? () => setAsking('prices') : undefined;
   const reportName = (r: SoilReport) => [r.ref_no, lang === 'en' ? r.title_en || r.title : r.title, !r.project_id && r.site_name].filter(Boolean).join(' · ');
-  const reportOptions = (
-    <>
-      <option value="">{tr('এখনো বেছে নেওয়া হয়নি', 'Not chosen yet')}</option>
-      {choices.map((r) => <option key={r.id} value={r.id}>{reportName(r)}</option>)}
-      {soil && !choices.some((r) => r.id === soil) && <option value={soil}>{tr('যুক্ত রিপোর্টটি দেখা যাচ্ছে না', 'The linked report is not available')}</option>}
-    </>
+  const uploadButton = canUpload && (
+    <button type="button" className="btn btn-primary" onClick={() => setAsking('soil')}>
+      <Upload size={16} aria-hidden />{soil ? tr('নতুন রিপোর্ট আপলোড', 'Upload a new report') : tr('মাটির রিপোর্ট আপলোড', 'Upload soil report')}
+    </button>
   );
-  const uploadButton = canUpload && <button type="button" className="btn btn-primary" onClick={() => setAsking('soil')}><Upload size={16} aria-hidden />{tr('মাটির রিপোর্ট আপলোড', 'Upload soil report')}</button>;
   const shownTitle = saved || name.trim() ? title : tr(`${inputs.floors} তলা ভবনের এস্টিমেট`, `${inputs.floors}-floor building estimate`);
   const linkedProject = projects.find((p) => p.id === project);
   const linkedReport = reports.find((r) => r.id === soil);
@@ -286,24 +289,24 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           </div>
           <div>
             <label htmlFor="est-project" className="mb-1 block text-sm font-medium">{tr('প্রকল্প (ঐচ্ছিক)', 'Project (optional)')}</label>
-            <select id="est-project" className="input" value={project} onChange={(e) => setDraft((d) => ({ ...d, project: e.target.value, soil: '' }))}>
+            <select id="est-project" className="input" value={project} onChange={(e) => { const id = e.target.value; setDraft((d) => ({ ...d, project: id })); chooseSoil(id ? projectReport(id)?.id ?? '' : ''); }}>
               <option value="">{tr('কোনো প্রকল্প নয়', 'No project')}</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {typed(p.name)}</option>)}
             </select>
           </div>
           <div className="sm:col-span-2">
-            <label htmlFor="est-soil" className="mb-1 block text-sm font-medium">{tr('মাটির রিপোর্ট', 'Soil report')}</label>
+            <p className="mb-1 block text-sm font-medium">{tr('মাটির রিপোর্ট', 'Soil report')}</p>
             <div className="flex flex-wrap gap-2">
-              <select id="est-soil" className="input min-w-0 flex-1 basis-60" value={soil} onChange={(e) => chooseSoil(e.target.value)}>
-                {reportOptions}
-              </select>
+              <p id="est-soil" className="input flex min-w-0 flex-1 basis-60 items-center">
+                {linkedReport ? reportName(linkedReport) : soil ? tr('যুক্ত রিপোর্টটি দেখা যাচ্ছে না', 'The linked report is not available') : tr('এখনো আপলোড হয়নি', 'Not uploaded yet')}
+              </p>
               {uploadButton}
               {soil && <Link to={`/soil/${soil}`} className="btn"><FileText size={16} aria-hidden />{tr('রিপোর্ট দেখুন', 'Open report')}</Link>}
             </div>
             <p className="mt-1 text-xs text-muted">
-              {project && !canUpload
-                ? tr('নিজের রিপোর্ট দিতে চাইলে ওপরে "কোনো প্রকল্প নয়" বেছে নিন।', 'To upload your own report, choose "No project" above.')
-                : tr('শুধু এই জমির রিপোর্ট বেছে নিন। এক জমির রিপোর্ট অন্য জমিতে ব্যবহার করা যায় না।', 'Choose only a report for this site. A report for one site cannot be used for another.')}
+              {project
+                ? tr('এই প্রকল্পের মাটির রিপোর্ট নিজে থেকে যুক্ত হয়। রিপোর্টটি শুধু এই প্রকল্পের।', 'The project’s soil report is used. It belongs to this project only.')
+                : tr('এই জমির রিপোর্ট আপলোড করুন। এটি শুধু এই এস্টিমেটের থাকবে, অন্য কোনো এস্টিমেটে দেখাবে না।', 'Upload the report for this site. It stays with this estimate only and is not shown in any other.')}
             </p>
           </div>
         </div>
@@ -322,16 +325,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           if (key === 'rateSand') confirm({ [key]: value }); // the supplier's price has just been entered
         }}
         onConfirm={(key) => confirm({ [key]: inputs[key] })}
-        chooseReport={(
-          <div className="flex flex-wrap gap-2">
-            {choices.length > 0 && (
-              <select className="input min-w-0 flex-1 basis-52" aria-label={tr('এই জমির মাটির রিপোর্ট', 'Soil report for this site')} value={soil} onChange={(e) => chooseSoil(e.target.value)}>
-                {reportOptions}
-              </select>
-            )}
-            {uploadButton}
-          </div>
-        )}
+        chooseReport={uploadButton}
       />
 
       <RequiredInfo

@@ -176,6 +176,8 @@ export const ERRORS: Record<string, [string, string]> = {
 
   soil_wrong_project: ['মাটির রিপোর্টটি এই প্রকল্পের নয়, তালিকা থেকে সরানো হয়েছে, বা আপনার দেখার অনুমতি নেই।', 'This soil report is for another project, has been removed, or is not available to you.'],
   soil_locked: ['সই করা রিপোর্ট বদলানো যায় না। সংশোধিত রিপোর্ট নতুন করে যোগ করুন।', 'A signed report cannot be changed. Add the corrected report as a new one.'],
+  admin_account: ['অ্যাডমিনের অ্যাকাউন্ট মোছা যায় না।', 'An admin account cannot be deleted.'],
+  soil_other_estimate: ['এই মাটির রিপোর্টটি অন্য একটি এস্টিমেটের। এই এস্টিমেটের জন্য রিপোর্টটি আলাদা করে আপলোড করুন।', 'This soil report belongs to another estimate. Upload the report again for this estimate.'],
   soil_in_use: ['কোনো এস্টিমেটে রিপোর্টটি ব্যবহার হয়েছে। আগে সেখানে অন্য রিপোর্ট বেছে নিন। রিপোর্টের প্রকল্প বদলাতে চাইলে নতুন রিপোর্ট তৈরি করুন।', 'An estimate uses this report. Choose another report there first. To use a different project, create a new report.'],
   soil_signature_missing: ['প্রকৌশলীর নাম, লাইসেন্স নম্বর ও রিপোর্টের তারিখ দিন।', 'Enter the engineer’s name, licence number and report date.'],
   soil_file_missing: ['আগে সই করা রিপোর্টের ফাইল আপলোড করুন।', 'Upload the signed report first.'],

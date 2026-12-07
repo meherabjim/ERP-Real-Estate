@@ -47,7 +47,7 @@ const signUp = async (p, n, en) => {
 };
 /** Uploads a file on the estimate page, and returns what the dialog said. */
 const uploadInEstimate = async (p, file, site) => {
-  await btn(p, 'Upload soil report').first().click();
+  await p.getByRole('button', { name: /^(Upload soil report|Upload a new report)$/ }).first().click();
   await dlg(p).locator('input[type=file]').setInputFiles(file);
   await dlg(p).locator('[class*=rounded-lg]', { hasText: /found data|will be kept/i }).first().waitFor();
   const said = await dlg(p).innerText();
@@ -69,7 +69,7 @@ await group('an admin uploads the real PDFs on the estimate page, without a proj
   await dlg(A).locator('input:not([type=file])').fill('Ibrahimpur'); await btn(A, 'Upload').click();
   await A.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 60000 }); await A.waitForTimeout(2500);
   let t = await text(A);
-  ok('the report is selected and its capacity is used', (await A.locator('#est-soil option:checked').innerText()).includes('Ibrahimpur') && !t.includes('No soil report is selected') && t.includes('Total piles') && !t.includes('are not enough'), t.slice(600, 2600));
+  ok('the report is selected and its capacity is used', (await A.locator('#est-soil').innerText()).includes('Ibrahimpur') && !t.includes('No soil report is selected') && t.includes('Total piles') && !t.includes('are not enough'), t.slice(600, 2600));
   ok('the page has no extra text or mixed language', !EXTRA.test(t) && !bangla(t), t.match(EXTRA)?.[0] || bangla(t));
   await A.screenshot({ path: 'vf-estimate.png', fullPage: true });
   await A.getByRole('link', { name: 'Open report' }).click(); await A.waitForTimeout(3000); t = await text(A);
@@ -78,7 +78,7 @@ await group('an admin uploads the real PDFs on the estimate page, without a proj
   const fs = await import('node:fs');
   ok('the downloaded PDF is exactly the same', fs.readFileSync(await down.path()).equals(fs.readFileSync(`${R}8b1f94d1.pdf`)));
   await go(A, 'estimates/new'); await A.waitForTimeout(800);
-  ok('coming back keeps the chosen report', (await A.locator('#est-soil option:checked').innerText()).includes('Ibrahimpur'));
+  ok('coming back keeps the chosen report', (await A.locator('#est-soil').innerText()).includes('Ibrahimpur'));
   await A.fill('#est-name', 'Ibrahimpur house'); await btn(A, 'Save').click(); await A.waitForFunction(() => /estimates\/[0-9a-f]{8}-/.test(location.hash));
   ok('the estimate is saved with the report', true);
 });
@@ -89,7 +89,7 @@ await group('a customer uploads their own report', async () => {
   let said = await uploadInEstimate(U, `${R}d4fedb23.pdf`, 'East Kafrul');
   ok('the 7 MB PDF is recognised, with 5 boreholes', said.includes('Found data for 5 boreholes'), said);
   await btn(U, 'Upload').click(); await U.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 60000 }); await U.waitForTimeout(2500);
-  ok('it is selected', (await U.locator('#est-soil option:checked').innerText()).includes('East Kafrul'));
+  ok('it is selected', (await U.locator('#est-soil').innerText()).includes('East Kafrul'));
   // A report the app has not seen (one byte added, so its sha256 differs) is read page by page.
   const fsm = await import('node:fs');
   said = await uploadInEstimate(U, { name: 'new-report.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([fsm.readFileSync(`${R}d4fedb23.pdf`), Buffer.from([10])]) });
@@ -100,7 +100,7 @@ await group('a customer uploads their own report', async () => {
   ok('an unknown PDF is kept without guessing any numbers', said.includes('will be kept') && said.includes('never guessed'), said);
   await btn(U, 'Upload').click(); await U.waitForFunction(() => !document.querySelector('dialog[open]')); await U.waitForTimeout(2000);
   ok('then the estimate says the borehole data is missing', (await U.locator('body').textContent()).includes('The soil report has no boreholes'), (await text(U)).slice(0, 1800));
-  await btn(U, 'Upload soil report').first().click();
+  await U.getByRole('button', { name: /^(Upload soil report|Upload a new report)$/ }).first().click();
   for (const [name, file, message] of [
     ['a program', { name: 'x.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') }, 'Use a JPG, PNG, WebP or PDF'],
     ['a file over 25 MB', { name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(26 * 1024 * 1024) }, 'too large'],
@@ -118,13 +118,12 @@ await group('a customer uploads their own report', async () => {
   await go(A, 'notifications'); ok('the admin is told about it', (await text(A)).includes('A customer uploaded a soil report'));
 });
 await group('the admin opens every dashboard', async () => {
-  await go(A, ''); ok('the dashboard has a user dashboard button', await A.locator('main').getByRole('link', { name: 'User dashboard', exact: true }).count() === 1);
-  await A.locator('aside').getByRole('link', { name: 'Everyone’s dashboards' }).click(); await A.waitForTimeout(1200);
-  await A.screenshot({ path: 'vf-list.png' });
-  const links = A.locator('main a[target=_blank]');
-  ok('it has one user dashboard and the customer, with no staff one', await links.count() === 2, await A.locator('main').innerText());
+  await go(A, ''); ok('there is no user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 0);
+  await A.locator('aside').getByRole('link', { name: 'Who opened an account' }).click(); await A.waitForTimeout(1200);
+  ok('the list shows who opened an account, with no links', (await A.locator('main').innerText()).includes('Karim Uddin') && await A.locator('main a[target=_blank]').count() === 0, await A.locator('main').innerText());
+  await go(A, 'users'); await A.waitForTimeout(800);
   for (const role of ['User']) {
-    const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: `Open the ${role.toLowerCase()} dashboard` }).click()]);
+    const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'Karim Uddin: view dashboard' }).click()]);
     watch(v); await v.waitForSelector('[data-app=site]'); await v.waitForTimeout(2500);
     const t = await text(v); const staff = role === 'Staff';
     const right = staff ? t.includes('My work') && t.includes('New applications') && !t.includes('How to buy')
@@ -150,6 +149,7 @@ await group('the admin opens every dashboard', async () => {
     if (staff) { await btn(v, 'Back to admin').click(); await v.waitForSelector('[data-app=office]'); ok('Back to admin returns to the admin page', !v.url().includes('view='), v.url()); }
     await v.close();
   }
+  await go(A, 'users'); await A.waitForTimeout(800);
   const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'Karim Uddin: view dashboard' }).click()]);
   watch(v); await v.waitForSelector('[data-app=site]'); await v.waitForTimeout(1500);
   ok('a real person’s dashboard opens', (await text(v)).includes('Welcome, Karim Uddin'));

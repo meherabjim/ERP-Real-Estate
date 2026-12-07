@@ -42,22 +42,27 @@ function foundationSteel(i: Inputs) {
   const kg = (mm: number) => (mm * mm) / 162;
   const joined = (len: number, mm: number) => { let joints = 0; while ((joints + 1) * 12 < len - 1e-9) joints += 1; return len + joints * 0.05 * mm; };
   const cross = square ? D * D : (Math.PI * D * D) / 4;
-  const bar = bored ? (D <= 0.55 ? 16 : 20) : (D <= 0.35 ? 16 : 20);
+  // The engineer's bars from the "Bar design" inputs, where given.
+  const bar = i.pileBarMm ?? (bored ? (D <= 0.55 ? 16 : 20) : (D <= 0.35 ? 16 : 20));
   let count = bored ? 6 : 4;
   while (count * (Math.PI * bar * bar) / 4 < (bored ? 0.005 : 0.0125) * cross * 1e6 - 1e-6) count += 1;
   if (square) while (count % 4) count += 1;
-  const cover = bored ? 0.075 : 0.04;
+  if (i.pileBars) count = i.pileBars;
+  const cover = i.pileCover ? i.pileCover / 1000 : bored ? 0.075 : 0.04;
+  const tie = i.pileTieMm ?? (bored ? 10 : 8);
+  const close = i.pileTieCloseAt ? i.pileTieCloseAt / 1000 : 0.075;
+  const gap = i.pileTieAt ? i.pileTieAt / 1000 : 0.15;
   let perPile = count * joined(L - cover + 0.04 * bar, bar) * kg(bar);
   if (bored) {
-    const ring = Math.PI * (D - 0.15 - 0.01);
+    const ring = Math.PI * (D - 2 * cover - tie / 1000);
     const top = Math.min(3, L);
-    const spiral = (top / 0.075) * Math.hypot(ring, 0.075) + ((L - top) / 0.15) * Math.hypot(ring, 0.15);
-    perPile += joined(spiral, 10) * kg(10);
-    perPile += (Math.floor(L / 2) + 1) * (Math.PI * (D - 0.15 - (20 + bar) / 1000) + 0.3) * kg(12);
+    const spiral = (top / close) * Math.hypot(ring, close) + ((L - top) / gap) * Math.hypot(ring, gap);
+    perPile += joined(spiral, tie) * kg(tie);
+    perPile += (Math.floor(L / 2) + 1) * (Math.PI * (D - 2 * cover - (2 * tie + bar) / 1000) + 0.3) * kg(12);
   } else {
     const end = Math.min(3 * D, L / 2);
-    const ties = 2 * Math.ceil(end / 0.075 - 1e-9) + Math.ceil((L - 2 * end) / 0.15 - 1e-9) + 1;
-    perPile += ties * ((square ? 4 * (D - 0.08) : Math.PI * (D - 0.08)) + 0.2) * kg(8);
+    const ties = 2 * Math.ceil(end / close - 1e-9) + Math.ceil((L - 2 * end) / gap - 1e-9) + 1;
+    perPile += ties * ((square ? 4 * (D - 2 * cover) : Math.PI * (D - 2 * cover)) + 0.2) * kg(tie);
   }
   const head = bored ? i.pileCount * cross * 0.6 : 0;
   const poured = bored ? (i.pileCount * cross * L + head) * 1.1 : i.pileCount * cross * L;
@@ -149,11 +154,12 @@ function separate(i: Inputs) {
   let columnKg = 0;
   if (i.columnCount > 0) {
     const b = i.columnWidth; const d = i.columnDepth; const h = i.columnHeight;
-    const bar = Math.min(b, d) >= 0.4 ? 20 : 16;
+    const bar = i.columnBarMm ?? (Math.min(b, d) >= 0.4 ? 20 : 16);
     let bars = 4;
     while (bars * Math.PI * bar * bar / 4 < 0.015 * b * d * 1e6 - 1e-6 || bars % 2) bars += 1;
+    if (i.columnBars) bars = i.columnBars;
     const end = Math.max(b, d, h / 6, 0.45);
-    const gap = Math.floor(Math.min(0.016 * bar, 0.48, b, d, 0.3) / 0.025 + 1e-9) * 0.025;
+    const gap = i.columnTieAt ? i.columnTieAt / 1000 : Math.floor(Math.min(0.016 * bar, 0.48, b, d, 0.3) / 0.025 + 1e-9) * 0.025;
     const ties = 2 * Math.ceil(end / 0.1 - 1e-9) + Math.max(0, Math.ceil((h - 2 * end) / gap - 1e-9)) + 1;
     let one = 0;
     for (let floor = 0; floor < i.floors; floor += 1) one += bars * (h + 0.05 * bar) * bar * bar / 162 + ties * (2 * (b + d - 0.16) + 0.25) * 100 / 162;

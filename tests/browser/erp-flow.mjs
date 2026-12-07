@@ -332,24 +332,26 @@ await step('soil', async () => {
   await go('estimates/new'); await p.getByTestId('total').waitFor(); await wait(500);
   ok('no soil report yet', (await main()).includes('No soil report selected'));
   await p.locator('#est-project').selectOption({ index: 1 }); await wait(300);
-  let n = await p.locator('#est-soil option').count();
-  if (n < 2) { await p.locator('#est-project').selectOption({ index: 2 }); await wait(300); n = await p.locator('#est-soil option').count(); }
-  await p.locator('#est-soil').selectOption({ index: 1 }); await wait(1200);
+  // The project's report is used by itself: there is no list to choose from.
+  const noReport = async () => (await p.locator('#est-soil').innerText()).includes('Not uploaded yet');
+  let projectIndex = 1;
+  if (await noReport()) { projectIndex = 2; await p.locator('#est-project').selectOption({ index: 2 }); await wait(300); }
+  ok('the project’s report is used by itself', !(await noReport()) && await p.locator('select#est-soil').count() === 0);
+  await wait(1200);
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
   await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-floors', '10'); await p.fill('#est-pileCount', '16'); await wait(500);
   t = await main(); ok('16 piles are not enough for 10 floors', t.includes('16 piles are not enough') && t.includes('at least 118') && t.includes('Do not start piling'), t.match(/.{0,60}piles are not enough.{0,300}/s)?.[0] ?? t.match(/.{0,200}pile.{0,200}/is)?.[0]);
   ok('the bricks fit in the wall', t.includes('402 bricks') && !t.includes('The bricks do not fit in the wall'));
   await p.fill('#est-rateBoredPile', '1000'); await wait(300); ok('piling labour is added once', (await main()).includes('is not added again'));
   await p.fill('#est-name', 'Ten floors'); await btn('Save').click(); await wait(1500);
-  ok('saved with its soil report', (await main()).includes('EST-') && await p.locator('#est-soil').inputValue() !== '', await toast());
+  ok('saved with its soil report', (await main()).includes('EST-') && !(await noReport()), await toast());
   await p.getByText('16 piles are not enough').first().waitFor({ timeout: 10000 }).catch(() => {}); // the check reloads after saving
   const [dl2] = await Promise.all([p.waitForEvent('download'), btn('CSV').click()]);
   ok('CSV has the warnings', fs.readFileSync(await dl2.path(), 'utf8').includes('16 piles are not enough'));
   await p.pdf({ path: 'erp-strict.pdf', preferCSSPageSize: true });
   await go('estimates/new'); await p.getByTestId('total').waitFor(); await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
-  await p.locator('#est-project').selectOption({ index: n < 2 ? 2 : 1 }); await wait(300);
-  if (await p.locator('#est-soil option').count() < 2) await p.locator('#est-project').selectOption({ index: 2 });
-  await p.locator('#est-soil').selectOption({ index: 1 }); await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-floors', '10'); await p.fill('#est-pileCount', '16'); await p.fill('#est-rateBoredPile', '1000'); await p.fill('#est-name', 'Copy'); await wait(400);
+  await p.locator('#est-project').selectOption({ index: projectIndex }); await wait(300);
+  await wait(1500); await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-floors', '10'); await p.fill('#est-pileCount', '16'); await p.fill('#est-rateBoredPile', '1000'); await p.fill('#est-name', 'Copy'); await wait(400);
   await btn('Save').click(); await wait(1000); ok('an exact copy is refused, with the number of the saved one', /already saved.*EST-\d{4}/.test(await toast()), await toast());
   await btn('Discard').click(); await saveDlg('Discard');
   await go('estimates'); await wait(1500); ok('the list says preliminary', (await main()).includes('Preliminary:'));

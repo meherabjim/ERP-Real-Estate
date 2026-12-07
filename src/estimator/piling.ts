@@ -5,7 +5,8 @@
  * The estimate uses it for the steel and concrete of the piles and pile caps. It is for the budget only. The
  * engineer's signed drawings decide the real bars.
  *
- * Detailing rules [VERIFY with the engineer]:
+ * Detailing rules [VERIFY with the engineer]. The bar size, number, spacing and cover the engineer enters in the
+ * estimate (the "Bar design" section) replace them:
  * - Bored pile: main bars at least 0.5% of the pile area and at least 6 bars (16 mm up to 550 mm piles, such as 18 and 20 inch, and 20 mm above),
  *   running the full length and 40 bar widths into the cap; 75 mm cover; a 10 mm spiral at 75 mm in the top 3 m and
  *   150 mm below; a 12 mm stiffener ring every 2 m inside the cage; 0.6 m of extra concrete at the head that is
@@ -68,35 +69,41 @@ export function pileDetail(i: Inputs): PileDetail | null {
   const L = i.pileLength as number;
   const gross = shape === 'square' ? D * D : Math.PI * (D / 2) ** 2;
   const rule = DETAIL[type];
-  const mm = type === 'bored' ? (D <= 0.55 ? 16 : 20) : (D <= 0.35 ? 16 : 20);
+  // The engineer's bars, where they are given in the estimate (mm). Otherwise the rules above.
+  const mm: number = i.pileBarMm ?? (type === 'bored' ? (D <= 0.55 ? 16 : 20) : (D <= 0.35 ? 16 : 20));
   let n = Math.max(rule.minBars, Math.ceil((rule.minSteel * gross * 1e6) / area(mm) - 1e-9));
   if (shape === 'square') n = Math.ceil(n / 4) * 4; // the same number of bars on each side
-  const mainLength = withLaps(L - rule.cover + (DETAIL.anchor * mm) / 1000, mm);
+  if (i.pileBars) n = i.pileBars;
+  const cover: number = i.pileCover ? i.pileCover / 1000 : rule.cover;
+  const tie: number = i.pileTieMm ?? rule.tie;
+  const topPitch: number = i.pileTieCloseAt ? i.pileTieCloseAt / 1000 : rule.topPitch;
+  const pitch: number = i.pileTieAt ? i.pileTieAt / 1000 : rule.pitch;
+  const mainLength = withLaps(L - cover + (DETAIL.anchor * mm) / 1000, mm);
   const bars: BarLine[] = [line('main', mm, n, mainLength)];
   let ties: PileDetail['ties'];
   if (type === 'bored') {
     const b = DETAIL.bored;
-    const core = D - 2 * b.cover - b.tie / 1000; // centre line of the spiral
+    const core = D - 2 * cover - tie / 1000; // centre line of the spiral
     const close = Math.min(b.topZone, L);
     const turn = (p: number) => Math.sqrt((Math.PI * core) ** 2 + p * p);
-    const spiral = (close / b.topPitch) * turn(b.topPitch) + ((L - close) / b.pitch) * turn(b.pitch);
-    bars.push(line('spiral', b.tie, 1, withLaps(spiral, b.tie)));
+    const spiral = (close / topPitch) * turn(topPitch) + ((L - close) / pitch) * turn(pitch);
+    bars.push(line('spiral', tie, 1, withLaps(spiral, tie)));
     const rings = Math.floor(L / b.ringEvery) + 1;
-    bars.push(line('rings', b.ring, rings, Math.PI * (D - 2 * b.cover - (2 * b.tie + mm) / 1000) + 0.3, b.ringEvery));
-    ties = { mm: b.tie, kind: 'spiral', closeAt: b.topPitch, closeLength: close, ends: 1, at: b.pitch };
+    bars.push(line('rings', b.ring, rings, Math.PI * (D - 2 * cover - (2 * tie + mm) / 1000) + 0.3, b.ringEvery));
+    ties = { mm: tie, kind: 'spiral', closeAt: topPitch, closeLength: close, ends: 1, at: pitch };
   } else {
     const p = DETAIL.precast;
     const close = Math.min(p.endZone * D, L / 2);
-    const count = 2 * Math.ceil(close / p.topPitch - 1e-9) + Math.ceil((L - 2 * close) / p.pitch - 1e-9) + 1;
-    const side = D - 2 * p.cover;
-    bars.push(line('ties', p.tie, count, shape === 'square' ? 4 * side + 0.2 : Math.PI * side + 0.2));
-    ties = { mm: p.tie, kind: 'ties', closeAt: p.topPitch, closeLength: close, ends: 2, at: p.pitch };
+    const count = 2 * Math.ceil(close / topPitch - 1e-9) + Math.ceil((L - 2 * close) / pitch - 1e-9) + 1;
+    const side = D - 2 * cover;
+    bars.push(line('ties', tie, count, shape === 'square' ? 4 * side + 0.2 : Math.PI * side + 0.2));
+    ties = { mm: tie, kind: 'ties', closeAt: topPitch, closeLength: close, ends: 2, at: pitch };
   }
   const steelKgEach = bars.reduce((a, b) => a + b.kg, 0);
   const netM3 = count * gross * L;
   const headM3 = type === 'bored' ? count * gross * DETAIL.bored.head : 0;
   const pouredM3 = type === 'bored' ? (netM3 + headM3) * (1 + DETAIL.bored.extra) : netM3;
-  return { type, count, width: D, length: L, shape, cover: rule.cover, bars, ties, steelKgEach, steelKg: steelKgEach * count, netM3, pouredM3, headM3 };
+  return { type, count, width: D, length: L, shape, cover, bars, ties, steelKgEach, steelKg: steelKgEach * count, netM3, pouredM3, headM3 };
 }
 
 /** The size of a cap over `piles` piles of width `D`: length, width and depth in metres. */
@@ -217,11 +224,13 @@ export function columnDetail(i: Inputs, capDepth: number | null): ColumnDetail |
   const b = i.columnWidth as number; const d = i.columnDepth as number; const h = i.columnHeight as number;
   if (!(b > 0) || !(d > 0) || !(h > 0) || !(i.columnCount > 0)) return null;
   const c = DETAIL.column;
-  const mm = Math.min(b, d) >= 0.4 ? 20 : 16;
+  const mm: number = i.columnBarMm ?? (Math.min(b, d) >= 0.4 ? 20 : 16);
   let n = Math.max(4, Math.ceil((c.steel * b * d * 1e6) / area(mm) - 1e-9));
   if (n % 2) n += 1;
+  if (i.columnBars) n = i.columnBars;
   const close = Math.max(Math.max(b, d), h / 6, 0.45);
-  const at = Math.floor(Math.min((16 * mm) / 1000, (48 * c.tie) / 1000, Math.min(b, d), 0.3) / 0.025 + 1e-9) * 0.025;
+  const at: number = i.columnTieAt ? i.columnTieAt / 1000
+    : Math.floor(Math.min((16 * mm) / 1000, (48 * c.tie) / 1000, Math.min(b, d), 0.3) / 0.025 + 1e-9) * 0.025;
   const perFloor = 2 * Math.ceil(close / c.endAt - 1e-9) + Math.max(0, Math.ceil((h - 2 * close) / at - 1e-9)) + 1;
   const tieLength = 2 * (b - 2 * c.cover + d - 2 * c.cover) + 0.25; // with two 135° hooks
   const bars = [
