@@ -1,12 +1,10 @@
-/** Lets an admin open the user dashboard, or one person's, the way that person sees it. Nothing can be changed there. */
-import { Eye, LayoutDashboard, UserRound } from 'lucide-react';
+/** The list of who opened an account, and the link that lets an admin see one person's dashboard as they see it. */
+import { Eye, UserRound } from 'lucide-react';
 import { viewLink } from '../backend/view';
 import { Badge, Card, Empty, PageHeader, Ready } from '../components/ui';
 import { useApp, useData } from '../context/App';
-import { isCustomer, type Profile, type RoleDefault } from '../lib/models';
-
-/** Every user has the same dashboard, so this shows it as a new user would see it. */
-export const USER_DASHBOARD = viewLink('landowner');
+import { formatDate } from '../lib/format';
+import type { Profile, RoleDefault } from '../lib/models';
 
 export function ViewLink({ value, name }: { value: string; name: string }) {
   const { tr } = useApp();
@@ -17,40 +15,28 @@ export function ViewLink({ value, name }: { value: string; name: string }) {
   );
 }
 
-export default function UserDashboards() {
+/** Who has opened an account, newest first. Deleted people and the admin are left out. */
+export default function Accounts() {
   const { tr, typed } = useApp();
-  const result = useData('user-dashboards', async (b) => (await b.select<Profile>('profiles', { order: 'created_at', desc: true }))
-    .filter((u) => u.active && u.role !== 'super_admin'));
-  const big = 'card group flex min-h-24 items-center gap-4 hover:border-accent hover:shadow-md';
+  const result = useData('accounts', async (b) => (await b.select<Profile>('profiles', { order: 'created_at', desc: true }))
+    .filter((u) => !u.deleted_at && u.role !== 'super_admin'));
   return (
     <div className="space-y-5">
-      <PageHeader title={tr('ইউজার ড্যাশবোর্ড', 'User dashboard')} subtitle={tr('জমির মালিক, বিনিয়োগকারী, সবার জন্য একই ড্যাশবোর্ড', 'One dashboard for everyone: landowners, investors and all other users')} />
-      <div className="grid gap-4">
-        <a href={USER_DASHBOARD} target="_blank" rel="noopener" className={big}>
-          <span className="grid size-13 shrink-0 place-items-center rounded-2xl bg-gold text-on-gold"><LayoutDashboard size={26} aria-hidden /></span>
-          <b className="text-lg font-semibold group-hover:text-accent">{tr('ইউজার ড্যাশবোর্ড খুলুন', 'Open the user dashboard')}</b>
-        </a>
-      </div>
-      <Card title={tr('একজনের ড্যাশবোর্ড', 'One person’s dashboard')} subtitle={tr('নামে চাপলেই খুলবে। কে খুলেছেন, তার রেকর্ড থাকে', 'Press a name to open it. We record who opens it')}>
+      <PageHeader title={tr('যারা অ্যাকাউন্ট খুলেছেন', 'Who opened an account')} />
+      <Card>
         <Ready result={result}>
           {(users) => (
             <>
-              {users.length === 0 && <Empty>{tr('এখনো কোনো ব্যবহারকারী নেই।', 'There are no users yet.')}</Empty>}
-              <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {users.map((u) => {
-                  const name = typed(u.full_name) || '—';
-                  return (
-                    <li key={u.id}>
-                      <a href={viewLink(u.id)} target="_blank" rel="noopener" aria-label={tr(`${name}: ড্যাশবোর্ড দেখুন`, `${name}: view dashboard`)}
-                        className="group flex min-h-14 items-center gap-3 rounded-xl border border-line px-3 py-2 text-sm hover:border-accent hover:bg-sunken">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-strong"><UserRound size={18} aria-hidden /></span>
-                        <b className="min-w-0 flex-1 font-semibold group-hover:text-accent">{name}</b>
-                        {!isCustomer(u.role) && <Badge tone="accent">{tr('স্টাফ', 'Staff')}</Badge>}
-                        <Eye size={17} className="shrink-0 text-muted" aria-hidden />
-                      </a>
-                    </li>
-                  );
-                })}
+              {users.length === 0 && <Empty>{tr('এখনো কেউ অ্যাকাউন্ট খোলেননি।', 'Nobody has opened an account yet.')}</Empty>}
+              <ul className="divide-y divide-line">
+                {users.map((u) => (
+                  <li key={u.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-strong"><UserRound size={18} aria-hidden /></span>
+                    <b className="min-w-0 flex-1 font-semibold">{typed(u.full_name) || '—'}</b>
+                    <span className="text-muted">{tr('খুলেছেন', 'Opened')} {formatDate(u.created_at)}</span>
+                    {!u.active && <Badge tone="bad">{tr('বন্ধ', 'Inactive')}</Badge>}
+                  </li>
+                ))}
               </ul>
             </>
           )}

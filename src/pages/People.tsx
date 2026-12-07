@@ -14,7 +14,7 @@ export default function People() {
   const [selected, setSelected] = useState<string | null>(null);
   const result = useData('people', async (b) => (await b.select<Profile>('profiles', { order: 'created_at', desc: true }))
     // Admins check the identity of every customer, including share buyers. Staff see only the accounts they created.
-    .filter((p) => isCustomer(p.role)));
+    .filter((p) => isCustomer(p.role) && !p.deleted_at));
 
   return (
     <div className="space-y-5">

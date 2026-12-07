@@ -1,17 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
+  BarChart3, Bell, Building, Calculator, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserPlus, UserRound, Users, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import type { RoleDefault } from '../lib/models';
 import { Brand, LocalNotice, PrefButtons, useCanSeeMessages, useLogOut, useUnread } from './shell';
-import { USER_DASHBOARD } from '../pages/UserDashboards';
 import { Disclaimer, IconButton } from './ui';
 
 /** The admin screens, with a side menu. Everyone else uses SiteLayout.tsx. */
 export default function Layout({ children }: { children: ReactNode }) {
-  const { me, backend, tr, label, typed } = useApp();
+  const { me, tr, label, typed } = useApp();
   const messages = useCanSeeMessages();
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
@@ -55,7 +54,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     ]],
     [tr('পরিচালনা', 'Administration'), [
       ['/users', ShieldCheck, tr('ব্যবহারকারী ও অনুমতি', 'Users & permissions'), admin],
-      ['/dashboards', Eye, tr('সবার ড্যাশবোর্ড', 'Everyone’s dashboards'), admin && Boolean(backend.viewAs)],
+      ['/dashboards', UserPlus, tr('যারা অ্যাকাউন্ট খুলেছেন', 'Who opened an account'), admin],
       ['/config', Settings2, tr('সেটিংস', 'Settings'), admin],
       ['/audit', History, tr('অডিট লগ', 'Audit log'), admin],
     ]],
@@ -95,13 +94,6 @@ export default function Layout({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        {admin && backend.viewAs && (
-          <div className="border-t border-white/10 px-3 pt-3">
-            <a href={USER_DASHBOARD} target="_blank" rel="noopener" className="flex min-h-10 items-center gap-3 rounded-lg border border-gold/60 px-3 text-sm font-semibold text-gold hover:bg-white/10">
-              <UserRound size={18} className="shrink-0" aria-hidden />{tr('ইউজার ড্যাশবোর্ড', 'User dashboard')}
-            </a>
-          </div>
-        )}
         <div className="flex items-center gap-2 border-t border-white/10 px-3 pt-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white/15"><UserRound size={18} aria-hidden /></span>
           <div className="min-w-0 flex-1 text-sm">

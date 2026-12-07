@@ -16,13 +16,17 @@ export default function UsersPage() {
   const [access, setAccess] = useState<Profile | null>(null);
   const masked = useMasked();
   const [editingRole, setEditingRole] = useState<RoleDefault | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [removing, setRemoving] = useState<Profile[] | null>(null);
   const result = useData('users', async (b) => {
     const [users, roles] = await Promise.all([
       b.select<Profile>('profiles', { order: 'created_at' }), b.select<RoleDefault>('role_defaults'),
     ]);
-    // Every customer is now simply a user.
-    return { users, roles: roles.filter((r) => ['super_admin', 'landowner'].includes(r.role)) };
+    // Every customer is now simply a user. Deleted people are left out.
+    return { users: users.filter((u) => !u.deleted_at), roles: roles.filter((r) => ['super_admin', 'landowner'].includes(r.role)) };
   });
+  /** The admin can delete anyone except themselves and an admin. */
+  const deletable = (u: Profile) => u.id !== me?.id && u.role !== 'super_admin';
   const yesNo = (v: boolean) => (v ? tr('হ্যাঁ', 'Yes') : tr('না', 'No'));
   const moduleOptions = Object.keys(MODULES).map((value) => ({ value, label: pair(MODULES[value]) }));
   const choice = [
@@ -75,12 +79,34 @@ export default function UsersPage() {
       <PageHeader title={tr('ব্যবহারকারী ও অনুমতি', 'Users & permissions')} />
       <Notice>{tr('এখানে শুধু একজন অ্যাডমিন থাকেন, আর বাকি সবাই ব্যবহারকারী। নির্মাণ ও আবেদনের কাজ অ্যাডমিন নিজে করেন।', 'There is one admin, and everyone else is a user. The admin does the construction and application work.')}</Notice>
       <Ready result={result}>
-        {({ users, roles }) => (
+        {({ users, roles }) => {
+          const can = users.filter(deletable);
+          const picked = can.filter((u) => chosen.includes(u.id));
+          const all = can.length > 0 && picked.length === can.length;
+          return (
           <>
-            <Card title={tr('ব্যবহারকারী', 'Users')}>
+            <Card
+              title={tr('ব্যবহারকারী', 'Users')}
+              action={can.length > 0 && (
+                <span className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex min-h-10 items-center gap-2 text-sm">
+                    <input type="checkbox" className="size-4" checked={all} onChange={() => setChosen(all ? [] : can.map((u) => u.id))} />
+                    {tr('সবাইকে বাছুন', 'Choose everyone')}
+                  </label>
+                  <button type="button" className="btn btn-danger" disabled={picked.length === 0} onClick={() => setRemoving(picked)}>
+                    {tr(`বাছাই করা ${picked.length} জনকে মুছুন`, `Delete the ${picked.length} chosen`)}
+                  </button>
+                </span>
+              )}
+            >
               <ul className="divide-y divide-line">
                 {users.map((u) => (
                   <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                    {deletable(u) && (
+                      <input type="checkbox" className="size-4 shrink-0" checked={chosen.includes(u.id)}
+                        aria-label={tr(`${typed(u.full_name) || '—'}: বাছুন`, `${typed(u.full_name) || '—'}: choose`)}
+                        onChange={(e) => setChosen((c) => (e.target.checked ? [...c, u.id] : c.filter((x) => x !== u.id)))} />
+                    )}
                     <span className="min-w-0 flex-1 basis-56">
                       <b className="font-semibold">{typed(u.full_name) || '—'}</b>
                       <span className="block text-muted">{describe(u, roles)}</span>
@@ -98,6 +124,9 @@ export default function UsersPage() {
                       {backend.viewAs && u.active && u.role !== 'super_admin' && <ViewLink value={u.id} name={typed(u.full_name)} />}
                       {backend.createResetCode && u.active && u.id !== me?.id && (
                         <button type="button" className="btn" aria-label={tr(`${typed(u.full_name)}: পাসওয়ার্ডের কোড`, `${typed(u.full_name)}: password code`)} onClick={() => setHelping(u)}>{tr('পাসওয়ার্ডের কোড', 'Password code')}</button>
+                      )}
+                      {deletable(u) && (
+                        <button type="button" className="btn btn-danger" aria-label={tr(`${typed(u.full_name) || '—'}: মুছুন`, `${typed(u.full_name) || '—'}: delete`)} onClick={() => setRemoving([u])}>{tr('মুছুন', 'Delete')}</button>
                       )}
                     </span>
                   </li>
@@ -119,6 +148,20 @@ export default function UsersPage() {
                 ))}
               </ul>
             </Card>
+            {removing && (
+              <FormDialog
+                danger title={removing.length === 1 ? (typed(removing[0].full_name) || '—') : tr(`${removing.length} জন ব্যবহারকারী`, `${removing.length} users`)}
+                onClose={() => setRemoving(null)} fields={[]} saveLabel={tr('মুছে ফেলুন', 'Delete')} success={tr('মুছে ফেলা হয়েছে।', 'Deleted.')}
+                onSave={async () => {
+                  for (const u of removing) await backend.rpc('admin_delete_user', { p_user: u.id });
+                  setChosen([]);
+                }}
+              >
+                {removing.length > 1 && <p className="text-sm">{removing.map((u) => typed(u.full_name) || '—').join(', ')}</p>}
+                <p className="text-sm text-muted">{tr('নাম, ফোন, NID, ব্যাংকের তথ্য আর লগইন মুছে যাবে। এরা আর কখনো লগইন করতে পারবেন না, আর কোনো তালিকায় দেখাবে না। টাকা, আবেদন বা অন্য কোনো রেকর্ড থাকলে সেগুলো থেকে যাবে, যাতে হিসাব ঠিক থাকে। এটা ফেরানো যায় না।',
+                  'Their name, phone, NID, bank details and login are deleted. They can never log in again, and they are left out of every list. Any payments, applications or other records stay, so the accounts still add up. This cannot be undone.')}</p>
+              </FormDialog>
+            )}
             {editing && (
               <FormDialog
                 title={typed(editing.full_name) || tr('ব্যবহারকারী', 'User')} fields={userFields(roles)} onClose={() => setEditing(null)}
@@ -184,7 +227,8 @@ export default function UsersPage() {
               </FormDialog>
             )}
           </>
-        )}
+          );
+        }}
       </Ready>
     </div>
   );

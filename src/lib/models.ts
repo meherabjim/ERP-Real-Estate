@@ -38,6 +38,8 @@ export interface Profile {
   nid_verified_at: string | null;
   created_at: string;
   can_see_personal: boolean;
+  /** Set when the admin deleted this person. Their records stay, but they are left out of every list. */
+  deleted_at?: string | null;
 }
 export interface Labelled { label_bn: string; label_en: string }
 export interface Stage extends Labelled {

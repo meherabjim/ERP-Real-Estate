@@ -117,7 +117,7 @@ export default function App() {
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/notifications" element={<Notifications />} />
               {admin && <Route path="/users" element={<UsersPage />} />}
-              {admin && backend.viewAs && <Route path="/dashboards" element={<UserDashboards />} />}
+              {admin && <Route path="/dashboards" element={<UserDashboards />} />}
               {admin && <Route path="/config" element={<Config />} />}
               {admin && <Route path="/audit" element={<Audit />} />}
               {admin && <Route path="/reports" element={<Reports />} />}

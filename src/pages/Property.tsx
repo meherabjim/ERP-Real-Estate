@@ -48,7 +48,8 @@ export default function Property() {
       b.select<FileRow>('files', { eq: { kind: 'agreement' }, order: 'created_at' }),
       admin ? b.select<Profile>('profiles', { order: 'full_name' }) : [], admin ? b.select<Project>('projects', { order: 'code' }) : [],
     ]);
-    return { units, agreements, charges, dues, files, people, projects };
+    // Deleted people stay on their old agreements, but cannot be chosen for a new one.
+    return { units, agreements, charges, dues, files, people: people.filter((p) => !p.deleted_at), projects };
   });
   return (
     <div className="space-y-5">

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Calculator, Eye, HardHat, Wallet } from 'lucide-react';
+import { ArrowRight, Calculator, HardHat, Wallet } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import type { Application, CashRow, DocumentType, FileRow, Member, Offer, Project, Stage } from '../lib/models';
 import { QUEUES } from '../lib/models';
@@ -14,7 +14,6 @@ import { OfferCard } from '../components/market';
 import { useMadeUp } from '../components/shell';
 import { useSiteImage } from '../lib/site';
 import AdminHome from './AdminHome';
-import { USER_DASHBOARD } from './UserDashboards';
 import CustomerHome from './CustomerHome';
 
 export default function Dashboard() {
@@ -37,7 +36,7 @@ export default function Dashboard() {
 }
 
 function AdminDashboard() {
-  const { me, backend, tr, typed } = useApp();
+  const { me, tr, typed } = useApp();
   const photo = useSiteImage('office_photo', lake);
   const real = useMadeUp() === false; // only the real site asks for real details
   return (
@@ -53,9 +52,7 @@ function AdminDashboard() {
         <div className="flex flex-wrap gap-2.5">
           <Link to="/estimates/new" className="btn btn-gold min-h-11!"><Calculator size={18} aria-hidden />{tr('ভবনের এস্টিমেট', 'Building estimate')}</Link>
           <Link to="/construction" className="btn min-h-11!"><HardHat size={18} aria-hidden />{tr('নির্মাণ', 'Construction')}</Link>
-          <Link to="/payments?tab=work" className="btn min-h-11!"><Wallet size={18} aria-hidden />{tr('পেমেন্ট', 'Payments')}</Link>
-          {backend.viewAs && <a href={USER_DASHBOARD} target="_blank" rel="noopener" className="btn min-h-11!"><Eye size={18} aria-hidden />{tr('ইউজার ড্যাশবোর্ড', 'User dashboard')}</a>}
-        </div>
+          <Link to="/payments?tab=work" className="btn min-h-11!"><Wallet size={18} aria-hidden />{tr('পেমেন্ট', 'Payments')}</Link>        </div>
       </section>
       {real && <AdminLogin />}
       <AdminHome showSteps={real} />

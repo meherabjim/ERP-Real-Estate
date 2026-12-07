@@ -251,22 +251,21 @@ await group('personal details are masked for admins too', async () => {
   await go(A, 'audit'); ok('the audit log shows no full details', full(await main(A)) === 0);
 });
 
-await group('the admin opens the user dashboard directly', async () => {
+await group('the admin sees who opened an account, and one person’s dashboard', async () => {
+  ok('there is no user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 0);
+  await go(A, 'dashboards');
+  const t = await main(A);
+  ok('the list shows who opened an account, and nothing else', t.includes('Who opened an account') && t.includes('Test Owner 02') && t.includes('Opened') && !t.includes('dashboard') && !/Investor\b(?! documents)|Contractor|Tenant/.test(t), t);
+  await A.screenshot({ path: `${SHOTS}/dashboards.png`, fullPage: true });
+  await go(A, 'users'); await A.waitForTimeout(800);
   const opened = Date.now();
-  const [v] = await Promise.all([A.context().waitForEvent('page'), A.locator('aside').getByRole('link', { name: 'User dashboard', exact: true }).click()]);
-  watch(v); await v.getByText('Newest building').first().waitFor({ timeout: 15000 });
+  const [w] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'Test Owner 02: view dashboard' }).click()]);
+  watch(w); await w.getByText('Newest building').first().waitFor({ timeout: 15000 });
   const took = Date.now() - opened;
   console.log(`user dashboard: project name after ${took} ms`);
   ok('the project name shows within 2 seconds', took < 2000, `${took} ms`);
-  await v.waitForTimeout(1500);
-  ok('one press opens it, with the newest project first', (await v.locator('main section').first().innerText()).includes('Newest building') && (await text(v)).includes('View only'));
-  await v.close();
-  await go(A, 'dashboards');
-  const t = await main(A);
-  ok('there is one user dashboard, no staff one, and each person', t.includes('Open the user dashboard') && !t.includes('staff dashboard') && t.includes('Test Owner 02') && !/Investor\b(?! documents)|Contractor|Tenant/.test(t), t);
-  await A.screenshot({ path: `${SHOTS}/dashboards.png`, fullPage: true });
-  const [w] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'Test Owner 02: view dashboard' }).click()]);
-  watch(w); await w.waitForSelector('[data-app=site]'); await w.waitForTimeout(2500);
+  await w.waitForTimeout(2500);
+  ok('it opens view only', (await text(w)).includes('View only'));
   ok('pressing a name opens that person’s dashboard, with their applications', (await main(w)).includes('Welcome, Test Owner 02') && /BK-\d+/.test(await main(w)));
   await go(w, 'flats'); ok('nothing can be changed there', await w.getByRole('button', { name: /apply to|Cancel/i }).count() === 0);
   await w.close();

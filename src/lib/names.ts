@@ -138,7 +138,7 @@ export const COLUMNS: Record<string, Name> = {
   test_type: ['পরীক্ষার ধরন', 'Test type'], title: ['শিরোনাম', 'Title'],
   total_depth_m: ['বোরিংয়ের গভীরতা (মিটার)', 'Boring depth (m)'], value_kn: ['ক্ষমতা (কিলোনিউটন)', 'Capacity (kN)'],
   weight: ['পাইলের ওজন', 'Pile weight'],
-  action: ['কাজ', 'Action'], activated_at: ['অ্যাকাউন্ট চালুর সময়', 'Activated at'], active: ['চালু', 'Active'],
+  action: ['কাজ', 'Action'], activated_at: ['অ্যাকাউন্ট চালুর সময়', 'Activated at'], active: ['চালু', 'Active'], deleted_at: ['মুছে ফেলার সময়', 'Deleted at'],
   sender_id: ['পাঠিয়েছেন', 'Sent by'], sender_name: ['প্রেরকের নাম', 'Sender name'], from_company: ['কোম্পানি থেকে', 'From the company'],
   actor: ['কে করেছেন', 'Done by'], actor_name: ['নাম', 'Name'], actors: ['কে করতে পারবেন', 'Who can do it'],
   amount: ['টাকার পরিমাণ', 'Amount'], application_id: ['আবেদন', 'Application'],
