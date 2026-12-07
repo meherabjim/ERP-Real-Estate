@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarClock, Check, FileDown, LocateFixed, Pencil, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Check, FileDown, LocateFixed, Pencil, Send, TriangleAlert } from 'lucide-react';
 import type { Backend } from '../backend/types';
 import { useApp, useData } from '../context/App';
 import type {
-  Action, AppEvent, Application, ChecklistItem, DocumentType, FileRow, FormField, Profile, Project, Stage, Visit,
+  Action, AppEvent, Application, ApplicationMessage, ChecklistItem, DocumentType, FileRow, FormField, Profile, Project, Stage, Visit,
 } from '../lib/models';
 import { isCustomer } from '../lib/models';
 import { formatDate, formatDateTime, formatNumber, parseNumber, today } from '../lib/format';
@@ -16,7 +16,7 @@ import {
 } from '../components/ui';
 
 async function loadAll(b: Backend, id: string) {
-  const [apps, stages, fields, docTypes, checklist, events, files, visits, actions, people, projects] = await Promise.all([
+  const [apps, stages, fields, docTypes, checklist, events, files, visits, actions, people, projects, messages] = await Promise.all([
     b.select<Application>('land_applications', { eq: { id } }),
     b.select<Stage>('workflow_stages'),
     b.select<FormField>('form_fields', { order: 'sort' }),
@@ -28,8 +28,9 @@ async function loadAll(b: Backend, id: string) {
     b.rpc<Action[]>('available_actions', { p_id: id }),
     b.select<Profile>('profiles'),
     b.select<Project>('projects', { order: 'code' }),
+    b.select<ApplicationMessage>('application_messages', { eq: { application_id: id }, order: 'created_at' }),
   ]);
-  return { app: apps[0] as Application | undefined, stages, fields, docTypes, checklist, events, files, visits, actions, people, projects };
+  return { app: apps[0] as Application | undefined, stages, fields, docTypes, checklist, events, files, visits, actions, people, projects, messages };
 }
 type Data = Awaited<ReturnType<typeof loadAll>>;
 type Loaded = Data & { app: Application; stage: Stage; actsAsOwner: boolean; worksOn: boolean };
@@ -74,6 +75,7 @@ export default function ApplicationPage() {
                 <div className="space-y-5">
                   <Details data={data} />
                   <Documents data={data} />
+                  <Messages data={data} />
                   {worksOn && <SiteVisit data={data} />}
                 </div>
                 <div className="space-y-5">
@@ -165,7 +167,7 @@ function PdfButton({ data: { app, stage, stages, fields, docTypes, files, people
       };
       const docs = files.filter((f) => f.kind === 'application_doc');
       const latest = latestFiles(docs);
-      const status = (f: FileRow) => (f.review_status === 'accepted' ? tr('ঠিক আছে', 'Accepted') : f.review_status === 'problem' ? tr('সমস্যা আছে', 'Problem') : tr('যাচাই হয়নি', 'Not reviewed'));
+      const status = (f: FileRow) => (f.review_status === 'accepted' ? tr('অনুমোদিত', 'Approved') : f.review_status === 'problem' ? tr('সমস্যা আছে', 'Problem') : tr('যাচাই হয়নি', 'Not reviewed'));
       const tone = (f: FileRow) => (f.review_status === 'accepted' ? 'good' as const : f.review_status === 'problem' ? 'bad' as const : 'warn' as const);
       const visit = visits.find((v) => v.completed_at);
       const project = projects.find((x) => x.id === app.project_id);
@@ -239,6 +241,9 @@ function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn }
   const latest = latestFiles(docs);
   const canUpload = actsAsOwner && stage.owner_can_edit;
   const canReview = worksOn && stage.kind === 'review';
+  // During the review, the owner can send a new file only for a document with a problem.
+  const canResend = actsAsOwner && stage.kind === 'review';
+  const problems = canResend ? shownTypesWithProblem(docTypes, latest) : [];
   const review = (file: FileRow, status: string, note = '') =>
     backend.rpc('review_document', { p_file: file.id, p_status: status, p_note: note });
   const required = docTypes.filter((d) => d.active && d.required);
@@ -252,6 +257,12 @@ function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn }
         ? tr('ছবি (JPG, PNG) বা PDF, প্রতিটি 25 MB পর্যন্ত। একই কাগজের কয়েকটি পাতা একটি PDF-এ দিন।', 'Photos (JPG, PNG) or PDF, up to 25 MB each. Put several pages of one paper in one PDF.')
         : tr('প্রতিবার ফাইল খোলার রেকর্ড রাখা হয়', 'Every time a file is opened, it is logged')}
     >
+      {problems.length > 0 && (
+        <Notice tone="warn" className="mb-3">{tr(
+          `${problems.length}টি কাগজে সমস্যা আছে। নিচে কারণ দেখে "নতুন ফাইল দিন" চাপুন।`,
+          `${problems.length} document${problems.length === 1 ? ' has a problem' : 's have problems'}. Read the reason below and press "Send a new file".`,
+        )}</Notice>
+      )}
       {canUpload && (
         <Notice tone={missing.length ? 'warn' : 'good'} className="mb-3">
           {missing.length
@@ -273,14 +284,16 @@ function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn }
                 </div>
                 {!file && <Badge tone={d.required ? 'warn' : 'neutral'}>{tr('নেই', 'Missing')}</Badge>}
                 {file?.review_status === 'pending' && <Badge>{tr('যাচাই হয়নি', 'Not reviewed')}</Badge>}
-                {file?.review_status === 'accepted' && <Badge tone="good">{tr('ঠিক আছে', 'Accepted')}</Badge>}
+                {file?.review_status === 'accepted' && <Badge tone="good">{tr('অনুমোদিত', 'Approved')}</Badge>}
                 {file?.review_status === 'problem' && <Badge tone="bad">{tr('সমস্যা আছে', 'Problem')}</Badge>}
               </div>
               {file?.review_status === 'problem' && <Notice tone="warn" className="mt-2">{file.review_note}</Notice>}
               <div className="mt-2 flex flex-wrap gap-2">
-                {canUpload && <UploadButton kind="application_doc" refId={app.id} docType={d.key} label={file ? tr('নতুন ফাইল দিন', 'Replace') : tr('ফাইল দিন', 'Upload')} />}
+                {(canUpload || (canResend && file?.review_status === 'problem')) && (
+                  <UploadButton kind="application_doc" refId={app.id} docType={d.key} label={file ? tr('নতুন ফাইল দিন', 'Send a new file') : tr('ফাইল দিন', 'Upload')} />
+                )}
                 {canReview && file && file.review_status !== 'accepted' && (
-                  <ActionButton onClick={() => run(() => review(file, 'accepted'))}><Check size={16} aria-hidden />{tr('ঠিক আছে', 'Accept')}</ActionButton>
+                  <ActionButton onClick={() => run(() => review(file, 'accepted'))}><Check size={16} aria-hidden />{tr('অনুমোদন', 'Approve')}</ActionButton>
                 )}
                 {canReview && file && file.review_status !== 'problem' && (
                   <button type="button" className="btn" onClick={() => setProblem(file)}><TriangleAlert size={16} aria-hidden />{tr('সমস্যা আছে', 'Problem')}</button>
@@ -302,6 +315,54 @@ function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn }
           fields={[{ name: 'note', label: tr('সমস্যার বিবরণ (আবেদনকারী দেখবেন)', 'Describe the problem (the applicant will see this)'), type: 'textarea', required: true }]}
           onSave={(v) => review(problem, 'problem', v.note ?? '')}
         />
+      )}
+    </Card>
+  );
+}
+
+function shownTypesWithProblem(docTypes: DocumentType[], latest: Record<string, FileRow>) {
+  return docTypes.filter((d) => latest[d.key]?.review_status === 'problem');
+}
+
+/** Messages between the company and the landowner about this application. A message to the landowner is also an SMS. */
+function Messages({ data: { app, stage, messages, docTypes, actsAsOwner, worksOn } }: { data: Loaded }) {
+  const { backend, run, tr, label, lang } = useApp();
+  const [text, setText] = useState('');
+  if (stage.kind === 'draft' || (!actsAsOwner && !worksOn)) return null;
+  const open = !['approved', 'rejected'].includes(stage.kind);
+  const send = () => run(async () => {
+    await backend.rpc('send_application_message', { p_app: app.id, p_body: text });
+    setText('');
+  }, tr('বার্তা পাঠানো হয়েছে।', 'The message was sent.'));
+  return (
+    <Card title={tr('কথাবার্তা', 'Messages')} subtitle={worksOn
+      ? tr('আবেদনকারী এখানে দেখবেন, SMS-ও যাবে', 'The applicant sees these here and also gets an SMS')
+      : tr('কোম্পানির সাথে কথা বলুন', 'Write to the company')}>
+      {messages.length === 0 && <Empty>{tr('এখনো কোনো বার্তা নেই।', 'No messages yet.')}</Empty>}
+      <ol className="space-y-2 text-sm">
+        {messages.map((m) => {
+          const mine = m.from_company === worksOn;
+          const doc = docTypes.find((d) => d.key === m.doc_type);
+          return (
+            <li key={m.id} className={`max-w-[85%] rounded-xl px-3 py-2 ${mine ? 'ms-auto bg-accent/10' : 'bg-sunken'}`}>
+              {doc && <p className="text-xs font-semibold text-muted">{label(doc)}</p>}
+              <p className="whitespace-pre-line" lang={lang}>{m.body}</p>
+              <p className="mt-1 text-xs text-muted">
+                {m.from_company ? tr('কোম্পানি', 'Company') : tr('আবেদনকারী', 'Applicant')} · {formatDateTime(m.created_at)}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+      {open && (
+        <form className="mt-3 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send(); }}>
+          <label className="min-w-0 flex-1 text-sm">
+            <span className="sr-only">{tr('বার্তা', 'Message')}</span>
+            <textarea className="input min-h-11" rows={2} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)}
+              placeholder={tr('বার্তা লিখুন', 'Write a message')} />
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={!text.trim()}><Send size={16} aria-hidden />{tr('পাঠান', 'Send')}</button>
+        </form>
       )}
     </Card>
   );
@@ -481,7 +542,7 @@ function ProjectLink({ data: { app, projects } }: { data: Loaded }) {
   );
 }
 
-function HistoryCard({ data: { events, stages } }: { data: Loaded }) {
+function HistoryCard({ data: { events, stages, docTypes } }: { data: Loaded }) {
   const { tr, pair, label, typed } = useApp();
   return (
     <Card title={tr('আবেদনের ইতিহাস', 'Application history')}>
@@ -491,7 +552,10 @@ function HistoryCard({ data: { events, stages } }: { data: Loaded }) {
           const to = stages.find((s) => s.code === e.to_stage);
           return (
             <li key={e.id} className="border-l-2 border-line pl-3">
-              <p className="font-medium">{HISTORY_STEPS[e.action] ? pair(HISTORY_STEPS[e.action]) : label(to)}</p>
+              <p className="font-medium">
+                {HISTORY_STEPS[e.action] ? pair(HISTORY_STEPS[e.action]) : label(to)}
+                {e.snapshot?.doc_type && docTypes.find((d) => d.key === e.snapshot!.doc_type) && `: ${label(docTypes.find((d) => d.key === e.snapshot!.doc_type))}`}
+              </p>
               {e.reason && <p className="whitespace-pre-line">{e.reason}</p>}
               <p className="text-xs text-muted">
                 {pair(systemText(typed(e.actor_name)))}{e.on_behalf && ` (${tr('মালিকের পক্ষে', 'on behalf of the owner')})`} · {formatDateTime(e.at)}

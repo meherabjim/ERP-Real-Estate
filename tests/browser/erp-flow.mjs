@@ -137,7 +137,11 @@ await step('review', async () => {
   ok('the admin gets the whole application in one PDF', /^LA-\d+\.pdf$/.test(papers.suggestedFilename()) && pdfBytes.subarray(0, 4).toString() === '%PDF' && pdfBytes.length > 2000, `${papers.suggestedFilename()} ${pdfBytes.length}`);
   await btn('Papers OK').click(); await wait(800); ok('needs accepted documents', (await toast()).includes('has not been accepted'));
   await btn('Problem').first().click(); await saveDlg(); ok('problem needs a note', (await dlg().innerText()).includes('Write a reason')); await p.keyboard.press('Escape'); await wait(300);
-  for (let i = 0; i < 8; i += 1) { await btn('Accept').first().click(); await wait(800); }
+  // The Approve button beside each document; the application's own Approve action is outside the list.
+  for (let i = 0; i < 8; i += 1) { await p.locator('main li').getByRole('button', { name: 'Approve', exact: true }).first().click(); await wait(800); }
+  ok('each document approved', await p.locator('main li').getByRole('button', { name: 'Approve', exact: true }).count() === 0);
+  await p.getByPlaceholder('Write a message').fill('Please bring the original deed to the visit'); await btn('Send').click(); await wait(1000);
+  ok('message to the applicant', (await main()).includes('Please bring the original deed'));
   await btn('Papers OK').click(); await wait(1000); ok('moved to site visit', (await main()).includes('Site visit'));
   await btn('Set a time').click(); await dlg().getByLabel('Date and time').fill('2030-01-15T10:30'); await saveDlg();
   ok('visit time is Dhaka time', (await main()).includes('15/01/2030, 10:30'));
@@ -153,7 +157,7 @@ await step('review', async () => {
   for (const l of ['road access', 'flood', 'boundary', 'possession', 'khas']) await dlg().getByLabel(l).selectOption('yes');
   await dlg().getByLabel('Suitability score').fill('80'); await dlg().getByLabel('Is the site suitable').selectOption('yes'); await saveDlg('Save result');
   ok('visit saved', (await main()).includes('Suitable'), await toast());
-  await btn('Approve').click(); await wait(1000); ok('approved', (await main()).includes('Approved'));
+  await btn('Approve').click(); await wait(1000); ok('approved', await btn('Link to a project').count() === 1);
   await btn('Link to a project').click(); await dlg().getByLabel('New project name').fill('Badda Project'); await saveDlg();
   await p.locator('main', { hasText: 'PRJ-0003' }).waitFor({ timeout: 8000 }).catch(() => {}); // the page reloads after linking
   ok('project linked', (await main()).includes('PRJ-0003'), await main());
@@ -248,14 +252,14 @@ await step('estimate', async () => {
   await p.fill('#est-rateBoredPile', ''); // the hand calculation has no piling work rate
   await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-rateCement', '500'); await p.fill('#est-pileCount', '16'); await p.fill('#est-bricksPerM3', '500'); await wait(300);
   // The same total as calculateEstimate() with these values. Doors and windows are taken off the walls (assumed from the rooms),
-  // and mortar is wet mortar, so it is lower than the old 35,04,801.
-  ok('matches the hand calculation', (await total()).includes('33,92,493'), await total());
+  // and mortar is wet mortar. Pile caps, column bars and pile reinforcement are worked out bar by bar (see piling.ts).
+  ok('matches the hand calculation', (await total()).includes('34,69,682'), await total());
   await btn('Save').click(); await wait(700); ok('name is needed', (await toast()).includes('Enter a name'));
   await p.fill('#est-name', 'My house'); await p.fill('#est-slabThickness', '0.9'); await btn('Save').click(); await wait(500);
   ok('wrong value is named and focused', (await toast()).includes('Must be between 0.1 and 0.2') && await p.evaluate(() => document.activeElement.id) === 'est-slabThickness');
-  ok('keeps the last correct total', (await total()).includes('33,92,493'));
+  ok('keeps the last correct total', (await total()).includes('34,69,682'));
   await p.fill('#est-slabThickness', '০.১২৫'); await p.fill('#est-floors', '2'); await wait(300);
-  ok('two floors cost more, with a foundation warning', !(await total()).includes('33,92,493') && (await main()).includes('6,000') && (await main()).includes('With more than one floor'));
+  ok('two floors cost more, with a foundation warning', !(await total()).includes('34,69,682') && (await main()).includes('6,000') && (await main()).includes('With more than one floor'));
   ok('no boreholes are made up without a report', await p.locator('#est-boreholes').count() === 0 && (await main()).includes('No soil report selected'));
   await p.fill('#est-pileCount', '60'); await wait(200);
   await btn('Pile count: confirm value').click(); await wait(200); ok('confirmed value leaves the list', await btn('Pile count: confirm value').count() === 0);
@@ -291,7 +295,7 @@ await step('soil', async () => {
   t = (await main()).replace(/\s+/g, ' ');
   // 15 checks of the paper itself, and 7 for missing borehole dates and lab results.
   ok('22 findings, with the copied UCS result', t.includes('22 found') && t.includes('BH-3, BH-6'), `${t.match(/\d+ found/)?.[0]} | ${t.match(/.{0,80}exactly the same.{0,80}/)?.[0]}`);
-  await btn('Add as question').first().click(); await wait(1500); ok('a finding becomes a question', (await main()).includes('13 not answered'), await toast());
+  await btn('Add as question').first().click(); await wait(1500); ok('a finding becomes a question', (await main()).includes('13 not answered'), (await main()).match(/.{0,60}not answered.{0,60}/s)?.[0]);
   await btn('Record answer').first().click(); await dlg().getByLabel('Answer in Bangla').fill('প্রকৌশলী উত্তর দেবেন'); await dlg().getByLabel('Answer in English').fill('The engineer will reply'); await saveDlg(); await wait(700);
   ok('answer recorded', (await main()).includes('12 not answered'));
   await btn('Accept signed report').click(); await dlg().getByLabel('What you checked').fill('Seal checked'); await saveDlg('Accept');
@@ -358,7 +362,7 @@ await step('reports', async () => {
   const csv = fs.readFileSync(await dl.path(), 'utf8'); ok('CSV has the refund', csv.charCodeAt(0) === 0xfeff && csv.includes('Refunded') && csv.includes('-500'));
   await p.pdf({ path: 'erp-reports.pdf', preferCSSPageSize: true });
   await go('notifications'); await btn('Mark all as read').click(); await wait(800); ok('notifications read', await p.getByRole('link', { name: 'Notifications: 0 new' }).count() === 1);
-  await p.reload(); await p.waitForSelector('[data-app]', { state: 'attached', timeout: 30000 }); await go('projects'); ok('data survives a reload', (await main()).includes('Badda Project'));
+  await p.reload(); await p.waitForSelector('[data-app]', { state: 'attached', timeout: 30000 }); await go('projects'); ok('data survives a reload', (await main()).includes('Badda Project'), (await main()).slice(0, 600));
 });
 await step('second-tab', async () => {
   const q = await ctx.newPage(); q.on('pageerror', (e) => errs.push(`TAB2 ${e.message}`)); await q.goto('http://localhost:5190/');

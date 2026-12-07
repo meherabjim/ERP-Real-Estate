@@ -65,6 +65,12 @@ export interface Application {
 export interface AppEvent {
   id: number; at: string; actor_name: string; on_behalf: boolean; action: string;
   from_stage: string | null; to_stage: string | null; reason: string;
+  /** For document events, the document's key. */
+  snapshot?: { doc_type?: string } | null;
+}
+export interface ApplicationMessage {
+  id: string; application_id: string; sender_id: string; sender_name: string; from_company: boolean;
+  doc_type: string | null; body: string; created_at: string;
 }
 export interface Action extends Labelled { action: string; requires_reason: boolean; tone: 'primary' | 'neutral' | 'danger'; to_stage: string }
 export interface FileRow {

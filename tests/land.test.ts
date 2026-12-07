@@ -15,6 +15,49 @@ beforeAll(async () => {
 
 const app = async (id: string) => (await db.sql('select * from public.land_applications where id = $1', [id]))[0];
 
+describe('reviewing documents with the landowner', () => {
+  it('tells the owner about each document, lets them resend only a document with a problem, and keeps the messages', async () => {
+    const id = await db.draft(owner);
+    await db.act(owner, id, 'submit');
+    await db.act(staff, id, 'start_review');
+    const file = async (doc: string) => (await db.sql(`select id, review_status from app.latest_documents($1) where doc_type = $2`, [id, doc]))[0];
+    const [deed, tax] = [await file('deed'), await file('tax_receipt')];
+    await db.rpc(staff, 'review_document', { p_file: deed.id, p_status: 'accepted' });
+    await db.rpc(staff, 'review_document', { p_file: tax.id, p_status: 'problem', p_note: 'This is last year’s receipt' });
+    const notes = await db.as(owner, `select event, title_en from public.notifications where link like '%' || $1 and event like 'document%' order by created_at`, [id]);
+    expect(notes.map((n) => n.event)).toEqual(['document_accepted', 'document_problem']);
+    expect(notes[1].title_en).toContain('last year’s receipt');
+    // Both also go by SMS (they wait in the outbox until an SMS company is connected).
+    const [{ n }] = await db.sql(`select count(*)::int as n from app.outbox where user_id = $1 and event in ('document_accepted','document_problem')`, [owner]);
+    expect(n).toBe(2);
+
+    // During the review, only the document with a problem can get a new file.
+    await expect(db.upload(owner, 'application_doc', id, 'deed')).rejects.toThrow();
+    await db.upload(owner, 'application_doc', id, 'tax_receipt');
+    expect((await file('tax_receipt')).review_status).toBe('pending');
+    await expect(db.upload(owner, 'application_doc', id, 'tax_receipt')).rejects.toThrow(); // no problem any more
+    const told = await db.as(admin, `select event from public.notifications where user_id = $1 and link like '%' || $2`, [admin, id]);
+    expect(told.map((x) => x.event)).toContain('document_resent');
+
+    // Messages both ways. A message to the owner is also an SMS.
+    await db.rpc(staff, 'send_application_message', { p_app: id, p_body: 'Please also send the page with the seal.', p_doc_type: 'tax_receipt' });
+    await db.rpc(owner, 'send_application_message', { p_app: id, p_body: 'Sent it now.' });
+    const messages = await db.as(owner, 'select from_company, doc_type, body from public.application_messages where application_id = $1 order by created_at', [id]);
+    expect(messages).toEqual([
+      { from_company: true, doc_type: 'tax_receipt', body: 'Please also send the page with the seal.' },
+      { from_company: false, doc_type: null, body: 'Sent it now.' },
+    ]);
+    const other = await db.user('landowner');
+    await expect(db.rpc(other, 'send_application_message', { p_app: id, p_body: 'Hello' })).rejects.toThrow('access_denied');
+    expect(await db.as(other, 'select * from public.application_messages where application_id = $1', [id])).toEqual([]);
+    await expect(db.rpc(owner, 'send_application_message', { p_app: id, p_body: '   ' })).rejects.toThrow('invalid_value');
+
+    // The whole application can still be rejected at once.
+    expect(await db.act(admin, id, 'reject', 'The land is in a court case')).toBe('rejected');
+    await expect(db.upload(owner, 'application_doc', id, 'tax_receipt')).rejects.toThrow();
+  });
+});
+
 describe('application flow', () => {
   it('submit, return, fix, re-submit, visit, approve: the full history is kept', async () => {
     const id = await db.draft(owner);
@@ -47,13 +90,15 @@ describe('application flow', () => {
     expect(await db.act(admin, id, 'approve')).toBe('approved');
 
     const events = await db.as(owner, 'select action, reason, snapshot from public.application_events where application_id = $1 order by id', [id]);
-    expect(events.map((e) => e.action)).toEqual([
-      'create', 'submit', 'start_review', 'return', 'resubmit', 'papers_ok', 'visit_scheduled', 'visit_completed', 'approve']);
-    expect(events[3].reason).toBe('Please upload a new receipt');
+    const steps = events.filter((e) => e.action !== 'document_accepted');
+    expect(steps.map((e) => e.action)).toEqual([
+      'create', 'submit', 'start_review', 'document_problem', 'return', 'resubmit', 'papers_ok', 'visit_scheduled', 'visit_completed', 'approve']);
+    expect(steps[3].reason).toContain('Too old');
+    expect(steps[4].reason).toBe('Please upload a new receipt');
     // Each submission keeps what was sent that time.
-    expect(events[1].snapshot.form.dag_no).toBe('10');
-    expect(events[4].snapshot.form.dag_no).toBe('11');
-    expect(events[4].snapshot.documents.find((d: any) => d.type === 'tax_receipt').version).toBe(2);
+    expect(steps[1].snapshot.form.dag_no).toBe('10');
+    expect(steps[5].snapshot.form.dag_no).toBe('11');
+    expect(steps[5].snapshot.documents.find((d: any) => d.type === 'tax_receipt').version).toBe(2);
 
     const notes = await db.as(owner, `select event from public.notifications where link like '%' || $1`, [id]);
     expect(notes.map((n) => n.event)).toEqual(expect.arrayContaining(['application_returned', 'visit_scheduled', 'application_approved']));
