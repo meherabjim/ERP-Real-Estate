@@ -158,7 +158,8 @@ export async function restoreBackup(dataDir: string, name: string, keyOptions: K
     await db.close();
   }
   const kept = existsSync(current) ? join(dataDir, `database-before-restore-${stamp}`) : null;
-  if (kept) renameSync(current, kept);
-  renameSync(restored, current);
+  // With retries: on Windows a virus scan can hold the just-closed files for a moment.
+  if (kept) await moveFolder(current, kept);
+  await moveFolder(restored, current);
   return kept;
 }

@@ -2,8 +2,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addAdmin, createApp, PHONE_DOMAIN, type ServerOptions } from '../server/app';
@@ -12,8 +11,12 @@ import { backUp, moveFolder, openServerDatabase, readKey, restoreBackup } from '
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const folders: string[] = [];
+// Beside the project's folder: not on drive C, which is nearly full, and not inside a folder an editor watches,
+// because a watched folder there cannot be renamed.
+const temp = resolve(process.env.ERP_TEST_TEMP ?? join(__dirname, '..', '..', '..', 'erp-test-temp'));
+mkdirSync(temp, { recursive: true });
 const folder = () => {
-  const path = mkdtempSync(join(tmpdir(), 'erp-test-'));
+  const path = mkdtempSync(join(temp, 'erp-test-'));
   folders.push(path);
   return path;
 };

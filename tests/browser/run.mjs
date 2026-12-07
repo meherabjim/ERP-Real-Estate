@@ -1,13 +1,13 @@
 /**
  * Runs the browser tests on a separate trial copy: `npm run test:browser` or `npm run test:browser -- approvals build`.
  * It makes its own build and empty data in new folders, and deletes nothing else. At the end it removes only the build folder it
- * made in the project (dist-trial-…), so these do not pile up; the trial data stays, and it prints where. It never opens
- * erp-data, and never uses the port of the real website.
+ * made in the project (dist-trial-…), so these do not pile up. The trial data goes in erp-test-temp beside the project's folder (not on
+ * drive C, which is nearly full), or in ERP_TEST_TEMP. It is deleted when every test passes, and kept, with its place
+ * printed, when one fails. It never opens erp-data, and never uses the port of the real website.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,7 +26,9 @@ const list = asked.length ? asked : Object.keys(TESTS).filter((t) => t !== 'view
 if (!asked.length && !process.env.SOIL_PDFS) console.log('Skipping "view": set SOIL_PDFS to the folder with the two soil PDFs.');
 
 const results = resolve(process.env.SHOTS ?? join(root, 'browser-results'));
-const trial = mkdtempSync(join(tmpdir(), 'erp-browser-'));
+const temp = resolve(process.env.ERP_TEST_TEMP ?? join(root, '..', '..', 'erp-test-temp'));
+mkdirSync(temp, { recursive: true });
+const trial = mkdtempSync(join(temp, 'erp-browser-'));
 // The server build must be inside the project, because it uses the project's packages.
 const server = join(root, `dist-trial-${Date.now()}`);
 const vite = join(root, 'node_modules/vite/bin/vite.js');
@@ -98,7 +100,10 @@ try {
   for (const child of [...running]) await stop(child);
   // Only the folder this run made, and only one whose name it chose itself.
   if (built && /[\\/]dist-trial-\d+$/.test(server)) rmSync(server, { recursive: true, force: true });
-  console.log(`\nTrial data: ${trial}`);
+  // Only the folder this run made. Kept when a test failed, to look at.
+  if (!failed.length && /[\\/]erp-browser-[A-Za-z0-9]{6}$/.test(trial)) {
+    try { rmSync(trial, { recursive: true, force: true, maxRetries: 5 }); } catch { console.log(`\nCould not delete the trial data: ${trial}`); }
+  } else console.log(`\nTrial data: ${trial}`);
 }
 console.log(failed.length ? `\nFailed: ${failed.join(', ')}` : `\nAll browser tests passed: ${list.join(', ')}`);
 console.log(`Screenshots: ${results}`);
