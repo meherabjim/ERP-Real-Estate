@@ -36,18 +36,27 @@ export default function SoilReports() {
         {({ reports, projects }) => (
           <>
             {reports.length === 0 && <Empty>{tr('দেখার মতো কোনো মাটির রিপোর্ট নেই।', 'There are no soil reports to show.')}</Empty>}
-            <ul className="grid gap-4 md:grid-cols-2">
-              {reports.map((r) => (
-                <li key={r.id} className="card">
-                  <Link to={`/soil/${r.id}`} className="hover:text-accent"><h2 className="font-semibold">{lang === 'en' ? r.title_en || r.title : r.title}</h2></Link>
-                  <p className="text-sm text-muted">{r.ref_no} · {r.project_id ? typed(projects.find((p) => p.id === r.project_id)?.name) || '—' : r.site_name}</p>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-                    <SignatureBadge report={r} />
-                    <span className="text-muted">{tr('রিপোর্টের তারিখ', 'Report date')}: {formatDate(r.report_date)}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {/* Each report belongs to one project, or to one site without a project. It is never shared between them. */}
+            {[...new Set(reports.map((r) => r.project_id ?? ''))].map((pid) => {
+              const project = projects.find((p) => p.id === pid);
+              return (
+                <section key={pid || 'own'} className="space-y-3">
+                  <h2 className="font-semibold">{pid ? `${project?.code ?? ''} · ${typed(project?.name) || '—'}` : tr('প্রকল্প ছাড়া, নিজের জমি', 'Own sites, without a project')}</h2>
+                  <ul className="grid gap-4 md:grid-cols-2">
+                    {reports.filter((r) => (r.project_id ?? '') === pid).map((r) => (
+                      <li key={r.id} className="card">
+                        <Link to={`/soil/${r.id}`} className="hover:text-accent"><h3 className="font-semibold">{lang === 'en' ? r.title_en || r.title : r.title}</h3></Link>
+                        <p className="text-sm text-muted">{r.ref_no}{r.project_id ? '' : ` · ${r.site_name}`}</p>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                          <SignatureBadge report={r} />
+                          <span className="text-muted">{tr('রিপোর্টের তারিখ', 'Report date')}: {formatDate(r.report_date)}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
             {uploading && <SoilUpload projects={canAdd ? projects : []} onClose={() => setUploading(false)} onDone={(id) => navigate(`/soil/${id}`)} />}
             {adding && (
               <FormDialog

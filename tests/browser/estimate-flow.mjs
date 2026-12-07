@@ -89,7 +89,7 @@ try {
   await p.emulateMedia({ media: 'print' });
   const paper = await report.innerText();
   ok('the print has its own layout, with no buttons or closed boxes', await p.locator('main button:visible, main details:visible, main input:visible').count() === 0 && !/Details|Go there/.test(paper), paper.slice(0, 300));
-  ok('it says what is needed in full, and from whom', [/Needed before construction: \d+ must be solved/, "The engineer's building load is not entered yet", 'Structural engineer', 'No soil report selected', 'Not saved', 'Checked by the structural engineer'].every((x) => (typeof x === 'string' ? paper.includes(x) : x.test(paper))), paper.match(/Needed before[\s\S]{0,700}/)?.[0]);
+  ok('it says what is needed in full, and from whom', [/Needed before construction: \d+ must be solved/, "The engineer's building load is not entered yet", 'To get from the engineer', 'No soil report selected', 'Not saved', 'Checked by the structural engineer'].every((x) => (typeof x === 'string' ? paper.includes(x) : x.test(paper))), paper.match(/Needed before[\s\S]{0,700}/)?.[0]);
   const money = (label) => Number(paper.match(new RegExp(`${label}[^\\n]*?৳([\\d,]+)`))?.[1].replace(/,/g, ''));
   ok('the printed total is exactly the sum of its lines', money('Total materials') > 1e6 && money('Total materials') + money('Labour and other') === Number(paper.match(/৳([\d,]+)/)[1].replace(/,/g, '')), [money('Total materials'), money('Labour and other'), paper.match(/৳([\d,]+)/)[1]].join());
   ok('the print keeps every warning about the cost', ['Incomplete – piling rate missing', 'Not included in this cost', 'Some rates have no date', 'rough estimate', '60 piles', 'This schedule may not be realistic'].every((x) => paper.includes(x)));
@@ -152,8 +152,16 @@ try {
   await p.reload(); await p.waitForSelector('[data-app=office]'); await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
   await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
   await p.fill('#est-floors', '10');
+  const oldPile = await Promise.all(['#est-pileDia', '#est-pileLength', '#est-pileCount'].map((x) => p.locator(x).inputValue()));
   await p.locator('#est-soil').selectOption({ index: 1 }); await p.waitForTimeout(3000);
   t = await main(p);
+  // Choosing the report sets the foundation from it: a pile size the report covers, enough piles, the caps and columns.
+  ok('the foundation is set from the report', ['0.457', '0.508', '0.61'].includes(await p.locator('#est-pileDia').inputValue())
+    && await p.locator('#est-pileCount').inputValue() !== oldPile[2] && !t.includes('are not enough'),
+  `${await p.locator('#est-pileDia').inputValue()} ${await p.locator('#est-pileCount').inputValue()} ${(t.match(/.{0,80}are not enough.{0,80}/) ?? [''])[0]}`);
+  // The checks below are for the old values, typed back in.
+  for (const [n, x] of ['#est-pileDia', '#est-pileLength', '#est-pileCount'].entries()) await p.fill(x, oldPile[n]);
+  await p.waitForTimeout(1500); t = await main(p);
   ok('borehole facts come from the report', t.includes('2 boreholes in the soil report') && t.includes('30.48 m') && t.includes('Highest groundwater, used for the design: 1.2 m'), t.match(/boreholes[^\n]*/g)?.join(' | '));
   ok('different groundwater levels are a warning', t.includes('The main report says 3.05 m') || t.includes('The main report says 3.048 m'), t.match(/main report[^\n]*/)?.[0]);
   // 50 short tons x 8.896443 = 444.82 kN. x 2.5 / 3, then 50%, is 185.3 kN.

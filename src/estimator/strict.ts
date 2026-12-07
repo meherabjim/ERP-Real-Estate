@@ -84,7 +84,13 @@ export function pileCheck(i: Inputs, r: Result, capacity: Capacity | null) {
   };
 }
 
-export interface Issue { id: string; level: 'stop' | 'fix'; text: Text }
+/**
+ * stop: the estimate must not be used until it is solved. fix: something in the estimate to check or correct.
+ * note: a value only the engineer can give. The estimate already uses the safe side until then (its own load, half the
+ * pile capacity without a load test, the stricter safety factor, doors and windows from the rooms, beam and slab steel
+ * by the average), so it is listed for the engineer and not counted as a problem.
+ */
+export interface Issue { id: string; level: 'stop' | 'fix' | 'note'; text: Text }
 
 /** Everything that stops this estimate from being relied on, most serious first. */
 export function strictIssues({ inputs: i, result, capacity, hasReport, info, defaults, today, confirmed = {} }: {
@@ -113,7 +119,7 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
     }
     if (i.buildingLoad === null) {
       // Until the engineer gives the load, the app uses its own: concrete, walls, people, furniture and finishes.
-      add('no-load', 'fix',
+      add('no-load', 'note',
         `প্রকৌশলীর দেওয়া ভবনের মোট লোড নেই। আপাতত অ্যাপের হিসাব করা লোড ${n(piles.assumed)} কিলোনিউটন ধরা হয়েছে।`,
         `The engineer's building load is not entered yet. The app's own estimate of ${n(piles.assumed)} kN is used until then.`);
     }
@@ -134,13 +140,13 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
       if (capacity.conclusion_above) {
         add('conclusion', 'stop', 'রিপোর্টের সিদ্ধান্তে পাইলের ক্ষমতা সবচেয়ে কম বোরহোলের মানের চেয়ে বেশি ধরা হয়েছে।', 'The report’s conclusion gives a higher pile capacity than the lowest borehole.');
       }
-      if (!capacity.signed) add('unsigned', 'fix', 'মাটির রিপোর্টটি সই করা রিপোর্ট হিসেবে গ্রহণ করা হয়নি।', 'The soil report has not been accepted as signed.');
+      if (!capacity.signed) add('unsigned', 'note', 'মাটির রিপোর্টটি সই করা রিপোর্ট হিসেবে গ্রহণ করা হয়নি।', 'The soil report has not been accepted as signed.');
       if ((capacity.fs_stated ?? 0) > (capacity.fs_used ?? 0)) {
-        add('safety-factor', 'fix',
+        add('safety-factor', 'note',
           `রিপোর্টে নিরাপত্তা গুণক ${capacity.fs_stated} লেখা, কিন্তু হিসাবে ${capacity.fs_used} ধরা হয়েছে। কোনটি ঠিক, প্রকৌশলীকে জিজ্ঞেস করুন।`,
           `The report states a safety factor of ${capacity.fs_stated}, but its tables use ${capacity.fs_used}. Ask the engineer which one is correct.`);
       }
-      if (!capacity.load_tested) add('load-test', 'fix', 'উপযুক্ত পাইল লোড টেস্ট নেই, তাই ক্ষমতা 50% ধরা হয়েছে।', 'There is no suitable pile load test, so 50% of the capacity is used.');
+      if (!capacity.load_tested) add('load-test', 'note', 'উপযুক্ত পাইল লোড টেস্ট নেই, তাই ক্ষমতা 50% ধরা হয়েছে।', 'There is no suitable pile load test, so 50% of the capacity is used.');
       if (capacity.storeys && capacity.storeys !== i.floors) {
         add('storeys', 'stop',
           `মাটির রিপোর্ট ${capacity.storeys} তলার, কিন্তু এই এস্টিমেট ${i.floors} তলার। শুধু এক তলা এখন বানালেও পাইল পুরো ভবনের জন্য নকশা করতে হবে।`,
@@ -165,7 +171,7 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
   const gross = result.volumes.wallLength * Math.min(i.wallHeight, i.columnHeight - i.slabThickness);
   if ((i.openingArea ?? null) === null && gross > 0) {
     const assumed = Math.round(openingsFromRooms(i) * 100) / 100;
-    add('no-openings', 'fix',
+    add('no-openings', 'note',
       `দরজা-জানালার আয়তন ঘরের সংখ্যা থেকে অনুমান করা হয়েছে: প্রতি তলায় ${assumed} বর্গমিটার (প্রতি ইউনিটে মূল দরজা, ঘরের দরজা ও জানালা, ভেন্টিলেটর)। এটা দেয়াল, ইট, মসলা ও প্লাস্টার থেকে বাদ গেছে। স্থপতির নকশা থেকে আসল আয়তন দিন।`,
       `The door and window area is assumed from the rooms: ${assumed} m² per floor (each flat's main door, room doors and windows, and ventilators). It is taken off the walls, bricks, mortar and plaster. Enter the real area from the architect's drawings.`);
   }
@@ -173,14 +179,14 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
     const all = calculateEstimate({ ...i, wallUnderBeam: Math.min(result.volumes.wallLength, i.beamLength) });
     const extra = result.volumes.wall - all.volumes.wall;
     if (extra > 0.01) {
-      add('beam-walls', 'fix',
+      add('beam-walls', 'note',
         `বিমের নিচের দেয়ালের দৈর্ঘ্য দেওয়া হয়নি, তাই বিমের জায়গায়ও ইট ধরা হয়েছে। সব বিম দেয়ালের ওপর হলে সর্বোচ্চ ${n0(extra)} ঘনমিটার দেয়াল (${n0(result.cost.total - all.cost.total)} টাকা) দুবার ধরা হচ্ছে।`,
         `The length of wall under beams is missing, so bricks are also counted where the beams are. If every beam sits on a wall, up to ${n0(extra)} m³ of wall (BDT ${n0(result.cost.total - all.cost.total)}) is counted twice.`);
     }
   }
   const steelShare = result.cost.total > 0 ? result.cost.byMaterial.steel / result.cost.total : 0;
   if (info.some((x) => x.field.key === 'steelPerM3') && steelShare > 0.2) {
-    add('steel-default', 'fix',
+    add('steel-default', 'note',
       `রড মোট খরচের ${Math.round(steelShare * 100)}%, কিন্তু বিম ও স্ল্যাবের ${i.steelPerM3} কেজি/ঘনমিটার শুধু একটি গড় মান, আর পাইল ও কলামের রড প্রচলিত নিয়মে আন্দাজ করা। প্রকৌশলীর রডের তালিকা থেকে পরিমাণ নিন।`,
       `Steel is ${Math.round(steelShare * 100)}% of the cost, but ${i.steelPerM3} kg/m³ for beams and slabs is only an average, and the pile and column bars follow common rules. Get the quantity from the engineer’s bar schedule.`);
   }
@@ -210,5 +216,6 @@ export function strictIssues({ inputs: i, result, capacity, hasReport, info, def
   if (old) add('old-prices', 'fix', `সেটিংসে ${old}টি দর ${OLD_PRICE_DAYS} দিনের বেশি পুরোনো।`, `${old} rates in Settings are more than ${OLD_PRICE_DAYS} days old.`);
   if (info.length) add('info', 'fix', `${info.length}টি তথ্য নেই বা এখনো নিশ্চিত করা হয়নি।`, `${info.length} values are missing or not confirmed yet.`);
 
-  return out.sort((a, b) => Number(a.level === 'fix') - Number(b.level === 'fix'));
+  const order = { stop: 0, fix: 1, note: 2 };
+  return out.sort((a, b) => order[a.level] - order[b.level]);
 }

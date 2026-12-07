@@ -68,7 +68,7 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
     [],
     ...(issues.length ? [
       [tr('প্রাথমিক হিসাব: আগে এগুলো ঠিক করুন', 'Preliminary: fix these first')],
-      ...issues.map((x) => [x.level === 'stop' ? tr('আগে সমাধান করুন', 'Must be solved') : tr('যাচাই করুন', 'Check'), x.text[lang]]),
+      ...issues.map((x) => [x.level === 'stop' ? tr('আগে সমাধান করুন', 'Must be solved') : x.level === 'note' ? tr('প্রকৌশলীর কাছ থেকে নিন', 'Get from the engineer') : tr('যাচাই করুন', 'Check'), x.text[lang]]),
       [],
     ] : []),
     [tr('মালামাল', 'Material'), tr('পরিমাণ (অপচয়সহ)', 'Quantity (with waste)'), tr('একক', 'Unit'), tr('দর (৳)', 'Rate (৳)'), taka],

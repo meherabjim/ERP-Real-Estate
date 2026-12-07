@@ -514,3 +514,50 @@ describe('the preliminary design', () => {
     expect(preliminaryDesign(i, r, null, 0.508).piles).toBeNull();
   });
 });
+
+describe('materials for each part of the building', () => {
+  it('adds up to the estimate, for any building', async () => {
+    const { materialsByPart } = await import('../src/estimator/boq');
+    for (const i of [base, old, { ...base, floors: 6, units: 2, pileCount: 40, capConcrete: 30 }, { ...base, pileCount: 0, capConcrete: 0 }] as Inputs[]) {
+      const r = calculateEstimate(i);
+      const rows = materialsByPart(i, r);
+      for (const k of ['cement', 'sand', 'stone', 'steel', 'bricks', 'tiles'] as const) {
+        const sum = rows.reduce((a, x) => a + x.amounts[k], 0);
+        expect(sum).toBeCloseTo(r.quantities.net[k] * (1 + i.waste / 100), 6);
+      }
+      expect(rows.reduce((a, x) => a + x.cost, 0)).toBeCloseTo(
+        (['cement', 'sand', 'stone', 'steel', 'bricks', 'tiles'] as const).reduce((a, k) => a + r.quantities.net[k] * (1 + i.waste / 100) * r.cost.rates[k], 0), 4);
+      expect(rows.some((x) => x.id === 'pile')).toBe(i.pileCount > 0);
+    }
+  });
+});
+
+describe('the foundation taken from the soil report', () => {
+  const cap = (strict: number) => ({ complete: true, boreholes: 3, missing: [], strict_kn: strict, design_kn: strict * 2, signed: true, load_tested: false });
+  it('chooses the lowest-cost pile size, with enough piles, and never uses a size the report does not cover', async () => {
+    const { planFromReport } = await import('../src/estimator/design');
+    const { strictIssues, pileCheck } = await import('../src/estimator/strict');
+    const i: Inputs = { ...base, floors: 6, units: 2, rateBoredPile: 1800 };
+    const choices = [
+      { pileDia: 0.457, pileLength: 18.3, capacity: cap(300) },
+      { pileDia: 0.508, pileLength: 18.3, capacity: cap(380) },
+      { pileDia: 0.61, pileLength: 19.8, capacity: { complete: false, boreholes: 3, missing: ['BH-2'] } },
+    ];
+    const plan = planFromReport(i, choices)!;
+    expect(plan).not.toBeNull();
+    const next = { ...i, ...plan.patch };
+    const r = calculateEstimate(next);
+    expect(r.cost.total).toBeCloseTo(plan.total, 6);
+    // Every size the report covers was tried, and none was cheaper.
+    for (const c of choices.slice(0, 2)) {
+      const other = planFromReport(i, [c])!;
+      expect(other.total).toBeGreaterThanOrEqual(plan.total - 1e-6);
+    }
+    expect(plan.patch.pileDia).not.toBe(0.61);
+    const capacity = choices.find((c) => c.pileDia === plan.patch.pileDia)!.capacity as any;
+    expect(pileCheck(next, r, capacity).tooFew).toBe(false);
+    const ids = strictIssues({ inputs: next, result: r, capacity, hasReport: true, info: [], defaults: {}, today: '2026-12-07' }).map((x) => x.id);
+    expect(ids).not.toContain('too-few-piles');
+    expect(planFromReport(i, [choices[2]])).toBeNull();
+  });
+});

@@ -11,9 +11,9 @@
  * - at least 2 piles under each column, 3 pile widths apart, and the cap 150 mm past the piles
  * - concrete 25 MPa, steel 420 MPa, 1.5% steel in columns, loads multiplied by 1.4 for the column size
  */
-import type { Inputs, Result } from './calc';
+import { calculateEstimate, type Inputs, type Result } from './calc';
 import { capSize, columnGrid, pilesPerColumn } from './piling';
-import { floorLoad, ownWeight } from './strict';
+import { floorLoad, ownWeight, type Capacity } from './strict';
 
 export const DESIGN = { extra: 0.1, fc: 25, fy: 420, steel: 0.015, factor: 1.4 };
 
@@ -55,4 +55,34 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
     piles = { perColumn, total, capConcrete };
   }
   return { footprintM2, lengthM, widthM, columnsX, columnsY, columns, load, columnLoad, columnSide, columnSteelKgPerM, piles };
+}
+
+/** One pile size, with the soil report's capacity for it. */
+export interface PileChoice { pileDia: number; pileLength: number; capacity: Capacity | null | undefined }
+
+/**
+ * The foundation taken from the soil report: for every bored pile size the report covers, the preliminary design gives
+ * the piles under each column, the pile caps and the column size, and the one with the lowest total cost is chosen.
+ * It runs twice, because the columns and caps change the building's weight a little. Null if the report covers no size.
+ */
+export function planFromReport(i: Inputs, choices: PileChoice[]): { patch: Inputs; total: number; perPileKn: number } | null {
+  let best: { patch: Inputs; total: number; perPileKn: number } | null = null;
+  for (const c of choices) {
+    const perPileKn = c.capacity?.complete ? c.capacity.strict_kn ?? 0 : 0;
+    if (perPileKn <= 0) continue;
+    const size = { pileType: 'bored', pileShape: 'round', pileDia: c.pileDia, pileLength: c.pileLength };
+    let next: Inputs = { ...i, ...size };
+    let patch: Inputs = size;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const d = preliminaryDesign(next, calculateEstimate(next), perPileKn, c.pileDia);
+      patch = {
+        ...size, columnCount: d.columns, columnWidth: Math.min(1, d.columnSide), columnDepth: Math.min(1, d.columnSide),
+        pileCount: d.piles!.total, capConcrete: Math.ceil(d.piles!.capConcrete * 10) / 10,
+      };
+      next = { ...i, ...patch };
+    }
+    const total = calculateEstimate(next).cost.total;
+    if (!best || total < best.total) best = { patch, total, perPileKn };
+  }
+  return best;
 }

@@ -65,10 +65,10 @@ export default function Estimates() {
                     <p className="text-sm text-muted">
                       {tr('প্রতি বর্গফুট', 'Per sq ft')} {wholeMoney(e.result.cost.perSqft)} · {formatNumber(e.result.volumes.area.sqft)} {tr('বর্গফুট', 'sq ft')}
                     </p>
-                    {e.issues.length > 0 && (
+                    {e.issues.some((x) => x.level !== 'note') && (
                       <p className="mt-2">
                         <Badge tone={e.issues.some((x) => x.level === 'stop') ? 'bad' : 'warn'}>
-                          {tr(`প্রাথমিক হিসাব: ${e.issues.length}টি বিষয় দেখতে হবে`, `Preliminary: ${e.issues.length} points to check`)}
+                          {tr(`প্রাথমিক হিসাব: ${e.issues.filter((x) => x.level !== 'note').length}টি বিষয় দেখতে হবে`, `Preliminary: ${e.issues.filter((x) => x.level !== 'note').length} points to check`)}
                         </Badge>
                       </p>
                     )}

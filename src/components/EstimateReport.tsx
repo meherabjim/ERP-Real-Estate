@@ -8,6 +8,7 @@ import type { InfoItem } from '../estimator/inputs';
 import { brickCheck, floorLoad, ownWeight, pileCheck, type Capacity, type Issue } from '../estimator/strict';
 import { boughtAmount, partNote, partTitle } from './CostPart';
 import { PilingTables } from './PilingEstimate';
+import { MaterialsTable } from './MaterialsByPart';
 import { costName, elementIds, ELEMENTS, inputText, materialIds, MATERIALS, NOT_INCLUDED, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
 import { useCompany } from '../lib/company';
 import { formatDate, formatNumber, today } from '../lib/format';
@@ -37,6 +38,8 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
   const whole = (n: number) => formatNumber(Math.round(n));
   const piles = pileCheck(inputs, r, capacity);
   const stops = issues.filter((x) => x.level === 'stop').length;
+  const problems = issues.filter((x) => x.level !== 'note');
+  const notes = issues.filter((x) => x.level === 'note');
   const pending = new Set(info.map((x) => x.field.key));
   const { removed } = r.volumes;
   const p = part === 'building' ? null : partEstimate(inputs, part, built);
@@ -72,6 +75,11 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
     [tr('প্রকৌশলীর দেওয়া মোট লোড', 'Total load from the engineer'), inputs.buildingLoad === null ? tr('দেওয়া হয়নি', 'Not entered') : `${whole(inputs.buildingLoad)} ${kn}`],
     [tr('যাচাইয়ে ধরা লোড', 'Load used for this check'), `${whole(piles.load)} ${kn}`],
     [tr('প্রতি পাইলের কড়া মান', 'Strict value per pile'), capacity?.complete ? `${formatNumber(capacity.strict_kn!)} ${kn}` : tr('জানা নেই', 'Not known')],
+    ...(capacity?.complete ? [
+      [tr('রিপোর্টের সবচেয়ে কম মানের বোরহোল', 'Weakest borehole in the report'), `${capacity.lowest_borehole ?? '—'}: ${formatNumber(capacity.design_kn!)} ${kn}`] as [string, string],
+      [tr('নিরাপত্তা গুণক ও লোড টেস্ট', 'Safety factor and load test'), `FS ${capacity.fs_stated ?? capacity.fs_used}${capacity.load_tested ? '' : tr('; লোড টেস্ট নেই, তাই 50%', '; no load test, so 50%')}`] as [string, string],
+      [tr('পাইল লাগবে', 'Piles needed'), tr(`কমপক্ষে ${piles.atLeast}টি; এস্টিমেটে ${inputs.pileCount}টি`, `at least ${piles.atLeast}; the estimate has ${inputs.pileCount}`)] as [string, string],
+    ] : []),
     [tr('1 ঘনমিটার দেয়ালে', 'In 1 m³ of wall'), tr(
       `${whole(bricksPerM3(inputs))}টি ইট; ইট ও মসলা মিলে ${brickCheck(inputs).filled.toFixed(2)} ${m3}`,
       `${whole(bricksPerM3(inputs))} bricks; bricks and mortar fill ${brickCheck(inputs).filled.toFixed(2)} ${m3}`)],
@@ -166,22 +174,27 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
         <p className="mt-2 break-inside-avoid"><b>{tr('এই খরচে যা নেই', 'Not included in this cost')}:</b> {NOT_INCLUDED[lang]}</p>
       </Section>
 
+      <Section n={2 + o} title={tr('কোন কাজে কত মালামাল', 'Materials for each part')}>
+        <MaterialsTable inputs={inputs} result={r} />
+        <p className="mt-1 text-xs text-muted">{tr(`${inputs.waste}% অপচয়সহ। মোট সারিতে সিমেন্ট ও ইট পূর্ণ সংখ্যায়।`, `With ${inputs.waste}% waste. The total row rounds cement and bricks up.`)}</p>
+      </Section>
+
       {pl > 0 && (
-        <Section n={2 + o} title={tr('পাইলিংয়ের হিসাব', 'Piling estimate')}>
+        <Section n={3 + o} title={tr('পাইলিংয়ের হিসাব', 'Piling estimate')}>
           <PilingTables inputs={inputs} result={r} print />
         </Section>
       )}
 
-      <Section n={2 + o + pl} title={stops
-        ? tr(`নির্মাণের আগে যা লাগবে: ${stops}টি জরুরি, ${issues.length - stops}টি যাচাই`, `Needed before construction: ${stops} must be solved, ${issues.length - stops} to check`)
-        : tr(`যাচাই করতে হবে: ${issues.length}টি`, `To check: ${issues.length}`)}>
-        {issues.length === 0
+      <Section n={3 + o + pl} title={stops
+        ? tr(`নির্মাণের আগে যা লাগবে: ${stops}টি জরুরি, ${problems.length - stops}টি যাচাই`, `Needed before construction: ${stops} must be solved, ${problems.length - stops} to check`)
+        : tr(`যাচাই করতে হবে: ${problems.length}টি`, `To check: ${problems.length}`)}>
+        {problems.length === 0
           ? <p>{tr('এই যাচাইয়ে কোনো সমস্যা পাওয়া যায়নি। এতে নকশা নিরাপদ প্রমাণ হয় না, প্রকৌশলীর অনুমোদন লাগবেই।', 'These checks found no problems. This does not prove that the design is safe. The engineer’s approval is still needed.')}</p>
           : (
             <table className="table">
               <thead><tr><th>{tr('অবস্থা', 'Status')}</th><th>{tr('কী লাগবে', 'What is needed')}</th><th>{tr('কে দেবেন', 'From whom')}</th></tr></thead>
               <tbody>
-                {issues.map((x) => (
+                {problems.map((x) => (
                   <tr key={x.id}>
                     <td className={`whitespace-nowrap font-semibold ${x.level === 'stop' ? 'text-bad' : 'text-warn'}`}>{x.level === 'stop' ? tr('জরুরি', 'Must solve') : tr('যাচাই', 'Check')}</td>
                     <td><b>{HELP[x.id].title[lang]}.</b> {x.text[lang]}</td>
@@ -191,10 +204,18 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
               </tbody>
             </table>
           )}
+        {notes.length > 0 && (
+          <div className="mt-3 break-inside-avoid">
+            <p className="font-semibold">{tr('প্রকৌশলীর কাছ থেকে নেবেন (ততক্ষণ হিসাবে নিরাপদ দিকের মান ধরা আছে)', 'To get from the engineer (until then the estimate uses values on the safe side)')}</p>
+            <ul className="mt-1 list-disc ps-5">
+              {notes.map((x) => <li key={x.id}><b>{HELP[x.id].title[lang]}.</b> {x.text[lang]}</li>)}
+            </ul>
+          </div>
+        )}
       </Section>
 
       <div className="grid grid-cols-2 items-start gap-5">
-        <Section n={3 + o + pl} title={tr('আয়তন (অপচয় ছাড়া)', 'Volumes (before waste)')} together>
+        <Section n={4 + o + pl} title={tr('আয়তন (অপচয় ছাড়া)', 'Volumes (before waste)')} together>
           <table className="table">
             <tbody>
               {elementIds.map((id) => <tr key={id}><td>{ELEMENTS[id][lang]}</td><td className="num">{formatNumber(r.volumes.concrete[id])} {m3}</td></tr>)}
@@ -205,7 +226,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
             </tbody>
           </table>
         </Section>
-        <Section n={4 + o + pl} title={tr('কাজের দিন', 'Working days')} together>
+        <Section n={5 + o + pl} title={tr('কাজের দিন', 'Working days')} together>
           <table className="table">
             <thead><tr><th>{tr('কাজ', 'Task')}</th><th className="num">{tr('দিন', 'Days')}</th><th className="num">{tr('জনবল', 'Crew')}</th><th className="num">{tr('জন-দিন', 'Person-days')}</th></tr></thead>
             <tbody>{r.labour.rows.map((x) => <tr key={x.task}><td>{TASKS[x.task][lang]}</td><td className="num">{x.days}</td><td className="num">{x.crew}</td><td className="num">{formatNumber(x.personDays)}</td></tr>)}</tbody>
@@ -220,7 +241,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       </div>
 
       {!p && (
-      <Section n={5 + pl} title={tr('কোন খাতে কত খরচ', 'Where the money goes')} together>
+      <Section n={6 + pl} title={tr('কোন খাতে কত খরচ', 'Where the money goes')} together>
         <ul className="report-money grid grid-flow-col gap-x-8 gap-y-1" style={{ gridTemplateRows: `repeat(${Math.ceil((materialIds.length + 1 + (cost.pilingWork > 0 ? 1 : 0)) / 2)}, auto)` }}>
           {[...materialIds.map((id) => [MATERIALS[id].name[lang], cost.byMaterial[id]] as const),
             [tr(`শ্রমিক ও অন্যান্য (${inputs.labourPct}%)`, `Labour and other (${inputs.labourPct}%)`), cost.labour] as const,
@@ -242,7 +263,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       </Section>
       )}
 
-      <Section n={6 + pl} title={tr('যাচাইয়ের হিসাব', 'How this was checked')}>
+      <Section n={7 + pl} title={tr('যাচাইয়ের হিসাব', 'How this was checked')}>
         <dl className="grid grid-cols-3 gap-x-5 gap-y-2">
           {checks.map(([name, value]) => <div key={name}><dt className="text-muted">{name}</dt><dd className="font-semibold">{value}</dd></div>)}
         </dl>
@@ -252,7 +273,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
         )}</p>
       </Section>
 
-      <Section n={7 + pl} title={tr('ব্যবহৃত মান', 'Values used')}>
+      <Section n={8 + pl} title={tr('ব্যবহৃত মান', 'Values used')}>
         <p className="mb-2 break-after-avoid text-xs text-muted">{tr('* মানে তথ্যটি নেই, অথবা ডিফল্ট মান এখনো নিশ্চিত করা হয়নি।', '* means the value is missing, or is a default that nobody has confirmed yet.')}</p>
         <div className="report-values columns-3 gap-4">
           {SECTIONS.map((s) => (

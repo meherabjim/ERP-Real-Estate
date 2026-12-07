@@ -69,7 +69,7 @@ await group('an admin uploads the real PDFs on the estimate page, without a proj
   await dlg(A).locator('input:not([type=file])').fill('Ibrahimpur'); await btn(A, 'Upload').click();
   await A.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 60000 }); await A.waitForTimeout(2500);
   let t = await text(A);
-  ok('the report is selected and its capacity is used', (await A.locator('#est-soil option:checked').innerText()).includes('Ibrahimpur') && !t.includes('No soil report is selected') && /261\.5|16 piles are not enough|lowest borehole/i.test(t), t.slice(600, 2600));
+  ok('the report is selected and its capacity is used', (await A.locator('#est-soil option:checked').innerText()).includes('Ibrahimpur') && !t.includes('No soil report is selected') && t.includes('Total piles') && !t.includes('are not enough'), t.slice(600, 2600));
   ok('the page has no extra text or mixed language', !EXTRA.test(t) && !bangla(t), t.match(EXTRA)?.[0] || bangla(t));
   await A.screenshot({ path: 'vf-estimate.png', fullPage: true });
   await A.getByRole('link', { name: 'Open report' }).click(); await A.waitForTimeout(3000); t = await text(A);

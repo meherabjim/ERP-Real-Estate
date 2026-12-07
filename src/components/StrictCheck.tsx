@@ -36,6 +36,9 @@ export function StrictCheck({ issues, inputs, result, capacity, report, goTo, li
   const { tr, lang } = useApp();
   const navigate = useNavigate();
   const stops = issues.filter((x) => x.level === 'stop').length;
+  const checks = issues.filter((x) => x.level === 'fix').length;
+  // Values only the engineer can give. The estimate uses the safe side until then, so they are not counted as problems.
+  const notes = issues.filter((x) => x.level === 'note');
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('erp:hide-checks') === '1'; } catch { return false; } });
   // The things to check stay folded until asked for, so the ones that block the work stand out.
   const [showChecks, setShowChecks] = useState(false);
@@ -77,6 +80,39 @@ export function StrictCheck({ issues, inputs, result, capacity, report, goTo, li
     );
   }
 
+  const card = (x: Issue) => {
+    const help = HELP[x.id];
+    const stop = x.level === 'stop';
+    const Icon = ICONS[help.who];
+    return (
+      <li key={x.id} className={`mb-4 min-w-0 break-inside-avoid rounded-xl border border-t-4 border-line p-4 text-sm ${stop ? 'border-t-bad' : x.level === 'note' ? 'border-t-line' : 'border-t-gold'}`}>
+        <p className="mb-1.5 flex items-center gap-1.5 text-xs text-muted"><Icon size={15} className="shrink-0" aria-hidden />{WHO[help.who][lang]}</p>
+        <p className="flex items-start gap-2 text-base font-semibold">
+          {stop ? <ShieldAlert size={19} className="mt-0.5 shrink-0 text-bad" aria-label={tr('আগে সমাধান করুন', 'Must be solved')} />
+          : x.level === 'note' ? <HardHat size={19} className="mt-0.5 shrink-0 text-muted" aria-label={tr('প্রকৌশলীর কাছ থেকে নিন', 'Get from the engineer')} />
+          : <TriangleAlert size={19} className="mt-0.5 shrink-0 text-warn" aria-label={tr('যাচাই করুন', 'Check')} />}
+          {help.title[lang]}
+        </p>
+        <p className="mt-1 text-muted">{help.action[lang]}</p>
+        {fix(x.id) && <div className="mt-3">{fix(x.id)}</div>}
+        <div className="mt-1 flex flex-wrap items-start gap-x-4">
+          {/* This warning is about safety, so it is always shown in full. */}
+          <details className="group min-w-0 flex-1 basis-40" open={x.id === 'too-few-piles'}>
+            <summary className="flex min-h-9 list-none items-center gap-1 text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+              {tr('বিস্তারিত', 'Details')}<ChevronDown size={15} className="transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <p className="pb-1">{x.text[lang]}</p>
+          </details>
+          {!QUICK[x.id] && x.id !== 'no-report' && !(onRates && help.target === 'rates') && (help.field || (help.target && (help.target !== 'report' || report))) && (
+            <button type="button" className="inline-flex min-h-9 items-center gap-1 font-medium text-accent hover:underline" onClick={() => open(help)}>
+              {help.target === 'report' ? tr('রিপোর্ট খুলুন', 'Open the report') : tr('এখানে যান', 'Go there')}<ArrowRight size={15} aria-hidden />
+            </button>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   const facts: [string, string][] = [
     [tr('কংক্রিট ও দেয়ালের ওজন (পাইল ছাড়া)', 'Weight of concrete and walls, without piles'), `${whole(ownWeight(result))} ${kn}`],
     [tr('মানুষ, আসবাব ও ফিনিশিং (অনুমান)', 'People, furniture and finishes (assumed)'), `${whole(floorLoad(inputs, result))} ${kn}`],
@@ -101,57 +137,34 @@ export function StrictCheck({ issues, inputs, result, capacity, report, goTo, li
       )}
     >
       {hidden && issues.length > 0 ? (
-        <p className="text-sm text-muted">{tr(`${stops}টি আগে সমাধান করতে হবে, ${issues.length - stops}টি যাচাই বাকি। দেখতে "দেখান" চাপুন। প্রিন্টে সবগুলো থাকে।`, `${stops} must be solved first and ${issues.length - stops} still need checking. Press "Show" to see them. They are always in the printout.`)}</p>
+        <p className="text-sm text-muted">{tr(`${stops}টি আগে সমাধান করতে হবে, ${checks}টি যাচাই বাকি। দেখতে "দেখান" চাপুন। প্রিন্টে সবগুলো থাকে।`, `${stops} must be solved first and ${checks} still need checking. Press "Show" to see them. They are always in the printout.`)}</p>
       ) : (
       <>
-      {issues.length > 0 ? (
+      {stops + checks > 0 ? (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3">
             <Count icon={ShieldAlert} tone="bad" n={stops} text={tr('আগে সমাধান করতে হবে', 'must be solved first')} />
-            <Count icon={TriangleAlert} tone="warn" n={issues.length - stops} text={tr('যাচাই করতে হবে', 'to check')} />
+            <Count icon={TriangleAlert} tone="warn" n={checks} text={tr('যাচাই করতে হবে', 'to check')} />
           </div>
           <p className="mb-4 text-sm text-muted">{tr('নিচে আসল মান দিন। ঠিক মান দিলে সেই সতর্কতা নিজে থেকেই চলে যাবে। অ্যাপ কোনো মান আন্দাজ করে না।', 'Enter the real values below. Each warning goes away once its value is right. The app never guesses a value.')}</p>
         </>
       ) : <Notice>{tr('এই যাচাইয়ে কোনো সমস্যা পাওয়া যায়নি। এতে নকশা নিরাপদ প্রমাণ হয় না, প্রকৌশলীর অনুমোদন লাগবেই।', 'These checks found no problems. This does not prove that the design is safe. The engineer’s approval is still needed.')}</Notice>}
       {/* Columns, not a grid, so a short card leaves no empty space beside a long one. */}
       <ul className="gap-4 md:columns-2 xl:columns-3">
-        {issues.filter((x) => x.level === 'stop' || showChecks).map((x) => {
-          const help = HELP[x.id];
-          const stop = x.level === 'stop';
-          const Icon = ICONS[help.who];
-          return (
-            <li key={x.id} className={`mb-4 min-w-0 break-inside-avoid rounded-xl border border-t-4 border-line p-4 text-sm ${stop ? 'border-t-bad' : 'border-t-gold'}`}>
-              <p className="mb-1.5 flex items-center gap-1.5 text-xs text-muted"><Icon size={15} className="shrink-0" aria-hidden />{WHO[help.who][lang]}</p>
-              <p className="flex items-start gap-2 text-base font-semibold">
-                {stop ? <ShieldAlert size={19} className="mt-0.5 shrink-0 text-bad" aria-label={tr('আগে সমাধান করুন', 'Must be solved')} />
-                  : <TriangleAlert size={19} className="mt-0.5 shrink-0 text-warn" aria-label={tr('যাচাই করুন', 'Check')} />}
-                {help.title[lang]}
-              </p>
-              <p className="mt-1 text-muted">{help.action[lang]}</p>
-              {fix(x.id) && <div className="mt-3">{fix(x.id)}</div>}
-              <div className="mt-1 flex flex-wrap items-start gap-x-4">
-                {/* This warning is about safety, so it is always shown in full. */}
-                <details className="group min-w-0 flex-1 basis-40" open={x.id === 'too-few-piles'}>
-                  <summary className="flex min-h-9 list-none items-center gap-1 text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
-                    {tr('বিস্তারিত', 'Details')}<ChevronDown size={15} className="transition-transform group-open:rotate-180" aria-hidden />
-                  </summary>
-                  <p className="pb-1">{x.text[lang]}</p>
-                </details>
-                {!QUICK[x.id] && x.id !== 'no-report' && !(onRates && help.target === 'rates') && (help.field || (help.target && (help.target !== 'report' || report))) && (
-                  <button type="button" className="inline-flex min-h-9 items-center gap-1 font-medium text-accent hover:underline" onClick={() => open(help)}>
-                    {help.target === 'report' ? tr('রিপোর্ট খুলুন', 'Open the report') : tr('এখানে যান', 'Go there')}<ArrowRight size={15} aria-hidden />
-                  </button>
-                )}
-              </div>
-            </li>
-          );
-        })}
+        {issues.filter((x) => x.level === 'stop' || (showChecks && x.level === 'fix')).map(card)}
       </ul>
-      {issues.length - stops > 0 && (
+      {checks + notes.length > 0 && (
         <button type="button" className="btn mt-4" aria-expanded={showChecks} onClick={() => setShowChecks((v) => !v)}>
           <ChevronDown size={16} className={showChecks ? 'rotate-180' : ''} aria-hidden />
-          {showChecks ? tr('যাচাইয়ের বিষয়গুলো লুকান', 'Hide the things to check') : tr(`যাচাই করার ${issues.length - stops}টি বিষয় দেখুন`, `Show ${issues.length - stops} things to check`)}
+          {showChecks ? tr('যাচাইয়ের বিষয়গুলো লুকান', 'Hide the things to check') : checks ? tr(`যাচাই করার ${checks}টি বিষয় দেখুন`, `Show ${checks} things to check`) : tr(`প্রকৌশলীর কাছ থেকে নেওয়ার ${notes.length}টি তথ্য দেখুন`, `Show ${notes.length} values to get from the engineer`)}
         </button>
+      )}
+      {showChecks && notes.length > 0 && (
+        <section className="mt-5">
+          <h3 className="font-semibold">{tr(`প্রকৌশলীর কাছ থেকে নেবেন: ${notes.length}টি`, `To get from the engineer: ${notes.length}`)}</h3>
+          <p className="mb-3 text-sm text-muted">{tr('এগুলো সমস্যা নয়। প্রকৌশলীর মান না আসা পর্যন্ত হিসাবে নিরাপদ দিকের মান ধরা আছে।', 'These are not problems. Until the engineer gives them, the estimate uses values on the safe side.')}</p>
+          <ul className="gap-4 md:columns-2 xl:columns-3">{notes.map(card)}</ul>
+        </section>
       )}
 
       </>

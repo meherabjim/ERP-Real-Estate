@@ -22,9 +22,11 @@ import type { SoilReport } from '../soil/model';
 import EstimateReport from '../components/EstimateReport';
 import RatesDialog from '../components/RatesDialog';
 import PilingEstimate from '../components/PilingEstimate';
+import MaterialsByPart from '../components/MaterialsByPart';
 import PreliminaryDesign from '../components/PreliminaryDesign';
 import CostChart from '../components/CostChart';
-import { PileOptions, RateSources, SoilFacts, StrictCheck, type RateRow, type ReportSummary } from '../components/StrictCheck';
+import { PILE_LENGTHS, PILE_SIZES, PileOptions, RateSources, SoilFacts, StrictCheck, type RateRow, type ReportSummary } from '../components/StrictCheck';
+import { planFromReport } from '../estimator/design';
 import { ActionButton, Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 import { StatusBadge } from './Config';
 
@@ -117,6 +119,29 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const design = useData(project ? `structure-${project}` : null, async (b) => (await b.select<GateSign>('build_gate_signs', { eq: { project_id: project, gate: 'structure' } }))[0]?.design ?? null).data ?? null;
   const designMatches = design !== null && inputs.pileCount === design.pile_count && inputs.pileType === design.pile_type
     && Math.abs(inputs.pileDia - design.diameter_m) < 0.001 && Math.abs(inputs.pileLength - design.length_m) < 0.01;
+  // Choosing a soil report sets the foundation from it: the lowest-cost bored pile size the report covers, the piles under
+  // each column, the pile caps and the column size. A design signed at step 6 of the project always comes first.
+  const [planFor, setPlanFor] = useState<string | null>(null);
+  const sizes = PILE_LENGTHS.flatMap(([, pileLength]) => PILE_SIZES.map(([, pileDia]) => ({ pileDia, pileLength })));
+  const plan = useData(planFor ? `soil-plan-${planFor}` : null, (b) => Promise.all(sizes.map(async (s) => ({
+    ...s, capacity: await loadCapacity(b, planFor!, { ...inputs, pileType: 'bored', ...s }),
+  }))));
+  useEffect(() => {
+    if (!planFor || !plan.data) return;
+    setPlanFor(null);
+    if (design) return;
+    const best = planFromReport(inputs, plan.data);
+    if (!best) {
+      notify(tr('এই রিপোর্টে কোনো বোরড পাইলের মাপের পুরো মান নেই, তাই পাইল বসানো যায়নি। রিপোর্টটি খুলে দেখুন।', 'The report has no complete values for any bored pile size, so the piles could not be set. Open the report to check it.'), 'bad');
+      return;
+    }
+    changeInputs(best.patch);
+    notify(tr(`মাটির রিপোর্ট থেকে বসানো হয়েছে: ${best.patch.pileCount}টি পাইল (${Math.round(best.patch.pileDia * 1000)} মিমি × ${best.patch.pileLength} মিটার), পাইল ক্যাপ ও কলামের মাপ।`,
+      `Set from the soil report: ${best.patch.pileCount} piles (${Math.round(best.patch.pileDia * 1000)} mm × ${best.patch.pileLength} m), the pile caps and the column size.`));
+  // Runs once when the report's values arrive.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planFor, plan.data]);
+  const chooseSoil = (id: string) => { setDraft((d) => ({ ...d, soil: id })); setPlanFor(id || null); };
   const issues = useMemo(
     () => strictIssues({ inputs, result, capacity, hasReport: Boolean(soil), info, defaults, today: today(), confirmed }),
     [inputs, result, capacity, soil, info, defaults, confirmed],
@@ -269,7 +294,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           <div className="sm:col-span-2">
             <label htmlFor="est-soil" className="mb-1 block text-sm font-medium">{tr('মাটির রিপোর্ট', 'Soil report')}</label>
             <div className="flex flex-wrap gap-2">
-              <select id="est-soil" className="input min-w-0 flex-1 basis-60" value={soil} onChange={(e) => setDraft((d) => ({ ...d, soil: e.target.value }))}>
+              <select id="est-soil" className="input min-w-0 flex-1 basis-60" value={soil} onChange={(e) => chooseSoil(e.target.value)}>
                 {reportOptions}
               </select>
               {uploadButton}
@@ -288,6 +313,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
 
       <PilingEstimate inputs={inputs} result={result} />
 
+      <MaterialsByPart inputs={inputs} result={result} />
+
       <StrictCheck issues={issues} inputs={inputs} result={result} capacity={capacity} report={soil} goTo={goTo}
         limits={defaults} onRates={onRates}
         onFix={(key, value) => {
@@ -298,7 +325,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         chooseReport={(
           <div className="flex flex-wrap gap-2">
             {choices.length > 0 && (
-              <select className="input min-w-0 flex-1 basis-52" aria-label={tr('এই জমির মাটির রিপোর্ট', 'Soil report for this site')} value={soil} onChange={(e) => setDraft((d) => ({ ...d, soil: e.target.value }))}>
+              <select className="input min-w-0 flex-1 basis-52" aria-label={tr('এই জমির মাটির রিপোর্ট', 'Soil report for this site')} value={soil} onChange={(e) => chooseSoil(e.target.value)}>
                 {reportOptions}
               </select>
             )}
@@ -383,7 +410,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       {asking === 'soil' && (
         <SoilUpload
           project={project} projects={projects} onClose={() => setAsking(null)}
-          onDone={(report) => { setDraft((d) => ({ ...d, soil: report })); setAsking(null); }}
+          onDone={(report) => { chooseSoil(report); setAsking(null); }}
         />
       )}
       {asking === 'percents' && (

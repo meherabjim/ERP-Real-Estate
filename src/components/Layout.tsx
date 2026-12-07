@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, HardHat, History, Settings2, Layers, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
+  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import type { RoleDefault } from '../lib/models';
@@ -47,7 +47,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     ]],
     [tr('নির্মাণ ও টাকা', 'Building and money'), [
       ['/construction', HardHat, tr('নির্মাণ ব্যবস্থাপনা', 'Construction'), user.modules.includes('construction')],
-      ['/soil', Layers, tr('মাটির রিপোর্ট', 'Soil reports'), user.modules.includes('construction')],
+      // Soil reports have no list of their own here: each one belongs to one project or site, and is opened from its estimate.
       ['/estimates', Calculator, tr('ভবনের এস্টিমেট', 'Building estimates'), user.modules.includes('construction')],
       ['/property', Building, tr('ফ্ল্যাট ও ভাড়া', 'Flats and rent'), admin],
       ['/payments', Wallet, tr('পেমেন্ট', 'Payments'), true],
