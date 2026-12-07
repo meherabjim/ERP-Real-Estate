@@ -236,7 +236,7 @@ await group('personal details are masked for admins too', async () => {
   await A.getByRole('button', { name: 'Test Owner 02: edit permissions' }).click();
   ok('and those are the only roles to choose from', (await dlg(A).locator('select').first().locator('option').allInnerTexts()).sort().join() === 'User', (await dlg(A).locator('select').first().locator('option').allInnerTexts()).join());
   await A.keyboard.press('Escape'); await A.waitForTimeout(600);
-  await go(A, 'people'); await A.locator('main button', { hasText: 'Test Owner 02' }).click(); await A.waitForTimeout(1500);
+  await go(A, 'customers'); await A.locator('main button', { hasText: 'Test Owner 02' }).click(); await A.waitForTimeout(1500);
   ok('the details page starts masked', full(await main(A)) === 0 && (await main(A)).includes('****7890'));
   await A.getByRole('button', { name: 'NID: show in full' }).click();
   await dlg(A).getByRole('button', { name: 'View', exact: true }).click(); await A.waitForTimeout(800);
@@ -253,9 +253,9 @@ await group('personal details are masked for admins too', async () => {
 
 await group('the admin sees who opened an account, and one person’s dashboard', async () => {
   ok('there is no user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 0);
-  await go(A, 'dashboards');
+  await go(A, 'customers');
   const t = await main(A);
-  ok('the list shows who opened an account, and nothing else', t.includes('Who opened an account') && t.includes('Test Owner 02') && t.includes('Opened') && !t.includes('dashboard') && !/Investor\b(?! documents)|Contractor|Tenant/.test(t), t);
+  ok('the customers list shows everyone who opened an account, in short', t.includes('Customers') && t.includes('Test Owner 02') && t.includes('****7890') && full(t) === 0 && !t.includes('dashboard') && !/Investor\b(?! documents)|Contractor|Tenant/.test(t), t);
   await A.screenshot({ path: `${SHOTS}/dashboards.png`, fullPage: true });
   await go(A, 'users'); await A.waitForTimeout(800);
   const opened = Date.now();

@@ -84,8 +84,7 @@ export default function Applications() {
 
               {creating && isStaff && owners.length === 0 && (
                 <Notice tone="warn" className="mt-4">
-                  {tr('আগে "জমির মালিক" পাতায় মালিকের অ্যাকাউন্ট খুলে ফোন যাচাই করুন।', 'First create the owner’s account on the Landowners page and verify their phone.')}{' '}
-                  <Link to="/people" className="text-accent underline">{tr('জমির মালিক', 'Landowners')}</Link>
+                  {tr('জমির মালিক নিজে অ্যাকাউন্ট খুলে আবেদন করবেন।', 'Landowners open their own account and apply.')}
                 </Notice>
               )}
               {creating && (!isStaff || owners.length > 0) && (

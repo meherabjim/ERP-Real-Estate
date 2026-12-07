@@ -57,6 +57,34 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
   return { footprintM2, lengthM, widthM, columnsX, columnsY, columns, load, columnLoad, columnSide, columnSteelKgPerM, piles };
 }
 
+/**
+ * What one bored pile carries when there is no soil report yet, kN: 10 kPa of safe skin friction over the pile's side.
+ * This is on the low side for Dhaka's soils [VERIFY with the soil report], so the estimate does not come out too cheap.
+ */
+export function assumedPileKn(i: Inputs): number {
+  return Math.round(10 * Math.PI * i.pileDia * i.pileLength);
+}
+
+/** The values the estimate works out itself, the way an engineer sizes the building first. */
+export const AUTO_KEYS = ['columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete'] as const;
+
+/**
+ * The columns, piles and pile caps for these inputs: worked out again whenever the floors, flats or sizes change, so
+ * 1 floor and 10 floors each get their own foundation. Two passes, because the columns and caps add a little weight.
+ */
+export function autoFoundation(i: Inputs, perPileKn: number): Inputs {
+  let patch: Inputs = {};
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = { ...i, ...patch };
+    const d = preliminaryDesign(next, calculateEstimate(next), perPileKn, i.pileDia);
+    patch = {
+      columnCount: d.columns, columnWidth: Math.min(1, d.columnSide), columnDepth: Math.min(1, d.columnSide),
+      pileCount: d.piles!.total, capConcrete: Math.ceil(d.piles!.capConcrete * 10) / 10,
+    };
+  }
+  return patch;
+}
+
 /** One pile size, with the soil report's capacity for it. */
 export interface PileChoice { pileDia: number; pileLength: number; capacity: Capacity | null | undefined }
 

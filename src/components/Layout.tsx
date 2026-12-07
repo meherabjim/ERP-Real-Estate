@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, Building, Calculator, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserPlus, UserRound, Users, Wallet, X, type LucideIcon,
+  BarChart3, Bell, Building, Calculator, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import type { RoleDefault } from '../lib/models';
@@ -41,7 +41,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     ]],
     [tr('জমি ও প্রকল্প', 'Land and projects'), [
       ['/applications', FileText, tr('জমির আবেদন', 'Land applications'), land],
-      ['/people', Users, admin ? tr('গ্রাহক ও পরিচয়', 'Customers and identity') : tr('জমির মালিক', 'Landowners'), admin || (land && user.role === 'staff')],
+      ['/customers', Users, tr('গ্রাহক', 'Customers'), admin],
       ['/projects', FolderKanban, tr('প্রকল্প', 'Projects'), true],
     ]],
     [tr('নির্মাণ ও টাকা', 'Building and money'), [
@@ -54,7 +54,6 @@ export default function Layout({ children }: { children: ReactNode }) {
     ]],
     [tr('পরিচালনা', 'Administration'), [
       ['/users', ShieldCheck, tr('ব্যবহারকারী ও অনুমতি', 'Users & permissions'), admin],
-      ['/dashboards', UserPlus, tr('যারা অ্যাকাউন্ট খুলেছেন', 'Who opened an account'), admin],
       ['/config', Settings2, tr('সেটিংস', 'Settings'), admin],
       ['/audit', History, tr('অডিট লগ', 'Audit log'), admin],
     ]],

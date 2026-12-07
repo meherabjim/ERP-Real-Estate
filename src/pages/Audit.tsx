@@ -127,8 +127,8 @@ function useWords() {
     const out: { name: string; from: string; to: string }[] = [];
     for (const column of Object.keys(r.new_value ?? r.old_value ?? {})) {
       if (HIDDEN.includes(column)) continue;
-      // A new or deleted record shows text only in the language being used. An edit shows both.
-      if (r.action !== 'UPDATE' && column.endsWith(lang === 'bn' ? '_en' : '_bn')) continue;
+      // Text is shown only in the language being used, so the page never mixes the two.
+      if (column.endsWith(lang === 'bn' ? '_en' : '_bn')) continue;
       const before = r.old_value?.[column];
       const after = r.new_value?.[column];
       const isGroup = (x: unknown) => x !== null && typeof x === 'object' && !Array.isArray(x);

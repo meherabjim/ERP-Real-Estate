@@ -1,6 +1,6 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
 // Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
-// This version checks migrations 2700 and 2800: a soil report without a project belongs to one estimate, a landowner can add a soil report,
+// This version checks migrations 2700 to 2900 (2900: users can read a published project's soil report that the admin shows): a soil report without a project belongs to one estimate, a landowner can add a soil report,
 // the engineer's bars in an estimate, steel by bar size in construction, and deleting users (nobody is deleted by the update). Only the estimate fields, document types, construction items
 // and the audit log may change, nothing is lost, everyone keeps the same role and permissions, and estimates stay as they were.
 import { writeFileSync } from 'node:fs';
@@ -63,6 +63,8 @@ for (const name of ['real']) {
     expect(await keys('document_types', ['soil_test'])).toEqual(['soil_test']);
     expect(await keys('estimator_inputs', ['pileBarMm', 'columnTieAt'])).toEqual(['columnTieAt', 'pileBarMm']);
     expect((await db.query<any>('select count(*)::int as n from public.profiles where deleted_at is not null')).rows[0].n).toBe(0);
+    // 2900: every soil report stays private until the admin shows it.
+    expect((await db.query<any>('select count(*)::int as n from public.soil_reports where shown')).rows[0].n).toBe(0);
     expect(audit.filter((x) => !now.has(x))).toEqual([]);
     expect(same).toEqual(estimates);
     await db.close();

@@ -233,10 +233,11 @@ describe('what the engineer must also record', () => {
 describe('who can see soil reports', () => {
   const TABLES = ['soil_reports', 'boreholes', 'spt_readings', 'soil_lab_tests', 'pile_capacities', 'pile_conclusions', 'load_tests', 'soil_questions'];
 
-  it('only admins, construction staff and contractors on the project', async () => {
+  it('only admins, construction staff and contractors on the project, unless the admin shows it', async () => {
     const outside = await db.user('contractor');
     const noModule = await db.user('staff', { modules: ['land'] });
     const owner = await db.user('landowner');
+    // A report of a published project that the admin shows can be read by every user. Not these, still private.
     for (const table of TABLES) {
       expect((await db.as(contractor, `select * from public.${table}`)).length, table).toBeGreaterThan(0);
       for (const user of [outside, noModule, owner]) expect(await db.as(user, `select * from public.${table}`), table).toEqual([]);

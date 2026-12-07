@@ -28,6 +28,8 @@ export interface SoilDoc {
 export interface SoilReport extends Omit<SoilDoc, 'boreholes' | 'conclusions'> {
   id: string; ref_no: string; title_en: string; created_by: string; signature_status: 'unsigned' | 'signed'; checked_at: string | null; check_note: string;
   revision: number; archived: boolean; updated_at: string;
+  /** False when the admin keeps a project's report private. Users see a report only when it is shown and its project is published. */
+  shown?: boolean;
 }
 export interface LoadTest {
   id: string; report_id: string; pile_type: 'bored' | 'precast'; diameter_m: number; length_m: number; test_load_kn: number;

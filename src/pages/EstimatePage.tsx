@@ -3,7 +3,7 @@ import { onUserChange } from '../lib/memory';
 import SoilUpload from '../components/SoilUpload';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, ChevronDown, Copy, FileSpreadsheet, Info, Printer, RefreshCw, RotateCcw, Save, Upload, FileText } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Copy, FileSpreadsheet, Info, Printer, RefreshCw, RotateCcw, Save, Upload, FileText } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import {
   BORING_SPACING, bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, LARGE_BUILDING_FLOORS, scheduleWarnings, soilGuidance, syncDepths,
@@ -12,12 +12,12 @@ import {
 } from '../estimator/calc';
 import { MAX_FLOORS, PART_NAMES, PartCost, PartPicker } from '../components/CostPart';
 import { FIELD_BY_KEY, FIELDS, SECTIONS, SOURCES, unitName, type InputField, type Text } from '../estimator/fields';
-import { checkInputs, parseInputs, requiredInfo, same, type DefaultRow, type InfoItem } from '../estimator/inputs';
-import { loadCapacity, strictIssues, type Capacity } from '../estimator/strict';
-import { costName, elementIds, ELEMENTS, inputText, materialIds, MATERIALS, NOT_INCLUDED, resultRows, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
+import { checkInputs, parseInputs, same, type DefaultRow } from '../estimator/inputs';
+import { loadCapacity, type Capacity } from '../estimator/strict';
+import { costName, elementIds, ELEMENTS, materialIds, MATERIALS, NOT_INCLUDED, resultRows, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
 import type { Estimate, Project } from '../lib/models';
 import type { GateSign } from '../lib/build';
-import { downloadCsv, formatDate, formatNumber, today } from '../lib/format';
+import { downloadCsv, formatDate, formatNumber } from '../lib/format';
 import type { SoilReport } from '../soil/model';
 import EstimateReport from '../components/EstimateReport';
 import RatesDialog from '../components/RatesDialog';
@@ -25,8 +25,8 @@ import PilingEstimate from '../components/PilingEstimate';
 import MaterialsByPart from '../components/MaterialsByPart';
 import PreliminaryDesign from '../components/PreliminaryDesign';
 import CostChart from '../components/CostChart';
-import { PILE_LENGTHS, PILE_SIZES, PileOptions, RateSources, SoilFacts, StrictCheck, type RateRow, type ReportSummary } from '../components/StrictCheck';
-import { planFromReport } from '../estimator/design';
+import { PILE_LENGTHS, PILE_SIZES, RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
+import { AUTO_KEYS, assumedPileKn, autoFoundation, planFromReport } from '../estimator/design';
 import { ActionButton, Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 import { StatusBadge } from './Config';
 
@@ -100,15 +100,32 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // While a value is wrong, keep showing the last correct result.
   const lastValid = useRef(base);
   if (valid) lastValid.current = parsed;
-  const inputs = lastValid.current;
-  const result = useMemo(() => calculateEstimate(inputs), [inputs]);
-  const info = useMemo(() => requiredInfo(inputs, confirmed, defaults), [inputs, confirmed, defaults]);
+  const entered = lastValid.current;
 
+  // The pile design signed at step 6 of the project, if the user can see it.
+  const design = useData(project ? `structure-${project}` : null, async (b) => (await b.select<GateSign>('build_gate_signs', { eq: { project_id: project, gate: 'structure' } }))[0]?.design ?? null).data ?? null;
+  // The soil report's capacity for every bored pile size it covers.
+  const sizes = PILE_LENGTHS.flatMap(([, pileLength]) => PILE_SIZES.map(([, pileDia]) => ({ pileDia, pileLength })));
+  const plan = useData(soil ? `soil-plan-${soil}` : null, (b) => Promise.all(sizes.map(async (s) => ({
+    ...s, capacity: await loadCapacity(b, soil, { ...entered, pileType: 'bored', ...s }),
+  }))));
+  // The foundation is worked out every time, the way an engineer sizes a building first, so 1 floor and 10 floors each
+  // get their own piles, caps and columns. With a soil report: the lowest-cost pile size it covers. Without one: the
+  // chosen pile size with a low assumed capacity. A design signed at step 6 of the project is used as it is.
+  const planned = useMemo(() => (soil && plan.data ? planFromReport(entered, plan.data) : null), [soil, plan.data, entered]);
+  const perPileKn = planned ? planned.perPileKn : assumedPileKn(entered);
+  const inputs = useMemo(
+    () => (design ? entered : { ...entered, ...(planned ? planned.patch : autoFoundation(entered, perPileKn)) }),
+    [design, entered, planned, perPileKn],
+  );
+  /** The values the app works out itself, so they are not asked for. */
+  const auto = design ? [] : [...AUTO_KEYS, ...(planned ? ['pileType', 'pileShape', 'pileDia', 'pileLength'] : [])] as string[];
   const check = useData(
     soil ? `pile-${soil}-${inputs.pileType}-${inputs.pileDia}-${inputs.pileLength}` : null,
     (b): Promise<Capacity | null> => loadCapacity(b, soil, inputs),
   );
   const capacity = check.data ?? null;
+  const result = useMemo(() => calculateEstimate(inputs), [inputs]);
   // Borehole details come only from the selected report.
   const summary = useData(soil ? `soil-summary-${soil}` : null, async (b): Promise<ReportSummary> => ({
     boreholes: await b.select<ReportSummary['boreholes'][number]>('boreholes', { eq: { report_id: soil }, order: 'code' }),
@@ -117,41 +134,9 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       return { groundwater: r?.groundwater_m ?? null, design: r?.design_groundwater_m == null ? null : { value: r.design_groundwater_m, reason: r.groundwater_reason } };
     })(),
   })).data ?? null;
-  // The pile design signed at step 6 of the project, if the user can see it.
-  const design = useData(project ? `structure-${project}` : null, async (b) => (await b.select<GateSign>('build_gate_signs', { eq: { project_id: project, gate: 'structure' } }))[0]?.design ?? null).data ?? null;
   const designMatches = design !== null && inputs.pileCount === design.pile_count && inputs.pileType === design.pile_type
     && Math.abs(inputs.pileDia - design.diameter_m) < 0.001 && Math.abs(inputs.pileLength - design.length_m) < 0.01;
-  // Choosing a soil report sets the foundation from it: the lowest-cost bored pile size the report covers, the piles under
-  // each column, the pile caps and the column size. A design signed at step 6 of the project always comes first.
-  const [planFor, setPlanFor] = useState<string | null>(null);
-  // The foundation values when the report was chosen. If the user changes one before the report's values arrive, theirs are kept.
-  const PLAN_KEYS = ['pileType', 'pileShape', 'pileDia', 'pileLength', 'pileCount', 'capConcrete', 'columnCount', 'columnWidth', 'columnDepth'];
-  const planBase = useRef('');
-  const foundationNow = JSON.stringify(PLAN_KEYS.map((k) => raw[k]));
-  const sizes = PILE_LENGTHS.flatMap(([, pileLength]) => PILE_SIZES.map(([, pileDia]) => ({ pileDia, pileLength })));
-  const plan = useData(planFor ? `soil-plan-${planFor}` : null, (b) => Promise.all(sizes.map(async (s) => ({
-    ...s, capacity: await loadCapacity(b, planFor!, { ...inputs, pileType: 'bored', ...s }),
-  }))));
-  useEffect(() => {
-    if (!planFor || !plan.data) return;
-    setPlanFor(null);
-    if (design || foundationNow !== planBase.current) return;
-    const best = planFromReport(inputs, plan.data);
-    if (!best) {
-      notify(tr('এই রিপোর্টে কোনো বোরড পাইলের মাপের পুরো মান নেই, তাই পাইল বসানো যায়নি। রিপোর্টটি খুলে দেখুন।', 'The report has no complete values for any bored pile size, so the piles could not be set. Open the report to check it.'), 'bad');
-      return;
-    }
-    changeInputs(best.patch);
-    notify(tr(`মাটির রিপোর্ট থেকে বসানো হয়েছে: ${best.patch.pileCount}টি পাইল (${Math.round(best.patch.pileDia * 1000)} মিমি × ${best.patch.pileLength} মিটার), পাইল ক্যাপ ও কলামের মাপ।`,
-      `Set from the soil report: ${best.patch.pileCount} piles (${Math.round(best.patch.pileDia * 1000)} mm × ${best.patch.pileLength} m), the pile caps and the column size.`));
-  // Runs once when the report's values arrive.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planFor, plan.data]);
-  const chooseSoil = (id: string) => { setDraft((d) => ({ ...d, soil: id })); planBase.current = foundationNow; setPlanFor(id || null); };
-  const issues = useMemo(
-    () => strictIssues({ inputs, result, capacity, hasReport: Boolean(soil), info, defaults, today: today(), confirmed }),
-    [inputs, result, capacity, soil, info, defaults, confirmed],
-  );
+  const chooseSoil = (id: string) => setDraft((d) => ({ ...d, soil: id }));
 
   useEffect(() => {
     if (dirty) drafts.set(draftKey, draft);
@@ -202,7 +187,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     try {
       const id = await backend.rpc<string>('save_estimate', {
         p_id: saved?.id ?? null, p_revision: saved?.revision ?? null, p_name: name, p_project: project || null,
-        p_inputs: parsed, p_confirmed: confirmed, p_soil_report: soil || null,
+        p_inputs: inputs, p_confirmed: confirmed, p_soil_report: soil || null,
       });
       drafts.delete(draftKey);
       notify(tr('এস্টিমেট সেভ হয়েছে।', 'Estimate saved.'));
@@ -224,7 +209,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
 
   const title = name.trim() || tr('নতুন এস্টিমেট', 'New estimate');
   async function copy() {
-    const text = resultRows(title, result, inputs, lang, false, issues).map((r) => r.join('\t')).join('\n');
+    const text = resultRows(title, result, inputs, lang, false, []).map((r) => r.join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
       notify(tr('টেবিল কপি হয়েছে।', 'Table copied.'));
@@ -233,7 +218,6 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     }
   }
 
-  const designPending = info.some((x) => x.field.design);
   const confirm = (values: Inputs) => setDraft((d) => ({ ...d, confirmed: { ...confirmed, ...values } }));
   const onRates = me!.role === 'super_admin' && !backend.viewing ? () => setAsking('prices') : undefined;
   const reportName = (r: SoilReport) => [r.ref_no, lang === 'en' ? r.title_en || r.title : r.title, !r.project_id && r.site_name].filter(Boolean).join(' · ');
@@ -256,7 +240,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <>
     <EstimateReport
       title={part === 'building' ? shownTitle : `${tr(PART_NAMES[part][0], PART_NAMES[part][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} saved={Boolean(saved) && !dirty} valid={valid} inputs={inputs} result={result}
-      issues={issues} info={info} capacity={capacity} part={part} built={built}
+      issues={[]} info={[]} capacity={capacity} part={part} built={built}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
     />
@@ -269,17 +253,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         subtitle={dirty ? tr('পরিবর্তন এখনো সেভ হয়নি', 'Changes are not saved yet') : saved?.ref_no}
       >
         <button type="button" className="btn" disabled={!valid} onClick={copy}><Copy size={16} aria-hidden />{tr('কপি', 'Copy')}</button>
-        <button type="button" className="btn" disabled={!valid} onClick={() => downloadCsv(resultRows(title, result, inputs, lang, true, issues), 'estimate')}><FileSpreadsheet size={16} aria-hidden />CSV</button>
+        <button type="button" className="btn" disabled={!valid} onClick={() => downloadCsv(resultRows(title, result, inputs, lang, true, []), 'estimate')}><FileSpreadsheet size={16} aria-hidden />CSV</button>
         <button type="button" className="btn" disabled={!valid} onClick={() => window.print()}><Printer size={16} aria-hidden />{tr('প্রিন্ট', 'Print')}</button>
         {dirty && <button type="button" className="btn" onClick={() => setAsking('discard')}><RotateCcw size={16} aria-hidden />{tr('পরিবর্তন বাদ দিন', 'Discard')}</button>}
         <ActionButton className="btn btn-primary" disabled={!dirty && Boolean(saved)} onClick={save}><Save size={16} aria-hidden />{tr('সেভ করুন', 'Save')}</ActionButton>
       </PageHeader>
-
-      <Notice tone="warn">
-        <b className="font-semibold">{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
-        {designPending && <p className="mt-1">{tr('পাইল ও ফাউন্ডেশনের কিছু মান এখনো ডিফল্ট। এগুলো অবশ্যই কাঠামো প্রকৌশলীর নকশা থেকে নিতে হবে।', 'Some pile and foundation values are still defaults. They must come from the structural engineer’s design.')}</p>}
-        {inputs.floors > 1 && <p className="mt-1">{tr('একাধিক তলা হলে পাইল, পাইল ক্যাপ, কলাম ও বিমের মাপ বদলাতে পারে। অ্যাপ এসব মাপ নিজে ঠিক করে না।', 'With more than one floor, the piles, pile caps, columns and beams may need other sizes. The app does not work these out.')}</p>}
-      </Notice>
 
       <Card className="no-print">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -312,27 +290,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         </div>
       </Card>
 
-      <PreliminaryDesign inputs={inputs} result={result} capacity={capacity} onUse={changeInputs} />
+      <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} assumed={!planned} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} />
 
       <PilingEstimate inputs={inputs} result={result} />
 
       <MaterialsByPart inputs={inputs} result={result} />
-
-      <StrictCheck issues={issues} inputs={inputs} result={result} capacity={capacity} report={soil} goTo={goTo}
-        limits={defaults} onRates={onRates}
-        onFix={(key, value) => {
-          changeInput(key, value);
-          if (key === 'rateSand') confirm({ [key]: value }); // the supplier's price has just been entered
-        }}
-        onConfirm={(key) => confirm({ [key]: inputs[key] })}
-        chooseReport={uploadButton}
-      />
-
-      <RequiredInfo
-        items={info}
-        inputs={inputs} onConfirm={(keys) => confirm(Object.fromEntries(keys.map((key) => [key, inputs[key]])))}
-        canConfirm={(key) => valid && !errors[key]}
-      />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <section className="min-w-0 space-y-3" aria-label={tr('মান দিন', 'Enter values')}>
@@ -343,7 +305,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           {SECTIONS.map((s, n) => (
             <Part key={s.id} id={s.id} title={s.name[lang]} note={s.note?.[lang]} open={n === 0} problems={s.fields.filter((f) => errors[f.key]).length}>
               <div className="grid gap-4 sm:grid-cols-2">
-                {s.fields.filter((f) => !f.hidden).map((f) => (
+                {s.fields.filter((f) => !f.hidden && !auto.includes(f.key)).map((f) => (
                   <InputBox
                     key={f.key} field={f} value={raw[f.key]} error={errors[f.key]} source={defaults[f.key]} isDefault={same(parsed[f.key], defaults[f.key]?.value)} onChange={(v) => changeInput(f.key, v)}
                     placeholder={f.key === 'openingArea' ? tr(`অটো: ${formatNumber(openingsFromRooms(inputs))}`, `Auto: ${formatNumber(openingsFromRooms(inputs))}`) : undefined}
@@ -366,10 +328,6 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                       )}
                     </Notice>
                   )}
-                  <p className="mt-4 flex flex-wrap items-center gap-2 text-sm">{designPending
-                    ? <Badge tone="bad">{tr('নিশ্চিত নয়: কাঠামোর নকশা থেকে নিন', 'Not confirmed: from the structural design')}</Badge>
-                    : <Badge tone="good">{tr('নকশার সাথে মেলানো হয়েছে বলে চিহ্নিত', 'Marked as checked against the design')}</Badge>}</p>
-                  <PileOptions report={soil} inputs={inputs} result={result} onChoose={changeInputs} />
                 </>
               )}
               {s.id === 'walls' && (
@@ -395,7 +353,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         <section className="min-w-0 space-y-4" aria-label={tr('ফলাফল', 'Results')}>
           <h2 className="text-lg font-semibold">{tr('ফলাফল', 'Results')}</h2>
           {!valid && <Notice tone="bad" role="alert">{tr('কিছু মান ঠিক নেই, তাই শেষ সঠিক হিসাবটি দেখানো হচ্ছে।', 'Some values are not valid, so the last correct result is shown.')}</Notice>}
-          <div className={valid ? '' : 'opacity-60'}><Results result={result} inputs={inputs} pilesConfirmed={!designPending} onPercents={() => setAsking('percents')}
+          <div className={valid ? '' : 'opacity-60'}><Results result={result} inputs={inputs} pilesConfirmed onPercents={() => setAsking('percents')}
             part={part} built={built} onPart={choosePart} onBuilt={changeBuilt} onNewFloors={(n) => changeInputs({ floors: built + n })} /></div>
           {me!.role === 'super_admin' && <RateSources inputs={inputs} rates={rates} onRates={onRates} />}
         </section>
@@ -563,74 +521,6 @@ function InputBox({ field: f, value, error, source, isDefault, onChange, placeho
       )}
       {error && <p id={`${id}-error`} className="mt-1 text-sm text-bad">{error[lang]}</p>}
     </div>
-  );
-}
-
-function RequiredInfo({ items, inputs, onConfirm, canConfirm }: {
-  items: InfoItem[]; inputs: Inputs; onConfirm: (keys: string[]) => void; canConfirm: (key: string) => boolean;
-}) {
-  const { tr, lang } = useApp();
-  const missing = items.filter((x) => x.state === 'missing').length;
-  const [checking, setChecking] = useState<{ name: string; items: InfoItem[] } | null>(null);
-  // Foundation values must each be checked against the engineer's design, so they cannot be confirmed together.
-  const together = (list: InfoItem[]) => list.filter((x) => x.state === 'default' && !x.field.design && canConfirm(x.field.key));
-  const groups = Object.entries(SOURCES)
-    .map(([id, name]) => ({ id, name, items: items.filter((x) => x.source === id) })).filter((g) => g.items.length);
-  return (
-    <Card
-      id="needed-info" className="no-print scroll-mt-20" title={tr('যেসব তথ্য দরকার', 'Information needed')}
-      subtitle={items.length
-        ? tr(`${missing}টি তথ্য নেই, ${items.length - missing}টি ডিফল্ট মান নিশ্চিত করা বাকি`, `${missing} missing, ${items.length - missing} defaults to confirm`)
-        : tr('সব তথ্য দেওয়া বা নিশ্চিত করা হয়েছে', 'Everything is entered or confirmed')}
-    >
-      <div className="grid items-start gap-2 md:grid-cols-2">
-        {groups.map((g) => (
-          <details key={g.id} className="group rounded-xl bg-sunken">
-            <summary className="flex min-h-11 list-none items-center gap-2 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-              {g.name[lang]} <Badge tone="warn">{g.items.length}</Badge>
-              <ChevronDown size={16} className="ml-auto shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
-            </summary>
-            <ul className="space-y-1 px-3 pb-3 text-sm">
-              {g.items.map(({ field, state }) => (
-                <li key={field.key} className="flex flex-wrap items-center gap-2">
-                  <button type="button" className="min-h-9 min-w-0 flex-1 text-start hover:text-accent hover:underline" onClick={() => goTo(field)}>{field.label[lang]}</button>
-                  <Badge tone={state === 'missing' ? 'bad' : 'neutral'}>{state === 'missing' ? tr('নেই', 'Missing') : tr('ডিফল্ট', 'Default')}</Badge>
-                  {state === 'default' && canConfirm(field.key) && (
-                    <button type="button" className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-accent hover:bg-surface" aria-label={tr(`${field.label.bn}: মান ঠিক আছে`, `${field.label.en}: confirm value`)} onClick={() => onConfirm([field.key])}>
-                      <Check size={15} aria-hidden />{tr('ঠিক আছে', 'Confirm')}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {together(g.items).length > 1 && (
-              <div className="px-3 pb-3">
-                <button type="button" className="btn" onClick={() => setChecking({ name: g.name[lang], items: together(g.items) })}>
-                  <Check size={16} aria-hidden />{tr(`${together(g.items).length}টি মান একসাথে মিলিয়ে নিন`, `Check ${together(g.items).length} values together`)}
-                </button>
-              </div>
-            )}
-          </details>
-        ))}
-      </div>
-      {checking && (
-        <FormDialog
-          title={`${checking.name}: ${tr('মানগুলো মিলিয়ে নিন', 'check these values')}`} saveLabel={tr('সবগুলো নিশ্চিত করুন', 'Confirm all')}
-          success={tr('মানগুলো নিশ্চিত হয়েছে। রাখতে চাইলে সেভ করুন।', 'Values confirmed. Save to keep this.')} onClose={() => setChecking(null)}
-          fields={[{ name: 'checked', label: tr('প্রতিটি মান নকশা, কাগজ বা লিখিত দরের সাথে মিলিয়ে দেখেছি।', 'I checked every value against the drawings, papers or written prices.'), type: 'checkbox', required: true, full: true }]}
-          onSave={async (v) => {
-            if (v.checked !== true) throw new BackendError('fill_required');
-            onConfirm(checking.items.map((x) => x.field.key));
-          }}
-        >
-          <dl className="divide-y divide-line text-sm">
-            {checking.items.map(({ field: f }) => (
-              <div key={f.key} className="flex justify-between gap-4 py-1.5"><dt>{f.label[lang]}</dt><dd className="shrink-0 font-semibold">{inputText(f, inputs[f.key], lang)}</dd></div>
-            ))}
-          </dl>
-        </FormDialog>
-      )}
-    </Card>
   );
 }
 

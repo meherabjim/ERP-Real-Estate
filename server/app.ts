@@ -455,7 +455,6 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
       await engine.update(signedIn(c), text(c.body.table, 80), key, object(c.body.patch));
       return true;
     },
-    'create-landowner': (c) => engine.createLandowner(signedIn(c), text(c.body.full_name), text(c.body.phone, 40)),
     async 'activate-account'(c) {
       if (options.adminOnly) throw new BackendError('access_denied');
       limits.check(`activate:${address(c.req)}`, 20, 60);

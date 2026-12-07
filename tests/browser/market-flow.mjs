@@ -49,7 +49,7 @@ try {
 
   await login('admin');
   ok('admins are told there is an NID to check', await p.getByRole('link', { name: /Notifications: [1-9]/ }).count() === 1);
-  await go('people'); ok('admins see buyers too', (await main()).includes('Sample investor'));
+  await go('customers'); await p.locator('main').getByText('Sample investor').first().waitFor({ timeout: 15000 }).catch(() => {}); ok('admins see buyers too', (await main()).includes('Sample investor'));
   await p.locator('main li button', { hasText: 'Sample investor' }).click(); await wait(800); await btn('I checked it, the NID is correct').click(); await wait(1200);
   ok('NID verified', /NID ✓/.test(await main()), await toast());
 

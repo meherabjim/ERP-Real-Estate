@@ -36,41 +36,16 @@ const saveDlg = async (name = 'Save') => { await dlg().getByRole('button', { nam
 const step = async (n, f) => { try { await f(); } catch (e) { fails++; console.log('FAIL step', n, String(e.message).slice(0, 500)); await p.screenshot({ path: `erp-fail-${n}.png` }); } };
 const png = { name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
 const smsCode = async () => { const t = await dlg().innerText(); return t.match(/\d{6}/)?.[0]; };
-let appUrl = '';
+let appUrl = ''; let appRef = '';
 
 await p.goto('http://localhost:5190/');
 await step('login', async () => {
   await login('admin', 'wrong'); ok('wrong password refused', (await p.locator('form').innerText()).includes('not correct'));
 });
 
-await step('staff-create', async () => {
-  await login('staff'); await go('people');
-  await btn('Create landowner account').click();
-  await dlg().getByLabel('Full name').fill('Test Rahim'); await dlg().getByLabel('mobile number').fill('123'); await saveDlg('Create account');
-  ok('bad phone refused', (await dlg().innerText()).includes('valid mobile number'));
-  await dlg().getByLabel('mobile number').fill('01811-222333'); await saveDlg('Create account');
-  ok('landowner created', (await main()).includes('Test Rahim'));
-  await btn('Verify with a code').click(); await saveDlg('Send code');
-  ok('moves on to the code step', (await dlg().innerText()).includes('Enter the code'));
-  await btn('Unsent SMS').click(); await wait(800);
-  const code = await smsCode(); ok('code in demo SMS', Boolean(code));
-  await p.keyboard.press('Escape'); await wait(300);
-  await dlg().getByLabel('6-digit code').fill(code); await saveDlg('Verify');
-  ok('consent needed for staff', (await dlg().innerText()).includes('must be accepted'));
-  await dlg().getByRole('checkbox').check(); await dlg().getByLabel('6-digit code').fill('000001'); await saveDlg('Verify');
-  ok('wrong code refused', (await dlg().innerText()).includes('wrong or has expired'));
-  await dlg().getByLabel('6-digit code').fill(code); await saveDlg('Verify');
-  ok('phone verified', (await main()).includes('Phone ✓'));
-  await btn('I checked it, the NID is correct').click(); await wait(600);
-  ok('NID check needs the NID', (await toast()).includes('add the NID'));
-  await btn('Add or edit details').click(); await dlg().getByLabel('NID number').fill('1234567890'); await saveDlg();
-  await p.locator('main input[type=file]').setInputFiles(png); await wait(1200);
-  await btn('I checked it, the NID is correct').click(); await wait(800);
-  ok('NID verified', (await main()).includes('NID ✓'));
-  ok('staff cannot show full details', await p.getByRole('button', { name: /show in full|View phone/ }).count() === 0);
-});
-await step('on-behalf', async () => {
-  await go('applications'); await btn('New application').click();
+// Landowners open their own account and apply. Nobody opens an account for them.
+await step('own-application', async () => {
+  await login('landowner'); await go('applications'); await btn('New application').click();
   const d = dlg();
   await d.getByLabel('Area / mouza').fill('Badda test'); await saveDlg('Save and add papers');
   appUrl = (await p.evaluate(() => location.hash)).slice(2);
@@ -89,26 +64,12 @@ await step('on-behalf', async () => {
     await p.locator('main li').filter({ has: p.getByText(doc, { exact: false }) }).filter({ has: p.locator('input[type=file]') }).first().locator('input[type=file]').setInputFiles(png); await wait(900);
   }
   await btn('Submit').click(); const t0 = Date.now(); await p.locator('[popover]').getByText('moved to the next stage').waitFor({ timeout: 8000 }).catch(() => {}); console.log('INFO submit took ms', Date.now() - t0); await wait(1500);
-  ok('submitted on behalf', (await main()).includes('on behalf of the owner') && (await main()).includes('Submitted'), await toast());
-  ok('staff cannot review own submission', await btn('Start review').count() === 0);
-  await logout();
-});
-await step('activate', async () => {
-  await btn('Activate account').first().click();
-  await p.fill('#auth-phone', '01811222333'); await btn('Send code').click(); await wait(900);
-  await btn('Unsent SMS').click(); await wait(900); const code = await smsCode(); await p.keyboard.press('Escape'); await wait(300);
-  await p.fill('#auth-code', code); await p.fill('#auth-password', 'short'); await p.click('form button[type=submit]'); await wait(700);
-  ok('weak password refused', (await p.locator('form').innerText()).includes('at least 8'));
-  await p.fill('#auth-password', 'my-demo-pass'); await p.click('form button[type=submit]'); await wait(1200);
-  await login('01811222333', 'my-demo-pass');
-  ok('owner sees consent first', (await main()).includes('Please read and agree'));
-  ok('placeholder legal warning', (await main()).includes('A lawyer has not reviewed it yet'));
-  for (const c of await p.locator('main input[type=checkbox]').all()) await c.check();
-  await btn('Continue').click(); await wait(1200);
-  await wait(1500); ok('owner sees the application staff made', (await main()).includes('Badda test'), (await main()).slice(0, 1500));
+  ok('submitted', (await main()).includes('Submitted'), await toast());
+  appRef = (await main()).match(/LA-\d+/)?.[0] ?? '';
+  ok('the owner cannot review it', await btn('Start review').count() === 0);
 });
 await step('pay-online', async () => {
-  await go('payments'); await btn('Pay').first().click();
+  await go('payments'); await p.locator('main li', { hasText: appRef }).getByRole('button', { name: 'Pay', exact: true }).first().click();
   await dlg().getByLabel('Amount').fill('9999'); await saveDlg('Continue');
   ok('overpayment refused', (await dlg().innerText()).includes('more than what is left'));
   await dlg().getByLabel('Amount').fill('2000'); await saveDlg('Continue'); await wait(600);
@@ -142,7 +103,7 @@ await step('review', async () => {
   ok('each document approved', await p.locator('main li').getByRole('button', { name: 'Approve', exact: true }).count() === 0);
   await p.getByPlaceholder('Write a message').fill('Please bring the original deed to the visit'); await btn('Send').click(); await wait(1000);
   ok('message to the applicant', (await main()).includes('Please bring the original deed'));
-  await btn('Papers OK').click(); await wait(1000); ok('moved to site visit', (await main()).includes('Site visit'));
+  await btn('Papers OK').click(); await wait(1000); ok('moved to site visit', (await main()).includes('Site visit'), await toast());
   await btn('Set a time').click(); await dlg().getByLabel('Date and time').fill('2030-01-15T10:30'); await saveDlg();
   ok('visit time is Dhaka time', (await main()).includes('15/01/2030, 10:30'));
   await btn('Approve').click(); await wait(800); ok('approval needs a visit', (await toast()).includes('must be completed first'));
@@ -238,7 +199,7 @@ await step('config', async () => {
   await go('audit'); await wait(1500); const t = (await main()).replace(/\s+/g, ' ');
   ok('audit shows readable changes', /Value: ?500 ?520/.test(t) && t.includes('Material rates: Cement (50 kg)') && /Default value: ?0\.125 m ?0\.15 m/.test(t), t.slice(0, 900));
   ok('audit has no database names or IDs', !/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/.test(t), (t.match(/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/) ?? [])[0]);
-  await go('people'); await p.locator('main button').filter({ hasText: 'NID ✓' }).first().click(); await wait(800);
+  await go('customers'); await p.locator('main li button').filter({ hasText: 'Sample landowner' }).first().click(); await wait(800);
   await p.getByRole('button', { name: 'NID: show in full' }).click(); await dlg().getByLabel('Why do you need').fill('Checking with NID'); await saveDlg('View'); await wait(600);
   ok('an admin with the permission sees only the NID', /\d{10}/.test(await main()) && !(await main()).includes('8801811222333'));
   await go('audit'); await wait(1200);
@@ -250,30 +211,30 @@ await step('estimate', async () => {
   ok('dashboard button opens the estimator with the new defaults', (await p.locator('#est-slabThickness').inputValue()) === '0.15' && (await p.locator('#est-rateCement').inputValue()) === '520');
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
   await p.fill('#est-rateBoredPile', ''); // the hand calculation has no piling work rate
-  await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-rateCement', '500'); await p.fill('#est-pileCount', '16'); await p.fill('#est-bricksPerM3', '500'); await wait(300);
-  // The same total as calculateEstimate() with these values. Doors and windows are taken off the walls (assumed from the rooms),
-  // and mortar is wet mortar. Pile caps, column bars and pile reinforcement are worked out bar by bar (see piling.ts).
-  ok('matches the hand calculation', (await total()).includes('34,69,682'), await total());
+  await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-rateCement', '500'); await p.fill('#est-bricksPerM3', '500'); await wait(300);
+  // The columns, piles and caps are worked out by the app, so they are not asked for.
+  ok('the foundation is worked out, not asked for', await p.locator('#est-pileCount').count() === 0 && await p.locator('#est-columnCount').count() === 0 && (await main()).includes('Foundation and frame'));
+  const one = await total();
+  const piles = async () => Number((await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).match(/Piles\s+(\d+)/)?.[1] ?? 0);
+  const onePiles = await piles();
   await btn('Save').click(); await wait(700); ok('name is needed', (await toast()).includes('Enter a name'));
   await p.fill('#est-name', 'My house'); await p.fill('#est-slabThickness', '0.9'); await btn('Save').click(); await wait(500);
   ok('wrong value is named and focused', (await toast()).includes('Must be between 0.1 and 0.2') && await p.evaluate(() => document.activeElement.id) === 'est-slabThickness');
-  ok('keeps the last correct total', (await total()).includes('34,69,682'));
+  ok('keeps the last correct total', (await total()) === one);
   await p.fill('#est-slabThickness', '০.১২৫'); await p.fill('#est-floors', '2'); await wait(300);
-  ok('two floors cost more, with a foundation warning', !(await total()).includes('34,69,682') && (await main()).includes('6,000') && (await main()).includes('With more than one floor'));
+  ok('two floors cost more, with more piles worked out', (await total()) !== one && await piles() > onePiles, `${onePiles} -> ${await piles()}`);
+  ok('no warnings to sort out', !(await main()).includes('What to fix before building') && !(await main()).includes('Information needed') && !(await main()).includes('To get from the engineer'));
   ok('no boreholes are made up without a report', await p.locator('#est-boreholes').count() === 0 && (await main()).includes('No soil report selected'));
-  await p.fill('#est-pileCount', '60'); await wait(200);
-  await btn('Pile count: confirm value').click(); await wait(200); ok('confirmed value leaves the list', await btn('Pile count: confirm value').count() === 0);
   await go('payments'); await go('estimates/new'); ok('unsaved work is kept', await p.locator('#est-name').inputValue() === 'My house' && await p.locator('#est-floors').inputValue() === '2');
   // Both estimates need a piling rate before their costs can be compared.
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
   await p.fill('#est-rateBoredPile', '1800'); await wait(300);
   await btn('Save').click(); await wait(1200);
   ok('saved with a number', /EST-\d{4}/.test(await main()) && (await p.evaluate(() => location.hash)).match(/estimates\/[0-9a-f-]{36}/) !== null, await toast());
-  ok('confirmation is saved', await btn('Pile count: confirm value').count() === 0);
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
   await p.fill('#est-units', '3'); await btn('Save').click(); await wait(1000); await p.fill('#est-units', '2'); await btn('Save').click(); await wait(1000);
   ok('can be saved again and again', await btn('Save').isDisabled() && await p.locator('#est-units').inputValue() === '2', await toast());
-  await btn('Use current rates').click(); await saveDlg('Use them'); ok('current rates are used', await p.locator('#est-rateCement').inputValue() === '520');
+  await btn('Use current rates').click(); await saveDlg('Use them'); await wait(600); ok('current rates are used', await p.locator('#est-rateCement').inputValue() === '520');
   await btn('Discard').click(); await saveDlg('Discard'); ok('changes can be discarded', await p.locator('#est-rateCement').inputValue() === '500');
   const [dl] = await Promise.all([p.waitForEvent('download'), btn('CSV').click()]);
   const csv = fs.readFileSync(await dl.path(), 'utf8'); ok('estimate CSV', csv.includes('My house') && csv.includes('Building shell'));
@@ -329,8 +290,8 @@ await step('soil', async () => {
   await btn('Remove from list').click(); await saveDlg('Remove from list'); await wait(800);
   ok('report removed from the list', !(await main()).includes('Second site report'));
 
-  await go('estimates/new'); await p.getByTestId('total').waitFor(); await wait(500);
-  ok('no soil report yet', (await main()).includes('No soil report selected'));
+  await go('estimates/new'); await p.getByTestId('total').waitFor(); await p.locator('main').getByText(/No soil report selected|Not uploaded yet/).first().waitFor({ timeout: 15000 }).catch(() => {});
+  ok('no soil report yet', /No soil report selected|Not uploaded yet/.test(await main()));
   await p.locator('#est-project').selectOption({ index: 1 }); await wait(300);
   // The project's report is used by itself: there is no list to choose from.
   const noReport = async () => (await p.locator('#est-soil').innerText()).includes('Not uploaded yet');
@@ -339,22 +300,21 @@ await step('soil', async () => {
   ok('the project’s report is used by itself', !(await noReport()) && await p.locator('select#est-soil').count() === 0);
   await wait(1200);
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
-  await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-floors', '10'); await p.fill('#est-pileCount', '16'); await wait(500);
-  t = await main(); ok('16 piles are not enough for 10 floors', t.includes('16 piles are not enough') && t.includes('at least 118') && t.includes('Do not start piling'), t.match(/.{0,60}piles are not enough.{0,300}/s)?.[0] ?? t.match(/.{0,200}pile.{0,200}/is)?.[0]);
-  ok('the bricks fit in the wall', t.includes('402 bricks') && !t.includes('The bricks do not fit in the wall'));
+  await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-floors', '10'); await wait(2500);
+  t = (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).replace(/\s+/g, ' ');
+  ok('10 floors get their piles from the soil report', t.includes('from the soil report') && Number(t.match(/Piles (\d+)/)?.[1] ?? 0) > 16, t);
   await p.fill('#est-rateBoredPile', '1000'); await wait(300); ok('piling labour is added once', (await main()).includes('is not added again'));
   await p.fill('#est-name', 'Ten floors'); await btn('Save').click(); await wait(1500);
   ok('saved with its soil report', (await main()).includes('EST-') && !(await noReport()), await toast());
-  await p.getByText('16 piles are not enough').first().waitFor({ timeout: 10000 }).catch(() => {}); // the check reloads after saving
   const [dl2] = await Promise.all([p.waitForEvent('download'), btn('CSV').click()]);
-  ok('CSV has the warnings', fs.readFileSync(await dl2.path(), 'utf8').includes('16 piles are not enough'));
+  ok('CSV has the estimate', fs.readFileSync(await dl2.path(), 'utf8').includes('Ten floors'));
   await p.pdf({ path: 'erp-strict.pdf', preferCSSPageSize: true });
   await go('estimates/new'); await p.getByTestId('total').waitFor(); await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
   await p.locator('#est-project').selectOption({ index: projectIndex }); await wait(300);
-  await wait(1500); await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-floors', '10'); await p.fill('#est-pileCount', '16'); await p.fill('#est-rateBoredPile', '1000'); await p.fill('#est-name', 'Copy'); await wait(400);
+  await wait(1500); await p.fill('#est-slabThickness', '0.125'); await p.fill('#est-floors', '10'); await p.fill('#est-rateBoredPile', '1000'); await p.fill('#est-name', 'Copy'); await wait(2500);
   await btn('Save').click(); await wait(1000); ok('an exact copy is refused, with the number of the saved one', /already saved.*EST-\d{4}/.test(await toast()), await toast());
   await btn('Discard').click(); await saveDlg('Discard');
-  await go('estimates'); await wait(1500); ok('the list says preliminary', (await main()).includes('Preliminary:'));
+  await go('estimates'); await wait(1500); ok('the list has no warnings', !(await main()).includes('Preliminary:'));
   await go('audit'); await wait(2000); const a = (await main()).replace(/\s+/g, ' ');
   ok('soil changes are readable in the audit log', a.includes('Soil reports') && !/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/.test(a), (a.match(/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/) ?? [])[0]);
 });
@@ -364,7 +324,7 @@ await step('reports', async () => {
   const csv = fs.readFileSync(await dl.path(), 'utf8'); ok('CSV has the refund', csv.charCodeAt(0) === 0xfeff && csv.includes('Refunded') && csv.includes('-500'));
   await p.pdf({ path: 'erp-reports.pdf', preferCSSPageSize: true });
   await go('notifications'); await btn('Mark all as read').click(); await wait(800); ok('notifications read', await p.getByRole('link', { name: 'Notifications: 0 new' }).count() === 1);
-  await p.reload(); await p.waitForSelector('[data-app]', { state: 'attached', timeout: 30000 }); await go('projects'); ok('data survives a reload', (await main()).includes('Badda Project'), (await main()).slice(0, 600));
+  await p.reload(); await p.waitForSelector('[data-app]', { state: 'attached', timeout: 30000 }); await go('projects'); await p.locator('main').getByText('Badda Project').first().waitFor({ timeout: 30000 }).catch(() => {}); ok('data survives a reload', (await main()).includes('Badda Project'), (await main()).slice(0, 600));
 });
 await step('second-tab', async () => {
   const q = await ctx.newPage(); q.on('pageerror', (e) => errs.push(`TAB2 ${e.message}`)); await q.goto('http://localhost:5190/');
@@ -374,7 +334,7 @@ await step('second-tab', async () => {
   await q.evaluate(() => { location.hash = '#/estimates/new'; }); await q.getByTestId('total').waitFor(); ok('every customer can make an estimate', (await q.locator('main').innerText()).includes('floor building estimate'));
   await p.getByRole('button', { name: /Use it here/ }).click();
   await p.waitForSelector('[data-app]', { state: 'attached', timeout: 30000 }); await q.getByText('now running in another tab').waitFor();
-  await go('projects'); ok('the old tab can take it back, with its data', (await main()).includes('Badda Project')); await q.close();
+  await go('projects'); await p.locator('main').getByText('Badda Project').first().waitFor({ timeout: 30000 }).catch(() => {}); ok('the old tab can take it back, with its data', (await main()).includes('Badda Project')); await q.close();
 });
 await step('register', async () => {
   await logout(); await btn('New account').click();

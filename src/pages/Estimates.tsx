@@ -4,11 +4,10 @@ import { Archive, Percent, Plus } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { calculateEstimate, canCompareCost } from '../estimator/calc';
 import { FIELD_BY_KEY } from '../estimator/fields';
-import { requiredInfo, type DefaultRow } from '../estimator/inputs';
-import { loadCapacity, strictIssues } from '../estimator/strict';
+import type { DefaultRow } from '../estimator/inputs';
 import { costName, wholeCost, wholeMoney } from '../estimator/tables';
 import type { Estimate, Project } from '../lib/models';
-import { formatDate, formatNumber, parseNumber, today } from '../lib/format';
+import { formatDate, formatNumber, parseNumber } from '../lib/format';
 import { BackendError } from '../backend/types';
 import { Badge, Card, Empty, FormDialog, IconButton, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 
@@ -20,20 +19,10 @@ export default function Estimates() {
   const [removing, setRemoving] = useState<Estimate | null>(null);
   const [percents, setPercents] = useState(false);
   const result = useData('estimates', async (b) => {
-    const [estimates, projects, rows] = await Promise.all([
+    const [estimates, projects] = await Promise.all([
       b.select<Estimate>('estimates', { eq: { archived: false }, order: 'updated_at', desc: true }), b.select<Project>('projects'),
-      b.rpc<DefaultRow[]>('estimate_defaults'),
     ]);
-    const defaults = Object.fromEntries(rows.map((d) => [d.key, d]));
-    return Promise.all(estimates.map(async (e) => {
-      const result = calculateEstimate(e.inputs);
-      // If the capacity cannot be read, the estimate is shown as not checked.
-      const capacity = e.soil_report_id ? await loadCapacity(b, e.soil_report_id, e.inputs).catch(() => null) : null;
-      const issues = strictIssues({
-        inputs: e.inputs, result, capacity, hasReport: Boolean(e.soil_report_id), info: requiredInfo(e.inputs, e.confirmed, defaults), defaults, today: today(),
-      });
-      return { ...e, project: projects.find((p) => p.id === e.project_id), result, issues };
-    }));
+    return estimates.map((e) => ({ ...e, project: projects.find((p) => p.id === e.project_id), result: calculateEstimate(e.inputs) }));
   });
 
   return (
@@ -65,13 +54,6 @@ export default function Estimates() {
                     <p className="text-sm text-muted">
                       {tr('প্রতি বর্গফুট', 'Per sq ft')} {wholeMoney(e.result.cost.perSqft)} · {formatNumber(e.result.volumes.area.sqft)} {tr('বর্গফুট', 'sq ft')}
                     </p>
-                    {e.issues.some((x) => x.level !== 'note') && (
-                      <p className="mt-2">
-                        <Badge tone={e.issues.some((x) => x.level === 'stop') ? 'bad' : 'warn'}>
-                          {tr(`প্রাথমিক হিসাব: ${e.issues.filter((x) => x.level !== 'note').length}টি বিষয় দেখতে হবে`, `Preliminary: ${e.issues.filter((x) => x.level !== 'note').length} points to check`)}
-                        </Badge>
-                      </p>
-                    )}
                     {e.result.cost.pileRateMissing && <p className="mt-2"><Badge tone="warn">{tr('পাইলিংয়ের দর নেই, মোট খরচ কম দেখাচ্ছে', 'No piling rate, so the total is too low')}</Badge></p>}
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-sm">
                       <label className="flex min-h-10 items-center gap-2">

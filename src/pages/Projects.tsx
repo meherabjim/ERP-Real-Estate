@@ -22,13 +22,14 @@ export default function Projects() {
   const [editing, setEditing] = useState<Partial<Project> | null>(null);
   const [soilFor, setSoilFor] = useState<string | null>(null);
   const result = useData('projects', async (b) => {
-    const [projects, photos, soil] = await Promise.all([
+    const [projects, photos, soil, soilFiles] = await Promise.all([
       b.select<Project>('projects', { order: 'code' }),
       b.select<FileRow>('files', { eq: { kind: 'project_photo' }, order: 'created_at' }),
-      // Only the reports this user may see: the company sees every project's reports.
+      // Only the reports this user may see: the admin sees every project's reports, users the public ones of published projects.
       b.select<SoilReport>('soil_reports', { eq: { archived: false }, order: 'ref_no' }),
+      b.select<FileRow>('files', { eq: { kind: 'soil_report' }, order: 'created_at' }),
     ]);
-    return { projects, photos, soil };
+    return { projects, photos, soil: soil.filter((r) => r.project_id), soilFiles };
   });
 
   return (
@@ -43,7 +44,7 @@ export default function Projects() {
         )}
       </Notice>
       <Ready result={result}>
-        {({ projects, photos, soil }) => (
+        {({ projects, photos, soil, soilFiles }) => (
           <>
             {projects.length === 0 && <Empty>{tr('দেখার মতো কোনো প্রকল্প নেই।', 'There are no projects to show.')}</Empty>}
             <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -61,9 +62,36 @@ export default function Projects() {
                       {info?.filter((x) => x.project.id === p.id).map((x) => <ProjectActions key={p.id} info={x} />)}
                       <p>{tr('ম্যাপ', 'Map')}: <MapLink latitude={p.latitude} longitude={p.longitude} /></p>
                       {soil.some((r) => r.project_id === p.id) && (
-                        <p>{tr('মাটির রিপোর্ট', 'Soil report')}: {soil.filter((r) => r.project_id === p.id).map((r, n) => (
-                          <span key={r.id}>{n > 0 && ', '}<Link to={`/soil/${r.id}`} className="text-accent hover:underline">{r.ref_no}</Link></span>
-                        ))}</p>
+                        <div>
+                          <p className="font-medium">{tr('মাটি পরীক্ষার রিপোর্ট', 'Soil test report')}</p>
+                          <ul className="space-y-1">
+                            {soil.filter((r) => r.project_id === p.id).map((r) => {
+                              const pdf = soilFiles.filter((f) => f.ref_id === r.id).at(-1);
+                              return (
+                                <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                  {admin ? <Link to={`/soil/${r.id}`} className="text-accent hover:underline">{r.ref_no}</Link> : <span>{r.ref_no}</span>}
+                                  {pdf && <FileButton id={pdf.id} name={tr('PDF দেখুন', 'Open the PDF')} />}
+                                  {admin && (
+                                    <Badge tone={p.published && r.shown ? 'good' : 'neutral'}>
+                                      {p.published && r.shown ? tr('ব্যবহারকারীরা দেখতে পান', 'Users can see it') : tr('শুধু আপনি দেখতে পান', 'Only you can see it')}
+                                    </Badge>
+                                  )}
+                                  {admin && p.published && (
+                                    <ActionButton
+                                      className="btn"
+                                      onClick={() => run(
+                                        () => backend.rpc('set_soil_report_shown', { p_id: r.id, p_shown: !r.shown }),
+                                        r.shown ? tr('রিপোর্টটি প্রাইভেট করা হয়েছে।', 'The report is private now.') : tr('ব্যবহারকারীরা এখন রিপোর্টটি দেখতে পাবেন।', 'Users can see the report now.'),
+                                      )}
+                                    >
+                                      {r.shown ? tr('প্রাইভেট করুন', 'Make private') : tr('ব্যবহারকারীদের দেখান', 'Show to users')}
+                                    </ActionButton>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
                       )}
                       {mine.length > 0 && (
                         <ul className="flex flex-wrap gap-x-4">

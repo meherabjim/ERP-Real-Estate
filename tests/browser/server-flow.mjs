@@ -140,7 +140,7 @@ await group('the admin sets a password, and the button stops opening the account
   await A.fill('#auth-user', 'owner@example.com'); await A.fill('#auth-password', 'owner-pass-123'); await A.locator('form button[type=submit]').click(); await A.waitForSelector('[data-app=office]');
   ok('the admin can log in with the new details', true);
   let dirty = '';
-  for (const r of ['', 'market', 'applications', 'people', 'projects', 'soil', 'estimates', 'estimates/new', 'payments', 'reports', 'users', 'config', 'config?page=site_content', 'config?page=site_images', 'config?page=legal_documents', 'config?page=rates', 'config?page=payment_items', 'config?page=app_settings', 'audit', 'profile', 'messages', 'notifications']) {
+  for (const r of ['', 'market', 'applications', 'customers', 'projects', 'soil', 'estimates', 'estimates/new', 'payments', 'reports', 'users', 'config', 'config?page=site_content', 'config?page=site_images', 'config?page=legal_documents', 'config?page=rates', 'config?page=payment_items', 'config?page=app_settings', 'audit', 'profile', 'messages', 'notifications']) {
     await go(A, r); await A.waitForTimeout(700); const t = await text(A);
     if (DEMO.test(t)) dirty += ` ${r}: "${t.match(DEMO)[0]}"`;
     if (bangla(t)) dirty += ` ${r}: ${bangla(t).slice(0, 120)}`;

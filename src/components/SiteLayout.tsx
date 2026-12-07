@@ -37,7 +37,6 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
     ['/projects', tr('প্রকল্প', 'Projects'), true],
     ['/flats', tr('ফ্ল্যাট', 'Flats'), true],
     ['/applications', staff ? tr('জমির আবেদন', 'Land applications') : tr('জমি বিক্রি', 'Sell land'), user.modules.includes('land')],
-    ['/people', tr('জমির মালিক', 'Landowners'), staff && user.modules.includes('land')],
     ['/construction', tr('নির্মাণ', 'Construction'), staff && user.modules.includes('construction')],
     ['/estimates', tr('এস্টিমেট', 'Estimates'), user.modules.includes('construction')],
     ['/soil', tr('মাটির রিপোর্ট', 'Soil reports'), user.modules.includes('construction')],

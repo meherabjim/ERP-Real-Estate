@@ -1,10 +1,11 @@
 /**
  * Runs the browser tests on a separate trial copy: `npm run test:browser` or `npm run test:browser -- approvals build`.
- * It makes its own build and empty data in new folders, and never deletes anything. It prints where they are. It never opens
+ * It makes its own build and empty data in new folders, and deletes nothing else. At the end it removes only the build folder it
+ * made in the project (dist-trial-…), so these do not pile up; the trial data stays, and it prints where. It never opens
  * erp-data, and never uses the port of the real website.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -95,9 +96,9 @@ try {
   }
 } finally {
   for (const child of [...running]) await stop(child);
-  console.log(`
-Nothing was deleted. Trial data: ${trial}${built ? `
-Trial build: ${server}` : ''}`);
+  // Only the folder this run made, and only one whose name it chose itself.
+  if (built && /[\\/]dist-trial-\d+$/.test(server)) rmSync(server, { recursive: true, force: true });
+  console.log(`\nTrial data: ${trial}`);
 }
 console.log(failed.length ? `\nFailed: ${failed.join(', ')}` : `\nAll browser tests passed: ${list.join(', ')}`);
 console.log(`Screenshots: ${results}`);

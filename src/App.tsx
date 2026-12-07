@@ -11,7 +11,6 @@ import AuthPage, { ConsentPage } from './pages/Auth';
 import Dashboard from './pages/Dashboard';
 import Applications from './pages/Applications';
 import ApplicationPage from './pages/ApplicationPage';
-import People from './pages/People';
 import Projects from './pages/Projects';
 import Payments from './pages/Payments';
 import ProfilePage from './pages/ProfilePage';
@@ -32,7 +31,7 @@ const Flats = lazy(() => import('./pages/Flats'));
 const Property = lazy(() => import('./pages/Property'));
 const Portfolio = lazy(() => import('./pages/Portfolio'));
 const UsersPage = lazy(() => import('./pages/Users'));
-const UserDashboards = lazy(() => import('./pages/UserDashboards'));
+const Customers = lazy(() => import('./pages/UserDashboards'));
 const Config = lazy(() => import('./pages/Config'));
 const Audit = lazy(() => import('./pages/Audit'));
 const Reports = lazy(() => import('./pages/Reports'));
@@ -105,7 +104,7 @@ export default function App() {
               {!staff && <Route path="/portfolio" element={<Portfolio />} />}
               {land && <Route path="/applications" element={<Applications />} />}
               {land && <Route path="/applications/:id" element={<ApplicationPage />} />}
-              {(admin || (land && staff)) && <Route path="/people" element={<People />} />}
+
               {estimates && <Route path="/estimates" element={<Estimates />} />}
               {estimates && <Route path="/estimates/:id" element={<EstimatePage />} />}
               {estimates && <Route path="/soil" element={<SoilReports />} />}
@@ -117,7 +116,7 @@ export default function App() {
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/notifications" element={<Notifications />} />
               {admin && <Route path="/users" element={<UsersPage />} />}
-              {admin && <Route path="/dashboards" element={<UserDashboards />} />}
+              {admin && <Route path="/customers" element={<Customers />} />}
               {admin && <Route path="/config" element={<Config />} />}
               {admin && <Route path="/audit" element={<Audit />} />}
               {admin && <Route path="/reports" element={<Reports />} />}

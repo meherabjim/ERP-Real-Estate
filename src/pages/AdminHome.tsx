@@ -72,7 +72,7 @@ export default function AdminHome({ showSteps }: { showSteps: boolean }) {
                   : tr(`মোট বাকি ${formatMoney(s.outstanding)}`, `${formatMoney(s.outstanding)} outstanding in total`)} />
               <Figure icon={HardHat} name={tr('এই মাসে নির্মাণের খরচ', 'Construction cost this month')} value={formatMoney(o.spent_month)} to="/construction"
                 note={tr(`সাপ্লায়ারের পাওনা ${formatMoney(o.owed)}`, `${formatMoney(o.owed)} owed to suppliers`)} />
-              <Figure icon={Users} name={tr('গ্রাহক', 'Customers')} value={formatNumber(t.customers)} to="/people"
+              <Figure icon={Users} name={tr('গ্রাহক', 'Customers')} value={formatNumber(t.customers)} to="/customers"
                 note={tr(`এই মাসে নতুন ${formatNumber(t.new_customers)} জন`, `${formatNumber(t.new_customers)} new this month`)} />
             </section>
 

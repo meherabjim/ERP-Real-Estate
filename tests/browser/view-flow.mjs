@@ -69,7 +69,7 @@ await group('an admin uploads the real PDFs on the estimate page, without a proj
   await dlg(A).locator('input:not([type=file])').fill('Ibrahimpur'); await btn(A, 'Upload').click();
   await A.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 60000 }); await A.waitForTimeout(2500);
   let t = await text(A);
-  ok('the report is selected and its capacity is used', (await A.locator('#est-soil').innerText()).includes('Ibrahimpur') && !t.includes('No soil report is selected') && t.includes('Total piles') && !t.includes('are not enough'), t.slice(600, 2600));
+  ok('the report is selected and its capacity is used', (await A.locator('#est-soil').innerText()).includes('Ibrahimpur') && !t.includes('No soil report is selected') && t.includes('from the soil report'), t.slice(600, 2600));
   ok('the page has no extra text or mixed language', !EXTRA.test(t) && !bangla(t), t.match(EXTRA)?.[0] || bangla(t));
   await A.screenshot({ path: 'vf-estimate.png', fullPage: true });
   await A.getByRole('link', { name: 'Open report' }).click(); await A.waitForTimeout(3000); t = await text(A);
@@ -99,7 +99,7 @@ await group('a customer uploads their own report', async () => {
   said = await uploadInEstimate(U, { name: 'other.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj\n%%EOF') }, 'Uttara');
   ok('an unknown PDF is kept without guessing any numbers', said.includes('will be kept') && said.includes('never guessed'), said);
   await btn(U, 'Upload').click(); await U.waitForFunction(() => !document.querySelector('dialog[open]')); await U.waitForTimeout(2000);
-  ok('then the estimate says the borehole data is missing', (await U.locator('body').textContent()).includes('The soil report has no boreholes'), (await text(U)).slice(0, 1800));
+  ok('then the estimate says the borehole data is missing', (await U.locator('body').textContent()).includes('the soil report has no borehole data'), (await text(U)).slice(0, 1800));
   await U.getByRole('button', { name: /^(Upload soil report|Upload a new report)$/ }).first().click();
   for (const [name, file, message] of [
     ['a program', { name: 'x.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') }, 'Use a JPG, PNG, WebP or PDF'],
@@ -119,7 +119,7 @@ await group('a customer uploads their own report', async () => {
 });
 await group('the admin opens every dashboard', async () => {
   await go(A, ''); ok('there is no user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 0);
-  await A.locator('aside').getByRole('link', { name: 'Who opened an account' }).click(); await A.waitForTimeout(1200);
+  await A.locator('aside').getByRole('link', { name: 'Customers', exact: true }).click(); await A.waitForTimeout(1200);
   ok('the list shows who opened an account, with no links', (await A.locator('main').innerText()).includes('Karim Uddin') && await A.locator('main a[target=_blank]').count() === 0, await A.locator('main').innerText());
   await go(A, 'users'); await A.waitForTimeout(800);
   for (const role of ['User']) {
@@ -157,7 +157,7 @@ await group('the admin opens every dashboard', async () => {
   let t = await text(v); ok('with their own records, not the admin’s', t.includes('East Kafrul') && !t.includes('Ibrahimpur'), t.slice(0, 500));
   await v.reload(); await v.waitForSelector('[data-app=site]'); ok('it still works after a reload', (await text(v)).includes('View only'));
   await v.close();
-  await go(A, 'dashboards'); ok('the admin tab did not change', await A.locator('[data-app=office]').count() === 1);
+  await go(A, 'customers'); ok('the admin tab did not change', await A.locator('[data-app=office]').count() === 1);
   await go(A, 'audit'); t = await text(A); ok('the audit page works', !/could not be shown/.test(t));
   const before = await U.evaluate(() => document.querySelector('[data-app]')?.getAttribute('data-app')); ok('the customer is still logged in', before === 'site');
   await U.goto(`${base}/?view=staff#/`); await U.waitForTimeout(1500); t = await text(U);

@@ -87,7 +87,6 @@ export async function createDemoBackend(): Promise<Backend> {
 
   /** Stand-ins for the Supabase server functions. They call the same database functions. */
   const functions: Record<string, (body: Record<string, any>) => Promise<unknown>> = {
-    'create-landowner': async (body) => engine.createLandowner(signedIn(), String(body.full_name ?? ''), body.phone),
     async 'activate-account'(body) {
       if (body.action === 'request') await engine.requestActivation(body.phone);
       else await engine.completeActivation(body.phone, body.code, body.password);

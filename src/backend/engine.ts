@@ -151,17 +151,6 @@ export function createEngine(db: PGlite, phoneDomain: string, rounds = 6) {
       if (!result.rows.length) throw new BackendError('access_denied');
     },
 
-    /** For landowners whose account is opened by staff. */
-    async createLandowner(staff: string, fullName: string, phone: string) {
-      if (fullName.trim().length < 2) throw new BackendError('name_required');
-      const number = await asService<string>('check_can_create_landowner', { p_staff: staff, p_phone: phone });
-      return guard(() => db.transaction(async (tx) => {
-        const id = await createLogin(tx, `${number}@${phoneDomain}`, crypto.randomUUID(), fullName.trim(), '', rounds);
-        await callFunction(tx, 'register_staff_created', { p_staff: staff, p_user: id, p_full_name: fullName, p_phone: number });
-        return { id };
-      }));
-    },
-
     requestActivation: (phone: string) => asService('request_activation', { p_phone: phone }),
 
     /** Returns the user's id, so the caller can end any old logins. */
