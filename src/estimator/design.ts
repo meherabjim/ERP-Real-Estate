@@ -114,3 +114,16 @@ export function planFromReport(i: Inputs, choices: PileChoice[]): { patch: Input
   }
   return best;
 }
+
+/**
+ * Bored pile sizes tried before there is a soil report: 16 to 24 inch, 12 to 24 m long [VERIFY with the engineer].
+ * A one-floor building then gets short, thin piles, and a tall one longer piles, instead of one fixed size for all.
+ */
+export const ASSUMED_SIZES = [0.406, 0.457, 0.508, 0.61].flatMap((pileDia) => [12, 15, 18.3, 21.3, 24.4].map((pileLength) => ({ pileDia, pileLength })));
+
+/** Before a soil report: the lowest-cost pile size when each pile carries only the low assumed load above. */
+export function assumedPlan(i: Inputs) {
+  return planFromReport(i, ASSUMED_SIZES.map((s) => ({
+    ...s, capacity: { complete: true, boreholes: 0, missing: [], strict_kn: assumedPileKn({ ...i, ...s }) },
+  })));
+}

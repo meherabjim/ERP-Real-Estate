@@ -3,17 +3,15 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, Banknote, Bell, Building, CheckCircle2, Circle, ClipboardCheck, FilePlus2, FileText, FolderPlus, Gavel, HardHat,
-  MapPin, Receipt, ReceiptText, ShieldAlert, ShoppingCart, Store, TriangleAlert, Users, Wallet, type LucideIcon,
+  MapPin, Receipt, ReceiptText, ShoppingCart, Store, TriangleAlert, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { ProgressBar } from '../components/build';
 import { Badge, Card, Empty, Loading, Notice, Ready } from '../components/ui';
 import { useApp, useData } from '../context/App';
-import type { Capacity } from '../estimator/strict';
 import { BUILD_STATUS, GATES, type BuildPlan, type ProjectProgress } from '../lib/build';
 import { useCompany } from '../lib/company';
 import { formatDateTime, formatMoney, formatNumber } from '../lib/format';
 import { QUEUES, type Booking, type Note, type Overview, type Project, type Summary, type Trends } from '../lib/models';
-import type { PileValue, Question, SoilReport } from '../soil/model';
 
 const MonthChart = lazy(() => import('../components/MonthChart'));
 
@@ -113,7 +111,6 @@ export default function AdminHome({ showSteps }: { showSteps: boolean }) {
 
               <div className="min-w-0 space-y-5 xl:col-start-2">
                 {o.units > 0 && <Property overview={o} />}
-                <SoilSafety />
                 <News />
               </div>
             </div>
@@ -323,58 +320,4 @@ function News() {
   );
 }
 
-const MAX_REPORTS = 5;
 
-/** Soil reports that cannot be relied on yet. Hidden if there are none. */
-function SoilSafety() {
-  const { tr, lang } = useApp();
-  const result = useData('home-soil', async (b) => {
-    const [all, conclusions, questions] = await Promise.all([
-      b.select<SoilReport>('soil_reports', { eq: { archived: false }, order: 'ref_no', desc: true }),
-      b.select<PileValue & { report_id: string }>('pile_conclusions'),
-      b.select<Question & { report_id: string }>('soil_questions'),
-    ]);
-    const reports = await Promise.all(all.slice(0, MAX_REPORTS).map(async (r) => {
-      const sizes = await Promise.all(conclusions.filter((c) => c.report_id === r.id).map((c) => b.rpc<Capacity>('pile_capacity', {
-        p_report: r.id, p_pile_type: c.pile_type, p_diameter: c.diameter_m, p_length: c.depth_m,
-      })));
-      return {
-        ...r,
-        above: sizes.filter((x) => x.conclusion_above).length,
-        open: questions.filter((q) => q.report_id === r.id && !q.answer).length,
-      };
-    }));
-    return { reports, total: all.length };
-  });
-  if (result.data?.total === 0) return null;
-  return (
-    <Card title={tr('মাটির রিপোর্টের অবস্থা', 'Soil report status')} action={<Link to="/soil" className="btn">{tr('সব দেখুন', 'View all')}</Link>}>
-      <Ready result={result}>
-        {({ reports, total }) => (
-          <>
-            <ul className="divide-y divide-line">
-              {reports.map((r) => (
-                <li key={r.id}>
-                  <Link to={`/soil/${r.id}`} className="-mx-2 flex gap-3 rounded-lg px-2 py-3 text-sm hover:bg-sunken">
-                    {r.above || r.signature_status === 'unsigned'
-                      ? <ShieldAlert size={20} className={`mt-0.5 shrink-0 ${r.above ? 'text-bad' : 'text-warn'}`} aria-hidden />
-                      : <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-good" aria-hidden />}
-                    <span className="min-w-0">
-                      <b className="block font-medium">{lang === 'en' ? r.title_en || r.title : r.title}</b>
-                      <span className="mt-1.5 flex flex-wrap gap-1.5">
-                        {r.above > 0 && <Badge tone="bad">{tr('সিদ্ধান্ত সবচেয়ে দুর্বল বোরহোলের চেয়ে বেশি', 'Conclusion above the weakest borehole')}</Badge>}
-                        {r.signature_status === 'unsigned' && <Badge tone="warn">{tr('সই যাচাই হয়নি', 'Signature not checked')}</Badge>}
-                        {r.open > 0 && <Badge>{tr(`${formatNumber(r.open)}টি প্রশ্নের উত্তর বাকি`, `${formatNumber(r.open)} questions open`)}</Badge>}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            {total > MAX_REPORTS && <p className="pt-2 text-xs text-muted">{tr(`সর্বশেষ ${MAX_REPORTS}টি দেখানো হচ্ছে`, `Showing the latest ${MAX_REPORTS}`)}</p>}
-          </>
-        )}
-      </Ready>
-    </Card>
-  );
-}

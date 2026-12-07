@@ -28,7 +28,7 @@ import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import CostChart from '../components/CostChart';
 import { PILE_LENGTHS, PILE_SIZES, RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
-import { AUTO_KEYS, assumedPileKn, autoFoundation, planFromReport } from '../estimator/design';
+import { AUTO_KEYS, assumedPileKn, assumedPlan, autoFoundation, planFromReport } from '../estimator/design';
 import { ActionButton, Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 import { StatusBadge } from './Config';
 
@@ -112,16 +112,18 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     ...s, capacity: await loadCapacity(b, soil, { ...entered, pileType: 'bored', ...s }),
   }))));
   // The foundation is worked out every time, the way an engineer sizes a building first, so 1 floor and 10 floors each
-  // get their own piles, caps and columns. With a soil report: the lowest-cost pile size it covers. Without one: the
-  // chosen pile size with a low assumed capacity. A design signed at step 6 of the project is used as it is.
+  // get their own piles, caps and columns: the lowest-cost bored pile size, with the soil report's capacity, or before
+  // a report with a low assumed one. A design signed at step 6 of the project is used as it is.
   const planned = useMemo(() => (soil && plan.data ? planFromReport(entered, plan.data) : null), [soil, plan.data, entered]);
-  const perPileKn = planned ? planned.perPileKn : assumedPileKn(entered);
+  const guessed = useMemo(() => (planned || design ? null : assumedPlan(entered)), [planned, design, entered]);
+  const chosen = planned ?? guessed;
+  const perPileKn = chosen ? chosen.perPileKn : assumedPileKn(entered);
   const inputs = useMemo(
-    () => (design ? entered : { ...entered, ...(planned ? planned.patch : autoFoundation(entered, perPileKn)) }),
-    [design, entered, planned, perPileKn],
+    () => (design ? entered : { ...entered, ...(chosen ? chosen.patch : autoFoundation(entered, perPileKn)) }),
+    [design, entered, chosen, perPileKn],
   );
   /** The values the app works out itself, so they are not asked for. */
-  const auto = design ? [] : [...AUTO_KEYS, ...(planned ? ['pileType', 'pileShape', 'pileDia', 'pileLength'] : [])] as string[];
+  const auto = design ? [] : [...AUTO_KEYS, ...(chosen ? ['pileType', 'pileShape', 'pileDia', 'pileLength'] : [])] as string[];
   const check = useData(
     soil ? `pile-${soil}-${inputs.pileType}-${inputs.pileDia}-${inputs.pileLength}` : null,
     (b): Promise<Capacity | null> => loadCapacity(b, soil, inputs),
@@ -299,7 +301,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       </Card>
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <section className="min-w-0 space-y-3" aria-label={tr('মান দিন', 'Enter values')}>
+        {/* On a wide screen the values stay in view beside the long results, with their own scroll. */}
+        <section className="slim-scroll min-w-0 space-y-3 lg:sticky lg:top-18 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:pe-1" aria-label={tr('মান দিন', 'Enter values')}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold">{tr('মান দিন', 'Enter values')}</h2>
             <button type="button" className="btn" onClick={() => setAsking('rates')}><RefreshCw size={16} aria-hidden />{tr('এখনকার দর বসান', 'Use current rates')}</button>
@@ -437,7 +440,7 @@ function PileShare({ cost, count }: { cost: Result['cost']; count: number }) {
     <div className="mt-4 rounded-xl border border-line p-3 text-sm">
       <p className="flex flex-wrap justify-between gap-2"><span>{tr(`এর মধ্যে ${count}টি পাইল (মালামাল, শ্রমিক ও পাইলিং)`, `Of this, ${count} piles (materials, labour and piling)`)}</span><b>{wholeMoney(cost.piles)} · {pct}%</b></p>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-sunken" aria-hidden><div className={`h-full rounded-full ${pct > 50 ? 'bg-warn' : 'bg-accent'}`} style={{ width: `${pct}%` }} /></div>
-      <p className="mt-1 text-muted">{tr(`পাইল ছাড়া বাকি কাজ: ${wholeMoney(cost.total - cost.piles)}। পাইলের সংখ্যা ও মাপ প্রকৌশলীর নকশা থেকে নিন।`, `Everything else: ${wholeMoney(cost.total - cost.piles)}. Take the number and size of the piles from the engineer’s design.`)}</p>
+      <p className="mt-1 text-muted">{tr(`পাইল ছাড়া বাকি কাজ: ${wholeMoney(cost.total - cost.piles)}।`, `Everything else: ${wholeMoney(cost.total - cost.piles)}.`)}</p>
     </div>
   );
 }

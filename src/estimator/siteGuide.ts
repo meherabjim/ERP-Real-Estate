@@ -110,7 +110,7 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
     });
     soilLines.push([
       `রিপোর্টে ${soil.boreholes.length}টি বোরহোল। সবচেয়ে দুর্বল ${hole.code} ধরে হিসাব করা হয়েছে।`,
-      `The report has ${soil.boreholes.length} borehole(s). The weakest, ${hole.code}, is used.`,
+      `The report has ${soil.boreholes.length} ${soil.boreholes.length === 1 ? 'borehole' : 'boreholes'}. The weakest, ${hole.code}, is used.`,
     ]);
     if (layers.length) soilLines.push([`${hole.code}-এর মাটি: ${layers.map((l) => l[0]).join('; ')}।`, `Soil at ${hole.code}: ${layers.map((l) => l[1]).join('; ')}.`]);
     const water = hole.groundwater_m ?? soil.groundwater;
@@ -155,9 +155,16 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
 
   if (f.caps) {
     const c = DETAIL.cap;
-    const lines: Line[] = f.caps.groups.map((g) => [
+    // Caps of the same size are one line, wherever their columns are.
+    const sizes = new Map<string, { caps: number; piles: number; a: number; b: number; h: number }>();
+    for (const g of f.caps.groups) {
+      const key = `${g.piles}-${g.a}-${g.b}-${g.h}`;
+      const s = sizes.get(key);
+      if (s) s.caps += g.caps; else sizes.set(key, { caps: g.caps, piles: g.piles, a: g.a, b: g.b, h: g.h });
+    }
+    const lines: Line[] = [...sizes.values()].map((g) => [
       `${g.caps}টি ক্যাপ, প্রতিটিতে ${g.piles}টি পাইল: ${num(g.a, 2)} × ${num(g.b, 2)} মিটার, ${num(g.h, 2)} মিটার গভীর।`,
-      `${g.caps} cap(s) of ${g.piles} piles: ${num(g.a, 2)} × ${num(g.b, 2)} m, ${num(g.h, 2)} m deep.`,
+      `${g.caps} ${g.caps === 1 ? 'cap' : 'caps'} of ${g.piles} piles: ${num(g.a, 2)} × ${num(g.b, 2)} m, ${num(g.h, 2)} m deep.`,
     ] as Line);
     lines.push(
       [`নিচে ${c.bottom} মিমি রড দুই দিকেই ${mm(c.bottomAt)} মিমি পরপর, দুই মাথা ওপরে বাঁকানো; ওপরে ${c.top} মিমি রড দুই দিকেই ${mm(c.topAt)} মিমি পরপর।`, `Bottom: ${c.bottom} mm bars ${mm(c.bottomAt)} mm apart both ways, bent up at the ends; top: ${c.top} mm bars ${mm(c.topAt)} mm apart both ways.`],

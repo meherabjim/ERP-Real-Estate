@@ -111,7 +111,8 @@ try {
   await p.screenshot({ path: 'mk-portfolio-2.png', fullPage: true });
   await p.emulateMedia({ media: 'print' }); ok('the statement prints without buttons', !(await btn('Print or PDF').isVisible())); await p.emulateMedia({ media: null });
   await logout();
-  await login('admin'); await go('audit'); await wait(2000); const a = (await main()).replace(/\s+/g, ' ');
+  await login('admin'); await go('audit'); await wait(1000); await btn('Data changes').click();
+  await p.waitForFunction(() => !document.querySelector('main')?.innerText.includes('Loading'), null, { timeout: 30000 }); const a = (await main()).replace(/\s+/g, ' ');
   ok('audit log is readable', /Ownership records|Bookings/.test(a) && !/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/.test(a), (a.match(/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/) ?? [])[0]);
 } catch (e) { fails++; console.log('FAIL stopped:', e.message.slice(0, 600)); await p.screenshot({ path: 'mk-fail.png' }); console.log((await p.locator('body').innerText()).slice(0, 900)); }
 console.log('console problems:', errs.length ? [...new Set(errs)].join('\n') : 'none'); console.log('failed checks:', fails);

@@ -23,7 +23,8 @@ export default function SoilReports() {
       b.select<SoilReport>('soil_reports', { eq: { archived: false }, order: 'updated_at', desc: true }),
       b.select<Project>('projects', { order: 'code' }),
     ]);
-    return { reports, projects };
+    // Each person sees only their own reports here. Anyone else sees a project's report on that project's page.
+    return { reports: reports.filter((r) => r.created_by === me!.id), projects };
   });
   return (
     <div className="space-y-5">
@@ -35,7 +36,7 @@ export default function SoilReports() {
       <Ready result={result}>
         {({ reports, projects }) => (
           <>
-            {reports.length === 0 && <Empty>{tr('দেখার মতো কোনো মাটির রিপোর্ট নেই।', 'There are no soil reports to show.')}</Empty>}
+            {reports.length === 0 && <Empty>{tr('আপনার কোনো মাটির রিপোর্ট নেই। প্রকল্পের রিপোর্ট সেই প্রকল্পের পাতায় দেখা যায়।', 'You have no soil reports. A project’s report is on that project’s page.')}</Empty>}
             {/* Each report belongs to one project, or to one site without a project. It is never shared between them. */}
             {[...new Set(reports.map((r) => r.project_id ?? ''))].map((pid) => {
               const project = projects.find((p) => p.id === pid);

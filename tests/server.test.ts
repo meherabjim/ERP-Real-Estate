@@ -187,6 +187,22 @@ describe('the server', () => {
     expect((await one.post('session')).body.data).toBe(one.id);
   });
 
+  it('records who logged in, when and from which device, and only the admin can read it', async () => {
+    // The person from the test above, so no extra sign-up uses up the sign-up limit.
+    const one = app.browser();
+    const agent = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36';
+    const id = (await one.post('sign-in', { identifier: person('e').email, password: person('e').password }, { 'User-Agent': agent })).body.data;
+    const two = app.browser();
+    const { rows } = await db.query<{ device: string }>('select device from public.login_log where user_id = $1 order by id', [id]);
+    expect(rows.map((r) => r.device)).toContain(agent);
+    expect((await admin.post('select', { table: 'login_log' })).body.data.some((r: any) => r.user_id === id)).toBe(true);
+    expect((await one.post('select', { table: 'login_log' })).body.data).toEqual([]);
+    await expect(db.query('delete from public.login_log')).rejects.toThrow('append_only');
+    // A failed login is not recorded as a login.
+    await two.post('sign-in', { identifier: person('e').email, password: 'wrong-password-123' }, { 'User-Agent': agent });
+    expect((await db.query('select 1 from public.login_log where user_id = $1', [id])).rows.length).toBe(rows.length);
+  });
+
   it('keeps only hashes of login tokens', async () => {
     const value = admin.cookie().split('=')[1];
     const { rows } = await db.query<{ token_hash: string }>('select token_hash from auth.sessions');

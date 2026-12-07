@@ -38,6 +38,7 @@ export const TABLES: Record<string, Name> = {
   estimates: ['এস্টিমেট', 'Estimates'],
   estimator_inputs: ['এস্টিমেটের ডিফল্ট', 'Estimate defaults'],
   file_access_log: ['ফাইল দেখার রেকর্ড', 'File access log'],
+  login_log: ['লগইনের রেকর্ড', 'Login records'],
   files: ['ফাইল', 'Files'],
   form_fields: ['আবেদন ফরম', 'Application form'],
   gateway_events: ['গেটওয়ের বার্তা', 'Gateway messages'],
@@ -69,11 +70,11 @@ export const TABLES: Record<string, Name> = {
 export const BACKGROUND_TABLES = [
   'due_reminders',
   'boreholes', 'spt_readings', 'soil_lab_tests', 'pile_capacities',
-  'notifications', 'outbox', 'gateway_sessions', 'phone_codes', 'file_access_log', 'pii_access_log', 'application_events',
+  'notifications', 'outbox', 'gateway_sessions', 'phone_codes', 'file_access_log', 'login_log', 'pii_access_log', 'application_events',
 ];
 
 export const COLUMNS: Record<string, Name> = {
-  price: ['দাম', 'Price'],
+  price: ['দাম', 'Price'], device: ['ডিভাইস', 'Device'],
   sale_price: ['বিক্রির দাম', 'Sale price'], rent_price: ['মাসিক ভাড়া', 'Monthly rent'],
   details_bn: ['বিবরণ (বাংলা)', 'Details, in Bangla'], details_en: ['বিবরণ (ইংরেজি)', 'Details, in English'],
   can_see_personal: ['পুরো ব্যক্তিগত তথ্য দেখার অনুমতি', 'Can see full personal details'], signed_role: ['স্বাক্ষরকারীর পদবি', 'Signer’s role'],

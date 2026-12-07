@@ -181,7 +181,7 @@ await step('config', async () => {
   await go('config?page=legal_documents'); await btn('Terms of use: edit').click();
   ok('published text shows only the lawyer mark', await dlg().getByRole('textbox').count() === 0); await saveDlg(); ok('lawyer mark saves', await p.locator('dialog[open]').count() === 0);
 
-  await go('audit'); await wait(1500); const t = (await main()).replace(/\s+/g, ' ');
+  await go('audit'); await wait(1500); await btn('Data changes').click(); await p.waitForFunction(() => !document.querySelector('main')?.innerText.includes('Loading'), null, { timeout: 30000 }); const t = (await main()).replace(/\s+/g, ' ');
   ok('audit shows readable changes', /Value: ?500 ?520/.test(t) && t.includes('Material rates: Cement (50 kg)') && /Default value: ?0\.125 m ?0\.15 m/.test(t), t.slice(0, 900));
   ok('audit has no database names or IDs', !/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/.test(t), (t.match(/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/) ?? [])[0]);
   await go('customers'); await p.locator('main li button').filter({ hasText: 'Sample landowner' }).first().click(); await wait(800);
@@ -300,7 +300,11 @@ await step('soil', async () => {
   await btn('Save').click(); await wait(1000); ok('an exact copy is refused, with the number of the saved one', /already saved.*EST-\d{4}/.test(await toast()), await toast());
   await btn('Discard').click(); await saveDlg('Discard');
   await go('estimates'); await wait(1500); ok('the list has no warnings', !(await main()).includes('Preliminary:'));
-  await go('audit'); await wait(2000); const a = (await main()).replace(/\s+/g, ' ');
+  await go('audit'); await wait(1000); await p.waitForFunction(() => !document.querySelector('main')?.innerText.includes('Loading'), null, { timeout: 30000 });
+  const logins = (await main()).replace(/\s+/g, ' ');
+  ok('the audit log opens on who logged in, when and from which device', await p.locator('[data-login]').count() > 0 && /Computer · Windows · (Edge|Chrome)/.test(logins), logins.slice(0, 300));
+  await p.getByRole('button', { name: 'Data changes', exact: true }).click(); await p.waitForFunction(() => !document.querySelector('main')?.innerText.includes('Loading'), null, { timeout: 30000 });
+  const a = (await main()).replace(/\s+/g, ' ');
   ok('soil changes are readable in the audit log', a.includes('Soil reports') && !/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/.test(a), (a.match(/[a-z]+_[a-z]+|[0-9a-f]{8}-[0-9a-f]{4}/) ?? [])[0]);
 });
 await step('reports', async () => {

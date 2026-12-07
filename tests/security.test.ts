@@ -226,7 +226,7 @@ describe('audit log', () => {
 
   it('covers every table', async () => {
     expect(await db.sql(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname in ('public','app') and c.relkind = 'r' and c.relname not in ('audit_log', 'site_image_data') -- the picture's version is logged in site_images
+      where n.nspname in ('public','app') and c.relkind = 'r' and c.relname not in ('audit_log', 'login_log', 'site_image_data') -- the picture's version is logged in site_images
         and not exists (select 1 from pg_trigger t where t.tgrelid = c.oid and t.tgname = 'audit')`)).toEqual([]);
   });
 

@@ -1,5 +1,7 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
 // Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
+// 3100: the audit log records logins; the old audit records, personal data access records and unsent messages are cleared once,
+// and nothing else changes.
 // 3000: a phone number and an NID photo are enough, and the admin approves or rejects an application in one step
 // (only the workflow buttons change). This version also checks migrations 2700 to 2900 (2900: users can read a published project's soil report that the admin shows): a soil report without a project belongs to one estimate, a landowner can add a soil report,
 // the engineer's bars in an estimate, steel by bar size in construction, and deleting users (nobody is deleted by the update). Only the estimate fields, document types, construction items
@@ -57,9 +59,12 @@ for (const name of ['real']) {
     const same = (await walls()).map((e) => calculateEstimate(e.inputs).volumes.wallLength);
     writeFileSync(join(base, `${name}-result.json`), JSON.stringify({ tables: Object.keys(before).length, changed, fewer, auditLost: audit.filter((x) => !now.has(x)).length,
       permissionsSame: rightsBefore === await rights(), oldRoles: (await db.query<any>(`select count(*)::int as n from public.profiles where role in ('investor','contractor','tenant')`)).rows[0].n, estimates: estimates.length, wallsSame: JSON.stringify(same) === JSON.stringify(estimates) }));
-    expect(fewer).toEqual([]);
+    const CLEARED = ['public.audit_log', 'public.pii_access_log', 'app.outbox'];
+    expect(fewer.filter((t) => !CLEARED.includes(t))).toEqual([]);
+    for (const t of CLEARED) expect((await db.query<any>(`select count(*)::int as n from ${t}`)).rows[0].n).toBe(0);
+    expect((await db.query<any>('select count(*)::int as n from public.login_log')).rows[0].n).toBe(0);
     expect(await keptRights()).toBe(keptBefore);
-    expect(changed.filter((c) => !/^public\.(estimator_inputs|document_types|build_items|audit_log|workflow_transitions) /.test(c))).toEqual([]);
+    expect(changed.filter((c) => !/^(public\.(estimator_inputs|document_types|build_items|audit_log|pii_access_log|workflow_transitions)|app\.outbox) /.test(c))).toEqual([]);
     const keys = async (t: string, k: string[]) => (await db.query<{ key: string }>(`select key from public.${t} where key = any($1::text[]) order by key`, [k])).rows.map((r) => r.key);
     expect(await keys('build_items', ['steel_8', 'steel_10', 'steel_12', 'steel_16', 'steel_20', 'steel_25'])).toHaveLength(6);
     expect(await keys('document_types', ['soil_test'])).toEqual(['soil_test']);
@@ -70,7 +75,6 @@ for (const name of ['real']) {
     expect(steps.filter((r) => r.active).map((r) => r.action)).toEqual(['approve', 'reject']);
     // 2900: every soil report stays private until the admin shows it.
     expect((await db.query<any>('select count(*)::int as n from public.soil_reports where shown')).rows[0].n).toBe(0);
-    expect(audit.filter((x) => !now.has(x))).toEqual([]);
     expect(same).toEqual(estimates);
     await db.close();
   }, 120000);

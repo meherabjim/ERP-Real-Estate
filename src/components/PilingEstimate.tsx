@@ -160,7 +160,7 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
             )}</li>}
             <li>{tr(
               `${formatNumber(f.column.floors)} তলার সব কলাম মিলে রড ${kg(f.column.steelKg)}, অপচয় ছাড়া। পুরো ভবনের এস্টিমেটে এটাই ধরা আছে। সব তলায় একই মাপ ধরা, ওপরের তলায় কলাম ছোট হলে রড কম লাগবে।`,
-              `All columns on ${formatNumber(f.column.floors)} floors need ${kg(f.column.steelKg)} of steel before waste. This is what the whole estimate uses. Every floor has the same size here; smaller columns on upper floors need less.`,
+              `All columns on ${f.column.floors === 1 ? '1 floor' : `${formatNumber(f.column.floors)} floors`} need ${kg(f.column.steelKg)} of steel before waste. This is what the whole estimate uses. Every floor has the same size here; smaller columns on upper floors need less.`,
             )}</li>
           </ul>
         </Part>
@@ -177,7 +177,7 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
             {c.pile.byBar.map(([mm, w]) => (
               <tr key={mm}><td>{tr(`রড ${mm} মিমি`, `Steel ${mm} mm`)}</td><td className="num">{kg(w)}</td><td className="num">{money(w * r.cost.rates.steel)}</td></tr>
             ))}
-            <tr><td>{tr(`পাইলের মালামালে শ্রমিক`, 'Labour on pile materials')}</td><td className="num">{c.pile.labour > 0 ? `${i.labourPct}%` : tr('পাইলিংয়ের দরে আছে', 'In the piling rate')}</td><td className="num">{money(c.pile.labour)}</td></tr>
+            <tr><td>{tr(`পাইলের মালামালে শ্রমিক`, 'Labour on pile materials')}</td><td className="num">{c.pile.labour >= 1 ? `${i.labourPct}%` : tr('পাইলিংয়ের দরে আছে', 'In the piling rate')}</td><td className="num">{money(c.pile.labour)}</td></tr>
             <tr><td>{tr('বোরিং ও পাইলিং কাজ', 'Boring and piling work')}</td><td className="num">{tr(`${n(p.count * p.length, 1)} মি`, `${n(p.count * p.length, 1)} m`)}</td>
               <td className="num">{c.pile.rateMissing ? <b className="text-bad">{tr('দর নেই', 'No rate')}</b> : money(c.pile.work)}</td></tr>
             <tr className="font-semibold"><td colSpan={2}>{tr('পাইলের মোট', 'Piles in all')}</td><td className="num">{money(c.pile.total)}</td></tr>

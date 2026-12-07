@@ -171,6 +171,7 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
       [hash(value), user, SESSION_HOURS]);
     setCookie(res, value);
   }
+  const device = (req: IncomingMessage) => String(req.headers['user-agent'] ?? '');
   const endSessions = (user: string) => db.query('delete from auth.sessions where user_id = $1', [user]);
 
   const isAdmin = async (user: string | null) => (user ? (await engine.rpc<{ role: string } | null>(user, 'my_profile'))?.role === 'super_admin' : false);
@@ -249,13 +250,16 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
       if (name.length < 2) throw new BackendError('name_required');
       const id = await createFirstAdmin(db, email, c.body.password, name, text(c.body.name_en, 120).trim());
       await startSession(c.req, c.res, id);
+      await engine.recordLogin(id, device(c.req));
       return id;
     },
     // Never gets past a password that an admin has chosen.
     async enter(c) {
       const { id, button } = await adminState(c.req);
       if (!button) return false;
-      await startSession(c.req, c.res, id ?? await createFirstAdmin(db, BUTTON_ADMIN, randomBytes(32).toString('base64url'), 'অ্যাডমিন', 'Admin'));
+      const admin = id ?? await createFirstAdmin(db, BUTTON_ADMIN, randomBytes(32).toString('base64url'), 'অ্যাডমিন', 'Admin');
+      await startSession(c.req, c.res, admin);
+      await engine.recordLogin(admin, device(c.req));
       return true;
     },
     async claim(c) {
@@ -318,6 +322,7 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
       const id = await engine.checkLogin(who, text(c.body.password, 300));
       limits.clear(personal);
       await startSession(c.req, c.res, id);
+      await engine.recordLogin(id, device(c.req));
       return id;
     },
     async 'sign-up'(c) {
@@ -327,6 +332,7 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
       // The sign-up form's one checkbox agrees to the terms, privacy policy and use of data, so nobody is asked again.
       if (c.body.agree === true) await engine.rpc(id, 'accept_legal');
       await startSession(c.req, c.res, id);
+      await engine.recordLogin(id, device(c.req));
       return id;
     },
     async 'sign-out'(c) {

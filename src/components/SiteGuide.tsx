@@ -11,9 +11,9 @@ export function SiteGuideList({ inputs, result, perPileKn, fromReport, soil, pri
   const parts = siteGuide(inputs, result, perPileKn, fromReport, soil);
   const k = lang === 'bn' ? 0 : 1;
   return (
-    <div className={print ? 'grid grid-cols-2 gap-x-5' : 'grid gap-x-6 gap-y-4 md:grid-cols-2'}>
+    <div className={print ? 'columns-2 gap-x-5' : 'columns-1 gap-x-8 md:columns-2'}>
       {parts.map((p) => (
-        <div key={p.id} className={print ? 'mt-2 break-inside-avoid' : ''}>
+        <div key={p.id} className={print ? 'mb-2 break-inside-avoid' : 'mb-5 break-inside-avoid'}>
           <h3 className={print ? 'font-semibold text-night' : 'mb-1 font-semibold'}>{p.title[k]}</h3>
           <ul className={`list-disc space-y-1 ps-5 ${print ? '' : 'text-sm'}`}>
             {p.lines.map((l) => <li key={l[1]}>{l[k]}</li>)}

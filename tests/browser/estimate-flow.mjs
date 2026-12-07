@@ -81,9 +81,9 @@ try {
   await p.check('#est-autoWall'); await p.waitForTimeout(400); t = await main(p);
   ok('the rooms can be used instead', t.includes('Using the rooms: 100 m') && t.includes('total of 150 m entered above is not used'));
   await p.uncheck('#est-autoWall');
-  await p.fill('#est-pileDia', '0.610'); await p.fill('#est-overlapPct', '50'); await p.fill('#est-carpetArea', '1200'); await p.waitForTimeout(500);
+  ok('without a report, the pile size is worked out and not asked for', await p.locator('#est-pileDia, #est-pileLength').count() === 0);
+  await p.fill('#est-overlapPct', '50'); await p.fill('#est-carpetArea', '1200'); await p.waitForTimeout(500);
   t = await main(p);
-  ok('a 0.610 m pile is accepted', await p.locator('#est-pileDia[aria-invalid=true]').count() === 0);
   ok('overlap is explained', t.includes('Each task can overlap the next by up to 50%') && t.includes('very long'));
   ok('carpet area is shown once entered', !(await total(p)).includes('not entered'));
   await p.fill('#est-rateBoredPile', '1000'); await p.waitForTimeout(400);

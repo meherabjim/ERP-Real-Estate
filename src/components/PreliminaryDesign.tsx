@@ -17,7 +17,7 @@ export default function PreliminaryDesign({ inputs, result, perPileKn, assumed, 
   const n = (x: number, digits = 0) => formatNumber(Number(x.toFixed(digits)));
   const rows: [string, string][] = [
     [tr('ভবনের মাপ', 'Building size'), tr(`প্রায় ${n(d.lengthM, 1)} × ${n(d.widthM, 1)} মিটার, ${n(d.footprintM2)} বর্গমিটার`, `about ${n(d.lengthM, 1)} × ${n(d.widthM, 1)} m, ${n(d.footprintM2)} m²`)],
-    [tr('তলা ও ফ্ল্যাট', 'Floors and flats'), tr(`${inputs.floors} তলা, প্রতি তলায় ${inputs.units}টি, মোট ${inputs.units * inputs.floors}টি ফ্ল্যাট`, `${inputs.floors} floor(s), ${inputs.units} a floor, ${inputs.units * inputs.floors} flats in all`)],
+    [tr('তলা ও ফ্ল্যাট', 'Floors and flats'), tr(`${inputs.floors} তলা, প্রতি তলায় ${inputs.units}টি, মোট ${inputs.units * inputs.floors}টি ফ্ল্যাট`, `${inputs.floors} ${inputs.floors === 1 ? 'floor' : 'floors'}, ${inputs.units} a floor, ${inputs.units * inputs.floors} flats in all`)],
     [tr('কলাম', 'Columns'), tr(`প্রতি তলায় ${inputs.columnCount}টি, ${n(inputs.columnWidth * 1000)} × ${n(inputs.columnDepth * 1000)} মিমি`, `${inputs.columnCount} a floor, ${n(inputs.columnWidth * 1000)} × ${n(inputs.columnDepth * 1000)} mm`)],
     [tr('ভবনের মোট লোড', 'Total building load'), tr(`${n(d.load)} কিলোনিউটন (প্রায় ${n(d.load / 9.81)} টন)`, `${n(d.load)} kN (about ${n(d.load / 9.81)} tonnes)`)],
     [tr('পাইল', 'Piles'), tr(`${inputs.pileCount}টি, ${n(inputs.pileDia * 1000)} মিমি × ${n(inputs.pileLength, 1)} মিটার`, `${inputs.pileCount}, ${n(inputs.pileDia * 1000)} mm × ${n(inputs.pileLength, 1)} m`)],

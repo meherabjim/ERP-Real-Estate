@@ -186,6 +186,11 @@ export function createEngine(db: PGlite, phoneDomain: string, rounds = 6) {
       return url;
     },
 
+    /** Records a login for the audit log: who, and the browser's description of the device. */
+    async recordLogin(user: string, device: string) {
+      await db.query('insert into public.login_log (user_id, device) values ($1, $2)', [user, device.slice(0, 300)]);
+    },
+
     /** Messages that have not been sent, newest first. */
     async unsentMessages() {
       const { rows } = await db.query<{ row: { id: string; user_id: string; user_name: string; channel: string; body: string; created_at: string } }>(

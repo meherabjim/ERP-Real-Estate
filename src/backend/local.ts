@@ -105,9 +105,15 @@ export async function createDemoBackend(): Promise<Backend> {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
     },
-    signIn: async (identifier, password) => setUser(await engine.checkLogin(identifier, password)),
+    signIn: async (identifier, password) => {
+      const id = await engine.checkLogin(identifier, password);
+      await engine.recordLogin(id, navigator.userAgent);
+      setUser(id);
+    },
     async signUp(email, password, fullName, fullNameEn) {
-      setUser(await engine.createAccount(email, password, fullName, fullNameEn));
+      const id = await engine.createAccount(email, password, fullName, fullNameEn);
+      await engine.recordLogin(id, navigator.userAgent);
+      setUser(id);
       return 'signed_in';
     },
     sendResetCode: () => Promise.reject(new BackendError('not_found')),

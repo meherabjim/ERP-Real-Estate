@@ -6,6 +6,7 @@ import { inputText } from '../estimator/tables';
 import { LAB_FIELDS, type Layer } from '../soil/model';
 import type { Application, Due, FormField, Labelled, Payment, Profile, Project, Stage, Transition } from '../lib/models';
 import { BACKGROUND_TABLES, COLUMNS, findValue, systemText, TABLES, type Name } from '../lib/names';
+import { deviceWords } from '../lib/device';
 import { downloadCsv, formatDate, formatDateTime } from '../lib/format';
 import { Badge, Card, Empty, PageHeader, Ready, TableScroll, Tabs } from '../components/ui';
 
@@ -14,6 +15,7 @@ interface AuditRow {
   id: number; at: string; actor_name: string; table_name: string; row_id: string | null;
   action: 'INSERT' | 'UPDATE' | 'DELETE'; old_value: Values; new_value: Values;
 }
+interface LoginRow { id: number; at: string; user_id: string; device: string }
 interface AccessRow { id: number; at: string; viewer: string | null; subject: string; what: string; reason: string }
 
 const ACTIONS = {
@@ -34,12 +36,12 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export default function Audit() {
   const { tr } = useApp();
-  const [tab, setTab] = useState('changes');
+  const [tab, setTab] = useState('logins');
   return (
     <div>
-      <PageHeader title={tr('অডিট লগ', 'Audit log')} subtitle={tr('কে, কখন, কী বদলেছেন। অ্যাপ থেকে এই রেকর্ড বদলানো বা মোছা যায় না।', 'Who changed what, and when. These records cannot be changed or deleted in the app.')} />
-      <Tabs value={tab} onChange={setTab} tabs={[['changes', tr('তথ্য পরিবর্তন', 'Data changes')], ['access', tr('ব্যক্তিগত তথ্য দেখা', 'Personal data access')]]} />
-      {tab === 'changes' ? <Changes /> : <Access />}
+      <PageHeader title={tr('অডিট লগ', 'Audit log')} subtitle={tr('কে কখন কোন ডিভাইস থেকে লগইন করেছেন, আর কে কী বদলেছেন। অ্যাপ থেকে এই রেকর্ড বদলানো বা মোছা যায় না।', 'Who logged in, when and from which device, and who changed what. These records cannot be changed or deleted in the app.')} />
+      <Tabs value={tab} onChange={setTab} tabs={[['logins', tr('লগইন', 'Logins')], ['changes', tr('তথ্য পরিবর্তন', 'Data changes')], ['access', tr('ব্যক্তিগত তথ্য দেখা', 'Personal data access')]]} />
+      {tab === 'logins' ? <Logins /> : tab === 'changes' ? <Changes /> : <Access />}
     </div>
   );
 }
@@ -249,6 +251,40 @@ function Changes() {
         );
       }}
     </Ready>
+  );
+}
+
+function Logins() {
+  const { tr, pair, typed } = useApp();
+  const result = useData('logins', async (b) => {
+    const [rows, people] = await Promise.all([
+      b.select<LoginRow>('login_log', { order: 'id', desc: true, limit: 500 }), b.select<Profile>('profiles'),
+    ]);
+    return rows.map((r) => ({ ...r, name: typed(people.find((p) => p.id === r.user_id)?.full_name) }));
+  });
+  return (
+    <Card>
+      <Ready result={result}>
+        {(rows) => (rows.length === 0 ? <Empty>{tr('এখনো কেউ লগইন করেননি।', 'Nobody has logged in yet.')}</Empty> : (
+          <TableScroll>
+            <table className="table min-w-[32rem]">
+              <thead>
+                <tr><th>{tr('সময়', 'Time')}</th><th>{tr('কে', 'Who')}</th><th>{tr('ডিভাইস', 'Device')}</th></tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} data-login>
+                    <td className="whitespace-nowrap">{formatDateTime(r.at)}</td>
+                    <td>{r.name || <span className="text-muted">{tr('মুছে ফেলা ব্যবহারকারী', 'Deleted user')}</span>}</td>
+                    <td>{deviceWords(r.device).map((w) => pair(w)).join(' · ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+        ))}
+      </Ready>
+    </Card>
   );
 }
 
