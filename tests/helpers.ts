@@ -61,7 +61,20 @@ export class TestDb {
     const keys = Object.keys(values);
     await this.sql(`update public.profiles set ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [id, ...keys.map((k) => values[k])]);
     if (consent) await this.rpc(id, 'accept_legal');
+    // A phone number and an uploaded NID are what a "verified" person has now.
+    if (patch.phone_verified_at) await this.addPhone(id);
+    if (patch.nid_verified_at && consent) {
+      await this.upload(id, 'nid', id);
+      // A new NID file clears an old check; this person is meant to start with it done.
+      await this.sql('update public.profiles set nid_verified_at = $2 where id = $1', [id, patch.nid_verified_at]);
+    }
     return id;
+  }
+
+  /** Stores a mobile number for someone, as they would in their profile. */
+  async addPhone(user: string) {
+    const { rows } = await this.pg.query<{ ok: boolean }>(`select exists (select 1 from app.personal_data where user_id = $1 and phone_hash is not null) as ok`, [user]);
+    if (!rows[0].ok) await this.pg.query(`select app.store_phone($1, $2)`, [user, this.nextPhone()]);
   }
 
   staff(patch: Record<string, unknown> = {}) {
@@ -78,6 +91,7 @@ export class TestDb {
   }
 
   async draft(owner: string, actor = owner, form: Record<string, unknown> = FORM) {
+    await this.addPhone(owner); // a phone number is needed to submit
     const id = await this.rpc<string>(actor, 'save_application', { p_id: null, p_owner: owner, p_form: form });
     for (const doc of REQUIRED_DOCS) await this.upload(actor, 'application_doc', id, doc);
     return id;
@@ -105,8 +119,19 @@ export class TestDb {
     await this.rpc(admin, 'verify_cash_payment', { p_id: payment, p_receipt_no: randomUUID() });
   }
 
+  /**
+   * Switches on the longer review the company used before (start review, papers OK, return, site visit), which an
+   * admin can still turn on in the settings. Without it, the admin approves or rejects a submitted application.
+   */
+  async longReview() {
+    await this.sql(`update public.workflow_transitions set active = true where action in ('start_review','papers_ok','return','reject_unsuitable')`);
+    await this.sql(`update public.workflow_transitions set guards = array['visit_suitable'] where action = 'approve' and from_stage = 'site_visit'`);
+    await this.sql(`update public.workflow_transitions set active = false where action = 'approve' and from_stage in ('submitted', 'document_review', 'returned')`);
+  }
+
   /** Takes a new application to the site visit stage. */
   async toVisit(owner: string, staff: string, admin: string) {
+    await this.longReview();
     const id = await this.draft(owner);
     await this.act(owner, id, 'submit');
     await this.act(staff, id, 'start_review');

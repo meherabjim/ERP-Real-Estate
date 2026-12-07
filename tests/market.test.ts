@@ -150,12 +150,20 @@ describe('publishing an offer', () => {
 });
 
 describe('booking', () => {
-  it('needs consent, a verified phone and NID, and permission to pay', async () => {
+  it('needs consent, a phone number and an NID photo, and permission to pay', async () => {
     const id = await openOffer();
     await expect(book(await buyer(), id, 1, { p_agree: false })).rejects.toThrow('consent_required');
     await expect(book(await db.user('investor', verified, false), id)).rejects.toThrow('consent_required');
     await expect(book(await buyer({ nid_verified_at: null }), id)).rejects.toThrow('identity_required');
     await expect(book(await buyer({ phone_verified_at: null }), id)).rejects.toThrow('identity_required');
+    // A phone number and an uploaded NID are enough: nobody has to check them by hand.
+    const plain = await db.user('investor', { can_pay_cash: true, no_approval_limit: true });
+    await db.addPhone(plain);
+    await expect(book(plain, id)).rejects.toThrow('identity_required');
+    await db.upload(plain, 'nid', plain);
+    expect((await db.sql('select nid_verified_at from public.profiles where id = $1', [plain]))[0].nid_verified_at).toBeNull();
+    expect(await book(plain, id)).toBeTruthy();
+    expect(await db.rpc(plain, 'my_profile')).toMatchObject({ identity_ready: true, has_nid_file: true, has_phone: true });
     await expect(book(await buyer({ can_pay_cash: false, can_pay_online: false }), id)).rejects.toThrow('cannot_pay');
     // Online payment for shares is switched off, so online permission alone is not enough.
     await expect(book(await buyer({ can_pay_cash: false, can_pay_online: true }), id)).rejects.toThrow('cannot_pay');
@@ -328,10 +336,10 @@ describe('daily jobs', () => {
   });
 });
 
-it('admins are told when someone uploads their own NID', async () => {
+it('admins are not asked to check an uploaded NID: nobody checks it by hand now', async () => {
   const person = await db.user('investor');
   const count = async () => (await db.sql(`select 1 from public.notifications where user_id = $1 and event = 'identity_review'`, [admin])).length;
   const before = await count();
   await db.upload(person, 'nid', person);
-  expect(await count()).toBe(before + 1);
+  expect(await count()).toBe(before);
 });

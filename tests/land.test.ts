@@ -8,6 +8,7 @@ let owner: string;
 
 beforeAll(async () => {
   db = await TestDb.create();
+  await db.longReview(); // these tests use the longer review
   admin = await db.user('super_admin');
   staff = await db.staff();
   owner = await db.user('landowner');
@@ -172,7 +173,7 @@ describe('site visit', () => {
 });
 
 describe('staff-assisted application', () => {
-  it('links the landowner, and is blocked until phone, consent and NID are done', async () => {
+  it('links the landowner, and is blocked until consent and a phone number are given', async () => {
     const phone = db.nextPhone();
     await db.service('check_can_create_landowner', { p_staff: staff, p_phone: phone });
     const person = await db.user('landowner', {}, false);
@@ -191,7 +192,7 @@ describe('staff-assisted application', () => {
 
     const id = await save();
     for (const doc of REQUIRED_DOCS) await db.upload(staff, 'application_doc', id, doc);
-    await expect(db.act(staff, id, 'submit')).rejects.toThrow('person_not_verified');
+    // A phone number is enough to submit: nobody has to check the NID by hand first.
     await expect(db.rpc(staff, 'verify_nid', { p_user: person })).rejects.toThrow('nid_missing');
     await db.rpc(staff, 'save_personal_data', { p_user: person, p_full_name: '', p_phone: '', p_nid: '1234567890', p_bank: '' });
     await db.upload(staff, 'nid', person);
@@ -294,11 +295,12 @@ describe('config engine', () => {
 
   it('a new stage works without code changes, even between the visit and the decision', async () => {
     const other = await TestDb.create();
+    await other.longReview();
     const boss = await other.user('super_admin');
     const worker = await other.staff();
     const person = await other.user('landowner');
     await other.as(boss, `insert into public.workflow_stages (code, label_bn, label_en, kind, sort) values ('legal_check', 'আইনি যাচাই', 'Legal check', 'other', 55)`);
-    await other.as(boss, `update public.workflow_transitions set from_stage = 'legal_check' where action = 'approve'`);
+    await other.as(boss, `update public.workflow_transitions set from_stage = 'legal_check' where action = 'approve' and from_stage = 'site_visit'`);
     await other.as(boss, `insert into public.workflow_transitions (action, from_stage, to_stage, label_bn, label_en, actors, guards)
       values ('to_legal', 'site_visit', 'legal_check', 'আইনি যাচাইয়ে পাঠান', 'Send to legal', array['super_admin'], array['visit_suitable'])`);
     const id = await other.toVisit(person, worker, boss);
@@ -311,7 +313,7 @@ describe('config engine', () => {
   it.each([
     ['reject without a reason', `update public.workflow_transitions set requires_reason = false where action = 'reject'`, 'config_reason_needed'],
     ['let staff hard reject', `update public.workflow_transitions set actors = array['staff'] where action = 'reject'`, 'config_reject_admin_only'],
-    ['approve without a site visit', `update public.workflow_transitions set guards = '{}' where action = 'approve'`, 'config_approval_needs_visit'],
+    ['let staff approve', `update public.workflow_transitions set actors = array['staff'] where action = 'approve'`, 'config_approve_admin_only'],
     ['submit without consent', `update public.workflow_transitions set guards = '{}' where action = 'submit'`, 'config_submit_guards'],
     ['reopen a final stage', `insert into public.workflow_transitions (action, from_stage, to_stage, label_bn, label_en, actors) values ('reopen','rejected','submitted','x','x',array['super_admin'])`, 'config_final_stage'],
     ['switch off a stage in use', `update public.workflow_stages set active = false where code = 'site_visit'`, 'config_stage_in_use'],
@@ -332,6 +334,7 @@ describe('config engine', () => {
 describe('the land application fee switch', () => {
   it('with the fees switched off, nothing is charged and the papers can be approved without paying', async () => {
     const t = await TestDb.create();
+    await t.longReview(); // these tests use the longer review
     const boss = await t.user('super_admin');
     const person = await t.user('landowner', { phone_verified_at: new Date().toISOString(), nid_verified_at: new Date().toISOString() });
     // What the switch in Configuration does: every land fee becomes inactive.
@@ -348,6 +351,7 @@ describe('the land application fee switch', () => {
 describe('number limits on the land form', () => {
   it('refuses an owner count that is too big or not whole, and accepts a normal one', async () => {
     const t = await TestDb.create();
+    await t.longReview(); // these tests use the longer review
     const person = await t.user('landowner');
     const save = (owners: number) => t.rpc(person, 'save_application', { p_id: null, p_owner: person, p_form: { ...FORM, owners_count: owners } });
     await expect(save(1764305948)).rejects.toThrow();
@@ -356,4 +360,27 @@ describe('number limits on the land form', () => {
     // The two fields that are not needed are hidden.
     expect((await t.sql<any>(`select count(*)::int as n from public.form_fields where active and key in ('sub_registry', 'mutation_case')`))[0].n).toBe(0);
   });
+});
+
+describe('one-step decision', () => {
+  it('the admin looks at the papers and approves or rejects; a phone number is enough to submit', async () => {
+    const t = await TestDb.create();
+    const boss = await t.user('super_admin');
+    const person = await t.user('landowner');
+    const id = await t.rpc<string>(person, 'save_application', { p_id: null, p_owner: person, p_form: FORM });
+    for (const doc of REQUIRED_DOCS) await t.upload(person, 'application_doc', id, doc);
+    await expect(t.act(person, id, 'submit')).rejects.toThrow('phone_missing');
+    await t.addPhone(person);
+    expect(await t.act(person, id, 'submit')).toBe('submitted');
+    const actions = (await t.rpc<{ action: string }[]>(boss, 'available_actions', { p_id: id })).map((a) => a.action).sort();
+    expect(actions).toEqual(['approve', 'reject']);
+    await expect(t.act(person, id, 'approve')).rejects.toThrow();
+    expect(await t.act(boss, id, 'approve')).toBe('approved');
+
+    const other = await t.draft(person);
+    await t.act(person, other, 'submit');
+    await expect(t.act(boss, other, 'reject')).rejects.toThrow('reason_required');
+    expect(await t.act(boss, other, 'reject', 'The papers do not match')).toBe('rejected');
+    await t.pg.close();
+  }, 60000);
 });

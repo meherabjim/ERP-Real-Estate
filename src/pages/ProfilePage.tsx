@@ -6,14 +6,13 @@ import { MODULES } from '../lib/models';
 import { formatMoney } from '../lib/format';
 import ClaimLogin from '../components/ClaimLogin';
 import { useMadeUp } from '../components/shell';
-import { EditPersonalData, NidFiles, VerifyPhone, ViewPersonalData } from '../components/PersonalData';
+import { EditPersonalData, NidFiles, ViewPersonalData } from '../components/PersonalData';
 import { Badge, Card, FormDialog, PageHeader } from '../components/ui';
 
 export default function ProfilePage() {
   const { me, backend, tr, pair, typed } = useApp();
   const user = me!;
   const [editing, setEditing] = useState(false);
-  const [verifying, setVerifying] = useState(false);
   const yesNo = (v: boolean) => (v ? tr('হ্যাঁ', 'Yes') : tr('না', 'No'));
   const rows = [
     [tr('অনলাইন পেমেন্ট', 'Online payment'), yesNo(user.can_pay_online)],
@@ -31,14 +30,8 @@ export default function ProfilePage() {
         >
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              {tr('ফোন', 'Phone')}:
-              <Badge tone={user.phone_verified_at ? 'good' : 'warn'}>{user.phone_verified_at ? tr('যাচাই হয়েছে', 'Verified') : tr('যাচাই হয়নি', 'Not verified')}</Badge>
-              {!user.phone_verified_at && user.has_phone && <button type="button" className="btn" onClick={() => setVerifying(true)}>{tr('যাচাই করুন', 'Verify')}</button>}
-              {!user.has_phone && <span className="text-muted">{tr('আগে নম্বর যোগ করুন', 'Add a number first')}</span>}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              NID:
-              <Badge tone={user.nid_verified_at ? 'good' : 'warn'}>{user.nid_verified_at ? tr('যাচাই হয়েছে', 'Verified') : tr('যাচাই হয়নি', 'Not verified')}</Badge>
+              {tr('মোবাইল নম্বর', 'Mobile number')}:
+              <Badge tone={user.has_phone ? 'good' : 'warn'}>{user.has_phone ? tr('দেওয়া হয়েছে', 'Added') : tr('দেওয়া হয়নি', 'Not added')}</Badge>
             </div>
             <NidFiles userId={user.id} canUpload />
             <ViewPersonalData userId={user.id} />
@@ -54,7 +47,6 @@ export default function ProfilePage() {
         {backend.changePassword && <LoginCard />}
       </div>
       {editing && <EditPersonalData person={user} onClose={() => setEditing(false)} />}
-      {verifying && <VerifyPhone person={user} own onClose={() => setVerifying(false)} />}
     </div>
   );
 }

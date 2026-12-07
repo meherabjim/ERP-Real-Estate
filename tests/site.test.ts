@@ -61,13 +61,12 @@ describe('names in both languages', () => {
     await expect(save(await db.user('landowner'), id, 'চোর', 'Thief')).rejects.toThrow('access_denied');
   });
 
-  it.each([['Bangla', 'অন্য নাম', ''], ['English', '', 'Other name']])('changing the %s name means the NID must be checked again', async (_, bn, en) => {
+  it.each([['Bangla', 'অন্য নাম', ''], ['English', '', 'Other name']])('changing the %s name clears an old NID check', async (_, bn, en) => {
     const id = await db.user('investor', { full_name: 'রহিম', full_name_en: 'Rahim', nid_verified_at: '2026-01-01' });
     await save(id, id, 'রহিম', 'Rahim');
     expect((await person(id)).nid_verified_at).not.toBeNull(); // saving the same names changes nothing
     await save(id, id, bn, en);
     expect((await person(id)).nid_verified_at).toBeNull();
-    expect((await db.sql(`select 1 from public.notifications where user_id = $1 and event = 'identity_review'`, [admin])).length).toBeGreaterThan(0);
   });
 });
 

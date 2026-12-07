@@ -1,25 +1,15 @@
-/** The customers page, and the link that lets an admin see one person's dashboard as they see it. */
+/** The customers page, and the bar shown while an admin sees how a user's dashboard looks. */
 import { useState } from 'react';
 import { Eye, UserRound } from 'lucide-react';
-import { viewLink } from '../backend/view';
 import { NidFiles, RevealPersonalData, useMasked } from '../components/PersonalData';
-import { ActionButton, Badge, Card, Empty, PageHeader, Ready } from '../components/ui';
+import { Badge, Card, Empty, PageHeader, Ready } from '../components/ui';
 import { useApp, useData } from '../context/App';
 import { formatDate } from '../lib/format';
 import type { Profile, RoleDefault } from '../lib/models';
 
-export function ViewLink({ value, name }: { value: string; name: string }) {
-  const { tr } = useApp();
-  return (
-    <a href={viewLink(value)} target="_blank" rel="noopener" className="btn" aria-label={tr(`${name}: ড্যাশবোর্ড দেখুন`, `${name}: view dashboard`)}>
-      <Eye size={16} aria-hidden />{tr('ড্যাশবোর্ড দেখুন', 'View dashboard')}
-    </a>
-  );
-}
-
 /** The customers: everyone who opened an account as a member, newest first, with their details in short. */
 export default function Customers() {
-  const { backend, run, tr, typed } = useApp();
+  const { tr, typed } = useApp();
   const masked = useMasked();
   const [open, setOpen] = useState<string | null>(null);
   const result = useData('customers', async (b) => (await b.select<Profile>('profiles', { order: 'created_at', desc: true }))
@@ -47,8 +37,6 @@ export default function Customers() {
                           <span className="block text-xs text-muted" translate="no">{[formatDate(u.created_at), details].filter(Boolean).join(' · ')}</span>
                         </span>
                         <span className="flex flex-wrap gap-1">
-                          <Badge tone={u.phone_verified_at ? 'good' : 'neutral'}>{tr('ফোন', 'Phone')} {u.phone_verified_at ? '✓' : '✗'}</Badge>
-                          <Badge tone={u.nid_verified_at ? 'good' : 'neutral'}>NID {u.nid_verified_at ? '✓' : '✗'}</Badge>
                           {!u.active && <Badge tone="bad">{tr('বন্ধ', 'Inactive')}</Badge>}
                         </span>
                       </button>
@@ -56,11 +44,6 @@ export default function Customers() {
                         <div className="mt-3 space-y-3 rounded-xl bg-sunken p-3">
                           <div className="empty:hidden"><RevealPersonalData userId={u.id} /></div>
                           <NidFiles userId={u.id} canUpload={false} />
-                          {!u.nid_verified_at && (
-                            <ActionButton className="btn btn-primary" onClick={() => run(() => backend.rpc('verify_nid', { p_user: u.id }), tr('NID যাচাই হয়েছে।', 'NID verified.'))}>
-                              {tr('মিলিয়ে দেখেছি, NID ঠিক আছে', 'I checked it, the NID is correct')}
-                            </ActionButton>
-                          )}
                         </div>
                       )}
                     </li>

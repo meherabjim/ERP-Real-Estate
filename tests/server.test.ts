@@ -314,19 +314,15 @@ describe('an admin looking at someone else’s dashboard', () => {
     expect(await counts()).toEqual(before);
   });
 
-  it('shows a real person’s own records, and logs it', async () => {
-    const { id, user } = (await open({ user: customerId })).body.data;
-    expect(user).toBe(customerId);
-    expect((await read(id, 'my_profile')).body.data.id).toBe(customerId);
-    expect((await admin.post('view-select', { view: id, table: 'profiles' })).body.data.map((p: any) => p.id)).toEqual([customerId]);
+  it('never opens a real person’s own dashboard, and logs nothing', async () => {
+    expect((await open({ user: customerId })).body.error).toBe('not_found');
+    expect((await open({ role: 'landowner', user: customerId })).body.error).toBe('not_found');
     const log = (await admin.post('select', { table: 'pii_access_log', query: { eq: { subject: customerId } } })).body.data;
-    expect(log).toEqual([expect.objectContaining({ viewer: adminId, what: 'dashboard' })]);
-    // The admin is still logged in as themselves.
-    expect((await admin.post('session')).body.data).toBe(adminId);
+    expect(log).toEqual([]);
   });
 
   it('cannot change anything or open private details', async () => {
-    const { id } = (await open({ user: customerId })).body.data;
+    const { id } = (await open({ role: 'landowner' })).body.data;
     const before = (await db.query('select count(*)::int as n, max(updated_at)::text as at from public.profiles')).rows;
     for (const [name, args] of [
       ['accept_legal', {}], ['mark_notifications_read', {}], ['save_application', { p_id: null, p_owner: customerId, p_form: {} }],
@@ -335,7 +331,7 @@ describe('an admin looking at someone else’s dashboard', () => {
     ] as [string, object][]) {
       const reply = await read(id, name, args);
       expect(reply.status, name).toBe(400);
-      if (name !== 'save_application') expect(reply.body.error, name).toBe('view_only');
+      if (name !== 'save_application') expect(['view_only', 'personal_denied'], name).toContain(reply.body.error);
       expect(reply.body.data, name).toBeUndefined();
     }
     expect((await admin.post('view-insert', { view: id })).status).toBe(404);
@@ -353,15 +349,12 @@ describe('an admin looking at someone else’s dashboard', () => {
     for (const target of [{ role: 'super_admin' }, { role: 'x' }, { user: adminId }, { user: crypto.randomUUID() }, { user: 'x' }, {}]) {
       expect((await open(target)).status, JSON.stringify(target)).toBe(400);
     }
-    const { id } = (await open({ user: customerId })).body.data;
+    const { id } = (await open({ role: 'landowner' })).body.data;
     const other = (await open({ role: 'staff' })).body.data;
-    expect((await read(id, 'my_profile')).body.data.id).toBe(customerId); // another tab does not change this one
+    expect((await read(id, 'my_profile')).body.data.role).toBe('landowner'); // another tab does not change this one
     expect((await read(other.id, 'my_profile')).body.data.role).toBe('staff');
     expect((await read(id, 'my_profile', {}, customer)).body.error).toBe('access_denied');
     expect((await read('wrong', 'my_profile')).body.error).toBe('view_ended');
-    await db.query(`update public.profiles set active = false where id = $1`, [customerId]);
-    expect((await read(id, 'my_profile')).body.error).toBe('view_ended');
-    await db.query(`update public.profiles set active = true where id = $1`, [customerId]);
   });
 
   it('finds checked soil data only for exactly the same PDF, and only after login', async () => {

@@ -114,10 +114,10 @@ function BookingForm({ offer: o }: { offer: Offer }) {
       </Notice>
     );
   }
-  if (!user.phone_verified_at || !user.nid_verified_at) {
+  if (!user.identity_ready) {
     return (
       <Notice tone="warn">
-        <p>{tr('বুকিংয়ের আগে আপনার ফোন ও NID যাচাই করাতে হবে।', 'Your phone and NID must be verified before you can book.')}</p>
+        <p>{tr('বুকিংয়ের আগে প্রোফাইলে মোবাইল নম্বর দিন ও NID-এর ছবি আপলোড করুন।', 'Before booking, add your mobile number and upload a photo of your NID in your profile.')}</p>
         <Link to="/profile" className="btn btn-primary mt-3">{tr('প্রোফাইলে যান', 'Go to my profile')}</Link>
       </Notice>
     );

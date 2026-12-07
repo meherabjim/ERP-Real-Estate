@@ -396,21 +396,13 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
     },
     select: async (c) => engine.select(c.user, text(c.body.table, 80), readQuery(c.body.query)),
 
-    // An admin can read the website as someone else. The database refuses every change.
+    // An admin can see the website as a kind of user sees it. The database refuses every change.
     async 'view-start'(c) {
       const admin = await requireAdmin(c);
-      let target: ViewTarget;
-      if (c.body.user !== undefined) {
-        const user = text(c.body.user, 40);
-        const { rows } = await guard(() => db.query(`select 1 from public.profiles where id = $1::uuid and active and role <> 'super_admin'`, [user]));
-        if (!rows.length) throw new BackendError('not_found');
-        await db.query(`insert into public.pii_access_log (viewer, subject, what, reason) values ($1, $2, 'dashboard', 'viewed dashboard')`, [admin, user]);
-        target = { user };
-      } else {
-        const role = text(c.body.role, 20);
-        if (!VIEW_ROLES.includes(role)) throw new BackendError('not_found');
-        target = { role };
-      }
+      // Only how a kind of user sees the website, with no one's data. Nobody's own dashboard can be opened.
+      const role = text(c.body.role, 20);
+      if (c.body.user !== undefined || !VIEW_ROLES.includes(role)) throw new BackendError('not_found');
+      const target: ViewTarget = { role };
       const now = Date.now();
       for (const [key, view] of views) if (view.until < now) views.delete(key);
       const id = randomBytes(24).toString('base64url');

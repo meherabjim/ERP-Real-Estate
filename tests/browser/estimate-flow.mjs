@@ -61,6 +61,13 @@ try {
   ok('10 floors work out their own piles and cost, with nothing to press', await piles() > onePiles && (await total(p)) !== oneTotal && await p.getByRole('button', { name: 'Use in the estimate' }).count() === 0, `${onePiles} -> ${await piles()}`);
   ok('the foundation is not asked for, and there are no warning lists', await p.locator('#est-pileCount, #est-columnCount, #est-capConcrete').count() === 0
     && !['What to fix before building', 'To get from the engineer', 'Information needed', 'things to check'].some((x) => t.includes(x)), t.slice(0, 900));
+  {
+    const order = await p.evaluate(() => ['est-soil', 'est-floors'].map((id) => (document.getElementById(id)?.getBoundingClientRect().top ?? -1e9) + scrollY)
+      .concat([...document.querySelectorAll('main section.card')].filter((c) => c.textContent?.includes('Foundation and frame')).map((c) => c.getBoundingClientRect().top + scrollY)));
+    ok('the values come right after the soil report, before the worked-out foundation', order[0] > 0 && order[0] < order[1] && order[1] < order[2], order.join());
+    const guide = await p.locator('section.card', { hasText: 'Guide for the site' }).innerText();
+    ok('the guide for the site says how thick the bars are and how far apart the rings go', ['Soil and piles', 'Piles', 'Pile caps', 'Columns', 'Beams', 'Slab', 'mm apart'].every((x) => guide.includes(x)) && guide.includes('There is no soil report'), guide.slice(0, 600));
+  }
   ok('without a report, no boreholes are made up', t.includes('No soil report selected') && await p.locator('#est-boreholes, #est-buildingSize').count() === 0 && !t.includes('Depth of each borehole'));
   ok('until there is a report, a low pile load is used', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('on the low side until the soil report'));
   ok('the cost is incomplete without a piling rate', (await total(p)).includes('Incomplete – piling rate missing: subtotal') && !/Estimated total cost|Total cost/.test(t), await total(p));
@@ -94,9 +101,10 @@ try {
   ok('the print keeps what the cost leaves out', ['Incomplete – piling rate missing', 'Not included in this cost'].every((x) => paper.includes(x)));
   const pdf = await p.pdf({ path: `${SHOTS}/estimate.pdf`, preferCSSPageSize: true, printBackground: true });
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
-  ok('the PDF is short, with the piling estimate', pages > 0 && pages <= 5, pages);
+  ok('the PDF is short, with the piling estimate and the guide for the site', pages > 0 && pages <= 7, pages);
   ok('the PDF has the piling estimate with its bar list and cost', ['Piling estimate', 'Bars in one pile', 'Main bars', 'Spiral', 'Pile caps', 'Cost of the piling', 'Piles and pile caps'].every((x) => paper.includes(x)), (paper.match(/Piling estimate[\s\S]{0,600}/) ?? [''])[0]);
   ok('the PDF has no rates table, which is only for the admin', !paper.includes('Where the rates come from'));
+  ok('the PDF has the guide for the site, with bars and ring spacing for every part', ['Guide for the site', 'Main bars:', 'Spiral:', 'Stirrups:', 'Ties:', 'Bottom:', 'Concrete 1 :'].every((x) => paper.includes(x)), (paper.match(/Guide for the site[\s\S]{0,900}/) ?? [''])[0]);
   await p.emulateMedia({ media: 'screen' });
   const dlg = p.locator('dialog[open]');
 
@@ -128,6 +136,8 @@ try {
     const text = (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).replace(/\s+/g, ' ');
     ok('the piles come from the report, the cheapest size it covers', text.includes('from the soil report') && /Piles \d+, \d+ mm × [\d.]+ m/.test(text) && text.includes('Total building load'), text);
     ok('the pile size is not asked for once the report gives it', await p.locator('#est-pileDia, #est-pileLength, #est-pileCount').count() === 0);
+    const guide = (await p.locator('section.card', { hasText: 'Guide for the site' }).innerText()).replace(/\s+/g, ' ');
+    ok('the guide reads the soil report: the weakest borehole, its soil and the pile it needs', guide.includes('The report has') && guide.includes('is used') && guide.includes('By the report'), guide.slice(0, 700));
   }
   {
     const card = p.locator('section.card', { hasText: 'Piling estimate' });

@@ -25,7 +25,7 @@ describe('deleting a user', () => {
   it('keeps the records of someone who has some, and deletes only the person', async () => {
     const person = await db.user('landowner');
     const application = await db.draft(person);
-    await db.sql(`insert into app.personal_data (user_id, phone_hash, nid_hash) values ($1, 'test-hash-2', 'test-hash-3')`, [person]);
+    await db.sql(`insert into app.personal_data (user_id, phone_hash, nid_hash) values ($1, 'test-hash-2', 'test-hash-3') on conflict (user_id) do update set phone_hash = excluded.phone_hash, nid_hash = excluded.nid_hash`, [person]);
     expect(await remove(admin, person)).toBe('erased');
     const [p] = await db.sql('select full_name, full_name_en, active, deleted_at is not null as deleted from public.profiles where id = $1', [person]);
     expect(p).toEqual({ full_name: '', full_name_en: '', active: false, deleted: true });
@@ -36,7 +36,7 @@ describe('deleting a user', () => {
     // They can do nothing any more, and the same phone and NID can open a new account.
     expect(await db.rpc(person, 'my_profile')).toBeNull();
     const fresh = await db.user('landowner');
-    await db.sql(`insert into app.personal_data (user_id, phone_hash, nid_hash) values ($1, 'test-hash-2', 'test-hash-3')`, [fresh]);
+    await db.sql(`insert into app.personal_data (user_id, phone_hash, nid_hash) values ($1, 'test-hash-2', 'test-hash-3') on conflict (user_id) do update set phone_hash = excluded.phone_hash, nid_hash = excluded.nid_hash`, [fresh]);
     await expect(remove(admin, person)).rejects.toThrow('not_found');
   });
 

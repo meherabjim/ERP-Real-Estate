@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarClock, Check, FileDown, LocateFixed, Pencil, Send, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, CalendarClock, FileDown, LocateFixed, Pencil, Send } from 'lucide-react';
 import type { Backend } from '../backend/types';
 import { useApp, useData } from '../context/App';
 import type {
@@ -234,18 +234,15 @@ function PdfButton({ data: { app, stage, stages, fields, docTypes, files, people
   );
 }
 
-function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn } }: { data: Loaded }) {
-  const { backend, run, tr, label } = useApp();
-  const [problem, setProblem] = useState<FileRow | null>(null);
+/** The admin looks at every paper and then approves or rejects the application as a whole. */
+function Documents({ data: { app, stage, files, docTypes, actsAsOwner } }: { data: Loaded }) {
+  const { tr, label } = useApp();
   const docs = files.filter((f) => f.kind === 'application_doc');
   const latest = latestFiles(docs);
   const canUpload = actsAsOwner && stage.owner_can_edit;
-  const canReview = worksOn && stage.kind === 'review';
   // During the review, the owner can send a new file only for a document with a problem.
   const canResend = actsAsOwner && stage.kind === 'review';
   const problems = canResend ? shownTypesWithProblem(docTypes, latest) : [];
-  const review = (file: FileRow, status: string, note = '') =>
-    backend.rpc('review_document', { p_file: file.id, p_status: status, p_note: note });
   const required = docTypes.filter((d) => d.active && d.required);
   const missing = required.filter((d) => !latest[d.key]);
   const shownTypes = docTypes.filter((d) => d.active || latest[d.key]);
@@ -283,20 +280,12 @@ function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn }
                   {file && <FileButton id={file.id} name={`${file.name} (v${file.version})`} />}
                 </div>
                 {!file && <Badge tone={d.required ? 'warn' : 'neutral'}>{tr('নেই', 'Missing')}</Badge>}
-                {file?.review_status === 'pending' && <Badge>{tr('যাচাই হয়নি', 'Not reviewed')}</Badge>}
-                {file?.review_status === 'accepted' && <Badge tone="good">{tr('অনুমোদিত', 'Approved')}</Badge>}
                 {file?.review_status === 'problem' && <Badge tone="bad">{tr('সমস্যা আছে', 'Problem')}</Badge>}
               </div>
               {file?.review_status === 'problem' && <Notice tone="warn" className="mt-2">{file.review_note}</Notice>}
               <div className="mt-2 flex flex-wrap gap-2">
                 {(canUpload || (canResend && file?.review_status === 'problem')) && (
                   <UploadButton kind="application_doc" refId={app.id} docType={d.key} label={file ? tr('নতুন ফাইল দিন', 'Send a new file') : tr('ফাইল দিন', 'Upload')} />
-                )}
-                {canReview && file && file.review_status !== 'accepted' && (
-                  <ActionButton onClick={() => run(() => review(file, 'accepted'))}><Check size={16} aria-hidden />{tr('অনুমোদন', 'Approve')}</ActionButton>
-                )}
-                {canReview && file && file.review_status !== 'problem' && (
-                  <button type="button" className="btn" onClick={() => setProblem(file)}><TriangleAlert size={16} aria-hidden />{tr('সমস্যা আছে', 'Problem')}</button>
                 )}
               </div>
               {older.length > 0 && (
@@ -309,13 +298,6 @@ function Documents({ data: { app, stage, files, docTypes, actsAsOwner, worksOn }
           );
         })}
       </ul>
-      {problem && (
-        <FormDialog
-          title={tr('কাগজে কী সমস্যা?', 'What is wrong with this document?')} onClose={() => setProblem(null)}
-          fields={[{ name: 'note', label: tr('সমস্যার বিবরণ (আবেদনকারী দেখবেন)', 'Describe the problem (the applicant will see this)'), type: 'textarea', required: true }]}
-          onSave={(v) => review(problem, 'problem', v.note ?? '')}
-        />
-      )}
     </Card>
   );
 }

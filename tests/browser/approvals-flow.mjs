@@ -230,13 +230,11 @@ await group('rent', async () => {
   await btn(A, 'Activate').click();
   await refused(A, 'Fill in every box', 'the admin must confirm the signed copy was checked', 'Activate');
   await dlg(A).getByRole('checkbox').check();
-  await refused(A, 'phone and NID must be verified', 'an unchecked customer is refused', 'Activate');
+  await refused(A, 'add a mobile number and upload a photo of the NID', 'a customer without a phone number and NID photo is refused', 'Activate');
   await A.keyboard.press('Escape'); await closed(A);
 
   await rpc(tenant, 'save_personal_data', { p_user: ids.tenant, p_full_name: '', p_phone: '01000000091', p_nid: '1000000091', p_bank: '' });
-  await rpc(tenant, 'request_phone_code', { p_user: ids.tenant });
-  const code = /\d{6}/.exec((await api(A, 'unsent', {})).find((m) => m.user_name === 'ব্যক্তি ঘ' && /\d{6}/.test(m.body)).body)[0];
-  await rpc(tenant, 'verify_phone_code', { p_user: ids.tenant, p_code: code, p_consent: true });
+  // A phone number and an NID photo are enough: no code and no check by hand.
   await tenant.evaluate(async (id) => {
     const path = `nid/${id}/${crypto.randomUUID()}.pdf`;
     const headers = { 'X-ERP': '1' };
@@ -245,7 +243,6 @@ await group('rent', async () => {
   }, ids.tenant);
   await api(A, 'claim', { email: 'test01@example.com', password: 'made-up-pass-1' });
   await rpc(A, 'set_personal_access', { p_user: await api(A, 'session', {}), p_allowed: true, p_reason: 'Checks identities' });
-  await rpc(A, 'verify_nid', { p_user: ids.tenant });
   await btn(A, 'Activate').click(); await dlg(A).getByRole('checkbox').check(); await save(A, 'Activate');
   let t = await main(A);
   ok('the unit is now rented', t.includes('Rented') && t.includes('Active') && t.includes('৳60,000'), t);
@@ -282,14 +279,18 @@ await group('selling with instalments', async () => {
   await A.screenshot({ path: `${SHOTS}/property.png`, fullPage: true });
 });
 
-await group('the admin can see each person’s dashboard, but change nothing', async () => {
+await group('the admin sees how a user’s dashboard looks, never one person’s', async () => {
   const v = await A.context().newPage();
-  await v.goto(`${base}/?view=${ids.tenant}`); await v.waitForSelector('[data-app=site]');
+  await v.goto(`${base}/?view=landowner`); await v.waitForSelector('[data-app=site]');
   await go(v, at('bills'));
   ok('a user cannot open the construction pages, even by their address', (await main(v)).includes('do not have access'), await main(v));
   await go(v, 'property');
-  ok('the tenant’s view shows their flat', (await main(v)).includes('Flat 3A'), await main(v));
+  ok('the view shows no one’s flat', !(await main(v)).includes('Flat 3A'), await main(v));
   await v.close();
+  const w = await A.context().newPage();
+  await w.goto(`${base}/?view=${ids.tenant}`); await w.waitForTimeout(3000);
+  ok('one person’s dashboard cannot be opened by its address', !(await w.locator('body').innerText()).includes('Flat 3A'));
+  await w.close();
 });
 
 await group('Bangla on a phone, in dark mode', async () => {

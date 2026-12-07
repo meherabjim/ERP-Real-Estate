@@ -12,6 +12,9 @@ export interface Me {
   nid_verified_at: string | null;
   has_phone: boolean;
   has_nid: boolean;
+  /** A mobile number and an uploaded NID: enough to buy, rent or apply. */
+  identity_ready: boolean;
+  has_nid_file: boolean;
   has_consent: boolean;
   can_pay_online: boolean;
   can_pay_cash: boolean;

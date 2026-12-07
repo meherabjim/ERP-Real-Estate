@@ -12,6 +12,7 @@ let staff: string;
 
 beforeAll(async () => {
   db = await TestDb.create();
+  await db.longReview(); // these tests use the longer review
   admin = await db.user('super_admin');
   staff = await db.staff();
 }, 60000);
@@ -82,6 +83,7 @@ describe('staff conflicts of interest', () => {
 describe('fees', () => {
   it('are off until the company sets them, so nobody is charged a made-up amount', async () => {
     const fresh = await TestDb.create(false, true);
+    await fresh.longReview(); // these tests use the longer review
     expect(await fresh.sql('select key from public.payment_items where active')).toEqual([]);
     const person = await fresh.user('landowner');
     const worker = await fresh.staff();

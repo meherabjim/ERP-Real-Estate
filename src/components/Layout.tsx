@@ -1,16 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, Building, Calculator, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
+  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useData } from '../context/App';
+import { viewLink } from '../backend/view';
 import type { RoleDefault } from '../lib/models';
 import { Brand, LocalNotice, PrefButtons, useCanSeeMessages, useLogOut, useUnread } from './shell';
 import { Disclaimer, IconButton } from './ui';
 
 /** The admin screens, with a side menu. Everyone else uses SiteLayout.tsx. */
 export default function Layout({ children }: { children: ReactNode }) {
-  const { me, tr, label, typed } = useApp();
+  const { me, backend, tr, label, typed } = useApp();
   const messages = useCanSeeMessages();
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
@@ -36,6 +37,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const groups: [string, [string, LucideIcon, string, boolean][]][] = [
     ['', [
       ['/', LayoutDashboard, tr('ড্যাশবোর্ড', 'Dashboard'), true],
+      // How a user's dashboard looks, with no one's data. Nobody's own dashboard can be opened.
+      ['view:landowner', Eye, tr('ব্যবহারকারীর ড্যাশবোর্ড', 'User dashboard'), admin && Boolean(backend.viewAs)],
       ['/market', Store, tr('জমি ও শেয়ার', 'Land and shares'), true],
       ['/portfolio', PieChart, tr('আমার জমি ও শেয়ার', 'My land and shares'), !admin && user.role !== 'staff'],
     ]],
@@ -80,7 +83,14 @@ export default function Layout({ children }: { children: ReactNode }) {
             return shown.length > 0 && (
               <div key={title} className="not-first:pt-3">
                 {title && <p className="px-3 pb-1 text-xs font-semibold text-white/65">{title}</p>}
-                {shown.map(([to, Icon, name]) => (
+                {shown.map(([to, Icon, name]) => (to.startsWith('view:') ? (
+                  <a
+                    key={to} href={viewLink(to.slice(5))} target="_blank" rel="noopener"
+                    className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-white/90 hover:bg-white/10 hover:text-white lg:min-h-9"
+                  >
+                    <Icon size={18} className="shrink-0" aria-hidden />{name}
+                  </a>
+                ) : (
                   <NavLink
                     key={to} to={to} end={to === '/'}
                     className={({ isActive }) => `flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium lg:min-h-9 ${
@@ -88,7 +98,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                   >
                     <Icon size={18} className="shrink-0" aria-hidden />{name}
                   </NavLink>
-                ))}
+                )))}
               </div>
             );
           })}

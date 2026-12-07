@@ -555,7 +555,6 @@ function Company() {
 /* Rules and messages ----------------------------------------------------------------------- */
 
 const SETTING_HELP: Record<string, Name> = {
-  self_submit_needs_phone: ['চালু থাকলে ফোন যাচাই ছাড়া কেউ আবেদন জমা দিতে পারবেন না।', 'When on, nobody can submit an application without a verified phone.'],
   investor_online_payments: ['আইনি যাচাই শেষ না হওয়া পর্যন্ত বন্ধ রাখুন।', 'Keep this off until the legal review is finished.'],
 };
 

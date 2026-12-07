@@ -102,17 +102,11 @@ await group('setting up', async () => {
   const add = async (bn, en, starts, status = 'running') => {
     const id = await rpc(A, 'save_project', { p_id: null, p_name: bn, p_name_en: en, p_location: 'উত্তরা, ঢাকা', p_location_en: 'Uttara, Dhaka', p_description: 'পরীক্ষার প্রকল্প', p_description_en: 'A test project', p_latitude: 23.87, p_longitude: 90.38 });
     await upload(A, 'project_photo', id, false);
-    // A project can be published only with approved land, so each one goes through all the steps.
+    // A project can be published only with approved land: the admin looks at the papers and approves.
     const app = await rpc(U, 'save_application', { p_id: null, p_owner: user, p_form: { area_name: en, district: 'Dhaka, Uttara', address: 'Test address', dag_no: '1', khatian_no: '2', deed_no: '1234/2010', owners_count: 1, how_acquired: 'bought', area_katha: 5, land_type: 'vacant', encumbrance: 'no', declaration: true } });
     for (const d of (await api(U, 'select', { table: 'document_types', query: {} })).filter((x) => x.required)) await upload(U, 'application_doc', app, true, d.key);
     const act = (who, action) => rpc(who, 'transition_application', { p_id: app, p_action: action, p_reason: '' });
     await act(U, 'submit');
-    await act(A, 'start_review');
-    for (const f of await api(A, 'select', { table: 'files', query: { eq: { kind: 'application_doc', ref_id: app } } })) await rpc(A, 'review_document', { p_file: f.id, p_status: 'accepted' });
-    await act(A, 'papers_ok');
-    await rpc(A, 'schedule_visit', { p_id: app, p_at: new Date(Date.now() + 86400000).toISOString() });
-    await upload(A, 'site_photo', app, false);
-    await rpc(A, 'complete_visit', { p_id: app, p_checklist: { access_road: true, road_width_ft: 20, flood_risk: false, boundary_clear: true, in_possession: true, khas_land: false, utilities: 'আছে' }, p_latitude: 23.87, p_longitude: 90.38, p_score: 80, p_suitable: true, p_notes: '' });
     await act(A, 'approve');
     await rpc(A, 'link_application_project', { p_id: app, p_project: id, p_name: null });
     await rpc(A, 'set_project_published', { p_id: id, p_published: true });
@@ -251,22 +245,23 @@ await group('personal details are masked for admins too', async () => {
   await go(A, 'audit'); ok('the audit log shows no full details', full(await main(A)) === 0);
 });
 
-await group('the admin sees who opened an account, and one person’s dashboard', async () => {
-  ok('there is no user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 0);
+await group('the admin sees who opened an account, and how a user’s dashboard looks', async () => {
+  ok('the side menu has a user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 1);
   await go(A, 'customers');
   const t = await main(A);
-  ok('the customers list shows everyone who opened an account, in short', t.includes('Customers') && t.includes('Test Owner 02') && t.includes('****7890') && full(t) === 0 && !t.includes('dashboard') && !/Investor\b(?! documents)|Contractor|Tenant/.test(t), t);
+  ok('the customers list shows everyone who opened an account, in short', t.includes('Customers') && t.includes('Test Owner 02') && t.includes('****7890') && full(t) === 0 && !t.includes('dashboard') && !/Investor(?! documents)|Contractor|Tenant/.test(t), t)
   await A.screenshot({ path: `${SHOTS}/dashboards.png`, fullPage: true });
   await go(A, 'users'); await A.waitForTimeout(800);
+  ok('nobody’s own dashboard can be opened', await A.getByRole('link', { name: /view dashboard/ }).count() === 0);
   const opened = Date.now();
-  const [w] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'Test Owner 02: view dashboard' }).click()]);
+  const [w] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'User dashboard', exact: true }).click()]);
   watch(w); await w.getByText('Newest building').first().waitFor({ timeout: 15000 });
   const took = Date.now() - opened;
   console.log(`user dashboard: project name after ${took} ms`);
   ok('the project name shows within 2 seconds', took < 2000, `${took} ms`);
   await w.waitForTimeout(2500);
   ok('it opens view only', (await text(w)).includes('View only'));
-  ok('pressing a name opens that person’s dashboard, with their applications', (await main(w)).includes('Welcome, Test Owner 02') && /BK-\d+/.test(await main(w)));
+  ok('it shows how the dashboard looks, with no one’s own data', !(await main(w)).includes('Test Owner 02') && !/BK-\d+/.test(await main(w)), await main(w));
   await go(w, 'flats'); ok('nothing can be changed there', await w.getByRole('button', { name: /apply to|Cancel/i }).count() === 0);
   await w.close();
 });

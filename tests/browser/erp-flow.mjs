@@ -91,33 +91,16 @@ await step('resubmit', async () => {
 });
 await step('review', async () => {
   await login('admin'); await go(appUrl);
-  await btn('Start review').click(); await wait(900);
   const [papers] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), btn('Download PDF').click()]);
   const pdfBytes = fs.readFileSync(await papers.path());
   fs.writeFileSync(`${process.env.SHOTS ?? '.'}/application.pdf`, pdfBytes); // kept to look at
   ok('the admin gets the whole application in one PDF', /^LA-\d+\.pdf$/.test(papers.suggestedFilename()) && pdfBytes.subarray(0, 4).toString() === '%PDF' && pdfBytes.length > 2000, `${papers.suggestedFilename()} ${pdfBytes.length}`);
-  await btn('Papers OK').click(); await wait(800); ok('needs accepted documents', (await toast()).includes('has not been accepted'));
-  await btn('Problem').first().click(); await saveDlg(); ok('problem needs a note', (await dlg().innerText()).includes('Write a reason')); await p.keyboard.press('Escape'); await wait(300);
-  // The Approve button beside each document; the application's own Approve action is outside the list.
-  for (let i = 0; i < 8; i += 1) { await p.locator('main li').getByRole('button', { name: 'Approve', exact: true }).first().click(); await wait(800); }
-  ok('each document approved', await p.locator('main li').getByRole('button', { name: 'Approve', exact: true }).count() === 0);
-  await p.getByPlaceholder('Write a message').fill('Please bring the original deed to the visit'); await btn('Send').click(); await wait(1000);
+  // One decision for the whole application: the admin looks at the papers and approves or rejects it.
+  ok('only approve or reject, with no steps in between', await btn('Approve').count() === 1 && await btn('Reject').count() === 1
+    && await btn('Start review').count() === 0 && await btn('Papers OK').count() === 0 && await btn('Return for correction').count() === 0);
+  ok('no buttons beside each paper', await p.locator('main li').getByRole('button', { name: /^(Approve|Problem)$/ }).count() === 0 && !(await main()).includes('Not reviewed'));
+  await p.getByPlaceholder('Write a message').fill('Please bring the original deed to the office'); await btn('Send').click(); await wait(1000);
   ok('message to the applicant', (await main()).includes('Please bring the original deed'));
-  await btn('Papers OK').click(); await wait(1000); ok('moved to site visit', (await main()).includes('Site visit'), await toast());
-  await btn('Set a time').click(); await dlg().getByLabel('Date and time').fill('2030-01-15T10:30'); await saveDlg();
-  ok('visit time is Dhaka time', (await main()).includes('15/01/2030, 10:30'));
-  await btn('Approve').click(); await wait(800); ok('approval needs a visit', (await toast()).includes('must be completed first'));
-  await btn('Get GPS and enter the result').click(); await p.waitForSelector('dialog[open]');
-  ok('GPS filled in', await dlg().getByLabel('Latitude').inputValue() === '23.810000');
-  await saveDlg('Save result'); ok('checklist item named', (await dlg().innerText()).includes('answer'), await dlg().innerText());
-  for (const l of ['road access', 'flood', 'boundary', 'possession', 'khas']) await dlg().getByLabel(l).selectOption('yes');
-  await dlg().getByLabel('Suitability score').fill('80'); await dlg().getByLabel('Is the site suitable').selectOption('yes'); await saveDlg('Save result');
-  ok('photo required', (await dlg().innerText()).includes('at least one photo')); await p.keyboard.press('Escape'); await wait(300);
-  await p.locator('main label').filter({ hasText: 'Add photo' }).locator('input').setInputFiles(png); await wait(1200);
-  await btn('Get GPS and enter the result').click(); await p.waitForSelector('dialog[open]');
-  for (const l of ['road access', 'flood', 'boundary', 'possession', 'khas']) await dlg().getByLabel(l).selectOption('yes');
-  await dlg().getByLabel('Suitability score').fill('80'); await dlg().getByLabel('Is the site suitable').selectOption('yes'); await saveDlg('Save result');
-  ok('visit saved', (await main()).includes('Suitable'), await toast());
   await btn('Approve').click(); await wait(1000); ok('approved', await btn('Link to a project').count() === 1);
   await btn('Link to a project').click(); await dlg().getByLabel('New project name').fill('Badda Project'); await saveDlg();
   await p.locator('main', { hasText: 'PRJ-0003' }).waitFor({ timeout: 8000 }).catch(() => {}); // the page reloads after linking
@@ -168,8 +151,8 @@ await step('config', async () => {
   ok('switched off from the list', await p.getByRole('switch', { name: 'Facing: on' }).getAttribute('aria-checked') === 'false');
 
   await go('config?page=workflow');
-  await btn('Approve: edit button').click(); await dlg().getByLabel('Visit result: suitable').uncheck(); await saveDlg();
-  ok('protected rule stays', (await dlg().innerText()).includes('Approval always needs')); await p.keyboard.press('Escape'); await wait(300);
+  await p.getByRole('button', { name: 'Approve: edit button', exact: true }).first().click(); await dlg().getByLabel('Staff', { exact: true }).check(); await saveDlg();
+  ok('protected rule stays', (await dlg().innerText()).includes('Only the admin can approve'), await dlg().innerText()); await p.keyboard.press('Escape'); await wait(300);
   await btn('New stage').click(); await dlg().getByLabel('Bangla name').fill('আইনি যাচাই'); await dlg().getByLabel('English name').fill('Legal check'); await dlg().getByLabel('Position in the list').fill('55'); await saveDlg();
   ok('stage added, and warns it has no buttons', (await main()).includes('Legal check') && (await main()).includes('applications would get stuck'));
   const card = p.locator('main li.card').filter({ hasText: 'Legal check' }).last();
@@ -189,8 +172,10 @@ await step('config', async () => {
   await btn('Plot area: edit').click(); await dlg().getByLabel('Plot area').fill('5'); await saveDlg(); await btn('Plot area: edit').click(); await dlg().getByLabel('Plot area').fill(''); await saveDlg();
   ok('a default can be cleared', (await main()).includes('Empty'));
 
-  await go('config?page=app_settings'); await p.getByRole('switch', { name: 'Landowners must verify' }).click(); await wait(800);
-  ok('rule switched on', await p.getByRole('switch', { name: 'Landowners must verify' }).getAttribute('aria-checked') === 'true');
+  await go('config?page=app_settings'); await p.getByRole('switch', { name: 'Online payments by investors' }).click(); await wait(800);
+  ok('rule switched on', await p.getByRole('switch', { name: 'Online payments by investors' }).getAttribute('aria-checked') === 'true');
+  await p.getByRole('switch', { name: 'Online payments by investors' }).click(); await wait(800);
+  ok('the phone rule is gone, since a phone number is always needed', await p.getByRole('switch', { name: /Landowners must verify/ }).count() === 0);
   await p.getByLabel('Payment approved: Email').check(); await btn('Save').click(); await wait(800); await go(''); await go('config?page=app_settings');
   ok('message choice saved', await p.getByLabel('Payment approved: Email').isChecked() && await p.getByLabel('Application returned: SMS').isChecked());
   await go('config?page=legal_documents'); await btn('Terms of use: edit').click();

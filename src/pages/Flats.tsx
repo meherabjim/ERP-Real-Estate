@@ -116,7 +116,7 @@ export default function Flats() {
           }}
         >
           <p className="text-sm"><b className="font-semibold">{lang === 'bn' ? asking.flat.name_bn : asking.flat.name_en}</b> · {formatMoney(asking.kind === 'sale' ? asking.flat.sale_price : asking.flat.rent_price)}{asking.kind === 'rent' && tr(' প্রতি মাসে', ' a month')}</p>
-          {(!me!.phone_verified_at || !me!.nid_verified_at) && <Notice>{tr('অনুমোদনের আগে প্রোফাইল থেকে আপনার ফোন ও NID যাচাই শেষ করতে হবে।', 'Finish checking your phone and NID on your profile before this can be approved.')}</Notice>}
+          {!me!.identity_ready && <Notice>{tr('অনুমোদনের আগে প্রোফাইলে মোবাইল নম্বর দিন ও NID-এর ছবি আপলোড করুন।', 'Before it can be approved, add your mobile number and upload a photo of your NID in your profile.')}</Notice>}
         </FormDialog>
       )}
     </div>

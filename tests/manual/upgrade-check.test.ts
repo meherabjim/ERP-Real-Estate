@@ -1,6 +1,7 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
 // Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
-// This version checks migrations 2700 to 2900 (2900: users can read a published project's soil report that the admin shows): a soil report without a project belongs to one estimate, a landowner can add a soil report,
+// 3000: a phone number and an NID photo are enough, and the admin approves or rejects an application in one step
+// (only the workflow buttons change). This version also checks migrations 2700 to 2900 (2900: users can read a published project's soil report that the admin shows): a soil report without a project belongs to one estimate, a landowner can add a soil report,
 // the engineer's bars in an estimate, steel by bar size in construction, and deleting users (nobody is deleted by the update). Only the estimate fields, document types, construction items
 // and the audit log may change, nothing is lost, everyone keeps the same role and permissions, and estimates stay as they were.
 import { writeFileSync } from 'node:fs';
@@ -44,6 +45,7 @@ for (const name of ['real']) {
       (select array_agg(m order by m) from unnest(x.modules) m) as modules from public.profiles p cross join lateral app.permissions(p.id) x
       where p.id = any($1::uuid[]) order by p.id`, [kept])).rows);
     const keptBefore = await keptRights();
+    const deletedBefore = (await db.query<any>('select count(*)::int as n from public.profiles where deleted_at is not null')).rows[0].n;
     const before = await read(db);
     const estimates = (await walls()).map((e) => oldWall(e.inputs));
     const audit = (await db.query<{ x: string }>('select md5(a::text) as x from public.audit_log a')).rows.map((r) => r.x);
@@ -57,12 +59,15 @@ for (const name of ['real']) {
       permissionsSame: rightsBefore === await rights(), oldRoles: (await db.query<any>(`select count(*)::int as n from public.profiles where role in ('investor','contractor','tenant')`)).rows[0].n, estimates: estimates.length, wallsSame: JSON.stringify(same) === JSON.stringify(estimates) }));
     expect(fewer).toEqual([]);
     expect(await keptRights()).toBe(keptBefore);
-    expect(changed.filter((c) => !/^public\.(estimator_inputs|document_types|build_items|audit_log) /.test(c))).toEqual([]);
+    expect(changed.filter((c) => !/^public\.(estimator_inputs|document_types|build_items|audit_log|workflow_transitions) /.test(c))).toEqual([]);
     const keys = async (t: string, k: string[]) => (await db.query<{ key: string }>(`select key from public.${t} where key = any($1::text[]) order by key`, [k])).rows.map((r) => r.key);
     expect(await keys('build_items', ['steel_8', 'steel_10', 'steel_12', 'steel_16', 'steel_20', 'steel_25'])).toHaveLength(6);
     expect(await keys('document_types', ['soil_test'])).toEqual(['soil_test']);
     expect(await keys('estimator_inputs', ['pileBarMm', 'columnTieAt'])).toEqual(['columnTieAt', 'pileBarMm']);
-    expect((await db.query<any>('select count(*)::int as n from public.profiles where deleted_at is not null')).rows[0].n).toBe(0);
+    expect((await db.query<any>('select count(*)::int as n from public.profiles where deleted_at is not null')).rows[0].n).toBe(deletedBefore);
+    // 3000: one step from a submitted application, and the longer review switched off.
+    const steps = (await db.query<{ action: string; active: boolean }>(`select action, active from public.workflow_transitions where from_stage = 'submitted' order by action`)).rows;
+    expect(steps.filter((r) => r.active).map((r) => r.action)).toEqual(['approve', 'reject']);
     // 2900: every soil report stays private until the admin shows it.
     expect((await db.query<any>('select count(*)::int as n from public.soil_reports where shown')).rows[0].n).toBe(0);
     expect(audit.filter((x) => !now.has(x))).toEqual([]);

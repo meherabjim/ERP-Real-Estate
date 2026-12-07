@@ -5,7 +5,6 @@ import type { Profile, RoleDefault } from '../lib/models';
 import { MODULES, QUEUES } from '../lib/models';
 import { formatMoney, parseNumber } from '../lib/format';
 import { useMasked } from '../components/PersonalData';
-import { ViewLink } from './UserDashboards';
 import { Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, type Field } from '../components/ui';
 
 export default function UsersPage() {
@@ -121,7 +120,6 @@ export default function UsersPage() {
                       {u.role === 'super_admin' && u.active && <button type="button" className="btn" aria-label={tr(`${typed(u.full_name)}: ব্যক্তিগত তথ্যের অনুমতি`, `${typed(u.full_name)}: personal details permission`)} onClick={() => setAccess(u)}>{tr('ব্যক্তিগত তথ্যের অনুমতি', 'Personal details permission')}</button>}
                       {!u.active && <Badge tone="bad">{tr('বন্ধ', 'Inactive')}</Badge>}
                       <button type="button" className="btn" aria-label={tr(`${typed(u.full_name)}: অনুমতি বদলান`, `${typed(u.full_name)}: edit permissions`)} onClick={() => setEditing(u)}>{tr('অনুমতি', 'Permissions')}</button>
-                      {backend.viewAs && u.active && u.role !== 'super_admin' && <ViewLink value={u.id} name={typed(u.full_name)} />}
                       {backend.createResetCode && u.active && u.id !== me?.id && (
                         <button type="button" className="btn" aria-label={tr(`${typed(u.full_name)}: পাসওয়ার্ডের কোড`, `${typed(u.full_name)}: password code`)} onClick={() => setHelping(u)}>{tr('পাসওয়ার্ডের কোড', 'Password code')}</button>
                       )}

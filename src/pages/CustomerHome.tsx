@@ -224,15 +224,13 @@ function NextSteps() {
   const user = me!;
   const steps: [boolean, string, string][] = [
     [user.has_phone, tr('মোবাইল নম্বর যোগ করুন', 'Add your mobile number'), tr('বুকিংয়ের খবর এই নম্বরে পাঠানো হতে পারে', 'Booking updates may be sent to this number')],
-    [Boolean(user.phone_verified_at), tr('কোড দিয়ে নম্বর যাচাই করুন', 'Verify the number with a code'), tr('কোডটি কাউকে বলবেন না', 'Do not share the code with anyone')],
-    [user.has_nid, tr('NID নম্বর দিন', 'Add your NID number'), tr('NID-এর ছবিও আপলোড করুন', 'Upload a photo of your NID too')],
-    [Boolean(user.nid_verified_at), tr('NID যাচাই হোক', 'Wait for your NID check'), tr('আমাদের টিম মিলিয়ে দেখবে', 'Our team will check it')],
+    [user.has_nid_file, tr('NID-এর ছবি আপলোড করুন', 'Upload a photo of your NID'), tr('প্রোফাইল পাতা থেকে দিন', 'Do it from your profile page')],
   ];
   const done = steps.filter((s) => s[0]).length;
   if (done === steps.length) return null;
   return (
     <section aria-labelledby="next-steps" className="card">
-      <h2 id="next-steps" className="font-semibold">{tr('কেনার আগে পরিচয় যাচাই শেষ করুন', 'Finish your identity check before buying')}</h2>
+      <h2 id="next-steps" className="font-semibold">{tr('কেনার আগে এই দুটি কাজ শেষ করুন', 'Finish these two steps before buying')}</h2>
       <p className="text-sm text-muted">{tr(`${steps.length}টির মধ্যে ${done}টি ধাপ শেষ`, `${done} of ${steps.length} steps done`)}</p>
       <ol className="my-4 space-y-3">
         {steps.map(([ok, name, text], n) => (

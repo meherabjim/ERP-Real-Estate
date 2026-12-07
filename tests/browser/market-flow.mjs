@@ -39,19 +39,14 @@ try {
   const f = await dlg().innerText(); await dlg().getByLabel(/Mobile/).fill('01700000001'); await dlg().getByLabel(/NID/).fill('1990123456789'); await save();
   ok('personal details saved', await p.locator('dialog[open]').count() === 0, f + await dlg().innerText().catch(() => ''));
   await p.locator('main input[type=file]').first().setInputFiles(photo); await wait(1500); ok('NID image uploaded', (await main()).includes('photo.png'), await toast());
-  await btn('Verify').click(); await wait(500); await dlg().getByRole('button', { name: /Send/ }).click(); await wait(1200);
-  await dlg().getByRole('button', { name: /SMS/ }).click().catch(() => {}); await wait(800);
-  const code = (await p.locator('body').innerText()).match(/\b\d{6}\b/)?.[0]; if (await p.locator('dialog[open]').count() > 1) { await p.keyboard.press('Escape'); await wait(400); }
-  const agree = dlg().locator('input[type=checkbox]'); for (const c of await agree.all()) await c.check();
-  await dlg().getByLabel(/code/i).first().fill(code ?? ''); await dlg().locator('button[type=submit], button.btn-primary').last().click(); await wait(1500);
-  ok('phone verified with the code', !(await main()).match(/Phone:\s*Not verified/), `${code} ${await main()}`);
+  // A phone number and an NID photo are enough: there is no code to enter and nobody checks the NID by hand.
+  ok('no verify step', await btn('Verify').count() === 0 && /Mobile number:\s*Added/.test(await main()), await main());
   await logout();
 
   await login('admin');
-  ok('admins are told there is an NID to check', await p.getByRole('link', { name: /Notifications: [1-9]/ }).count() === 1);
   await go('customers'); await p.locator('main').getByText('Sample investor').first().waitFor({ timeout: 15000 }).catch(() => {}); ok('admins see buyers too', (await main()).includes('Sample investor'));
-  await p.locator('main li button', { hasText: 'Sample investor' }).click(); await wait(800); await btn('I checked it, the NID is correct').click(); await wait(1200);
-  ok('NID verified', /NID ✓/.test(await main()), await toast());
+  await p.locator('main li button', { hasText: 'Sample investor' }).click(); await wait(800);
+  ok('the admin has nothing to verify', await btn('I checked it, the NID is correct').count() === 0 && (await main()).includes('photo.png'));
 
   await go('market'); await btn('New offer').click();
   const fill = async (l, v) => dlg().getByLabel(l, { exact: false }).first().fill(v);

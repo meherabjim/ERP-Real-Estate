@@ -11,6 +11,7 @@ let other: string;
 
 beforeAll(async () => {
   db = await TestDb.create();
+  await db.longReview(); // these tests use the longer review
   admin = await db.user('super_admin');
   staff = await db.staff();
   owner = await db.user('landowner');

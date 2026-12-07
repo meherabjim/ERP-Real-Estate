@@ -117,13 +117,14 @@ await group('a customer uploads their own report', async () => {
   ok('a customer can edit the details of their own report', /Storeys\s*6/.test(await text(U)), (await text(U)).slice(0, 800));
   await go(A, 'notifications'); ok('the admin is told about it', (await text(A)).includes('A customer uploaded a soil report'));
 });
-await group('the admin opens every dashboard', async () => {
-  await go(A, ''); ok('there is no user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 0);
+await group('the admin sees how the user dashboard looks, and nobody’s own', async () => {
+  await go(A, ''); ok('the side menu has a user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 1);
   await A.locator('aside').getByRole('link', { name: 'Customers', exact: true }).click(); await A.waitForTimeout(1200);
   ok('the list shows who opened an account, with no links', (await A.locator('main').innerText()).includes('Karim Uddin') && await A.locator('main a[target=_blank]').count() === 0, await A.locator('main').innerText());
   await go(A, 'users'); await A.waitForTimeout(800);
+  ok('nobody’s own dashboard can be opened', await A.getByRole('link', { name: /view dashboard/ }).count() === 0);
   for (const role of ['User']) {
-    const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'Karim Uddin: view dashboard' }).click()]);
+    const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'User dashboard', exact: true }).click()]);
     watch(v); await v.waitForSelector('[data-app=site]'); await v.waitForTimeout(2500);
     const t = await text(v); const staff = role === 'Staff';
     const right = staff ? t.includes('My work') && t.includes('New applications') && !t.includes('How to buy')
@@ -149,12 +150,11 @@ await group('the admin opens every dashboard', async () => {
     if (staff) { await btn(v, 'Back to admin').click(); await v.waitForSelector('[data-app=office]'); ok('Back to admin returns to the admin page', !v.url().includes('view='), v.url()); }
     await v.close();
   }
-  await go(A, 'users'); await A.waitForTimeout(800);
-  const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'Karim Uddin: view dashboard' }).click()]);
+  const [v] = await Promise.all([A.context().waitForEvent('page'), A.getByRole('link', { name: 'User dashboard', exact: true }).click()]);
   watch(v); await v.waitForSelector('[data-app=site]'); await v.waitForTimeout(1500);
-  ok('a real person’s dashboard opens', (await text(v)).includes('Welcome, Karim Uddin'));
+  ok('it shows no one’s name', !(await text(v)).includes('Karim Uddin'));
   await go(v, 'soil'); await v.waitForTimeout(800);
-  let t = await text(v); ok('with their own records, not the admin’s', t.includes('East Kafrul') && !t.includes('Ibrahimpur'), t.slice(0, 500));
+  let t = await text(v); ok('and no one’s records', !t.includes('East Kafrul') && !t.includes('Ibrahimpur'), t.slice(0, 500));
   await v.reload(); await v.waitForSelector('[data-app=site]'); ok('it still works after a reload', (await text(v)).includes('View only'));
   await v.close();
   await go(A, 'customers'); ok('the admin tab did not change', await A.locator('[data-app=office]').count() === 1);

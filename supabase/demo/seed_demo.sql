@@ -53,7 +53,9 @@ begin
   -- A placeholder number. Do not send messages to it.
   perform public.save_personal_data(v_owner, '', '01000000001', '1000000001', '');
 
-  -- Five applications: 1 approved, 2 returned, 3 site visit, 4 submitted, 5 draft.
+  -- Five applications: 1 approved, 2 returned, 3 site visit, 4 submitted, 5 draft. They go through the longer review
+  -- the company used before, so the showcase has an application at every stage; it is switched off again below.
+  update public.workflow_transitions set active = true where action in ('start_review','papers_ok','return','reject_unsuitable');
   for v_n in 1..5 loop
     perform set_config('request.jwt.claims', json_build_object('sub', v_owner)::text, true);
     v_app := public.save_application(null, v_owner, jsonb_build_object(
@@ -113,6 +115,7 @@ begin
       perform public.set_project_published(v_project, true);
     end if;
   end loop;
+  update public.workflow_transitions set active = false where action in ('start_review','papers_ok','return','reject_unsuitable');
 
   -- A cash payment for application 4 that is waiting to be verified.
   perform set_config('request.jwt.claims', json_build_object('sub', v_owner)::text, true);

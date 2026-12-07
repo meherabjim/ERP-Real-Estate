@@ -24,6 +24,8 @@ import RatesDialog from '../components/RatesDialog';
 import PilingEstimate from '../components/PilingEstimate';
 import MaterialsByPart from '../components/MaterialsByPart';
 import PreliminaryDesign from '../components/PreliminaryDesign';
+import SiteGuide from '../components/SiteGuide';
+import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import CostChart from '../components/CostChart';
 import { PILE_LENGTHS, PILE_SIZES, RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AUTO_KEYS, assumedPileKn, autoFoundation, planFromReport } from '../estimator/design';
@@ -134,6 +136,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       return { groundwater: r?.groundwater_m ?? null, design: r?.design_groundwater_m == null ? null : { value: r.design_groundwater_m, reason: r.groundwater_reason } };
     })(),
   })).data ?? null;
+  // What the guide for the site needs from the report: the layers and water of each borehole, and the weakest one.
+  const soilFacts: GuideSoil | null = soil && summary ? {
+    boreholes: summary.boreholes as unknown as GuideSoil['boreholes'], groundwater: summary.groundwater,
+    lowestBorehole: capacity?.lowest_borehole, fs: capacity?.fs_used ?? null,
+  } : null;
   const designMatches = design !== null && inputs.pileCount === design.pile_count && inputs.pileType === design.pile_type
     && Math.abs(inputs.pileDia - design.diameter_m) < 0.001 && Math.abs(inputs.pileLength - design.length_m) < 0.01;
   const chooseSoil = (id: string) => setDraft((d) => ({ ...d, soil: id }));
@@ -241,6 +248,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <EstimateReport
       title={part === 'building' ? shownTitle : `${tr(PART_NAMES[part][0], PART_NAMES[part][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} saved={Boolean(saved) && !dirty} valid={valid} inputs={inputs} result={result}
       issues={[]} info={[]} capacity={capacity} part={part} built={built}
+      guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(planned), soil: soilFacts }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
     />
@@ -289,12 +297,6 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           </div>
         </div>
       </Card>
-
-      <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} assumed={!planned} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} />
-
-      <PilingEstimate inputs={inputs} result={result} />
-
-      <MaterialsByPart inputs={inputs} result={result} />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <section className="min-w-0 space-y-3" aria-label={tr('মান দিন', 'Enter values')}>
@@ -358,6 +360,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           {me!.role === 'super_admin' && <RateSources inputs={inputs} rates={rates} onRates={onRates} />}
         </section>
       </div>
+
+      <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} assumed={!planned} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} />
+
+      <PilingEstimate inputs={inputs} result={result} />
+
+      <SiteGuide inputs={inputs} result={result} perPileKn={design ? null : perPileKn} fromReport={Boolean(planned)} soil={soilFacts} />
+
+      <MaterialsByPart inputs={inputs} result={result} />
 
       {asking === 'soil' && (
         <SoilUpload

@@ -217,7 +217,7 @@ export const ACTORS: Record<string, Name> = {
   owner: ['জমির মালিক', 'Landowner'], staff: ['স্টাফ', 'Staff'], super_admin: ['অ্যাডমিন', 'Admin'],
 };
 export const GUARDS: Record<string, Name> = {
-  consent: ['শর্তে সম্মতি আছে', 'Terms accepted'], person_verified: ['পরিচয় যাচাই হয়েছে', 'Identity checked'],
+  consent: ['শর্তে সম্মতি আছে', 'Terms accepted'], person_verified: ['মোবাইল নম্বর দেওয়া আছে', 'Mobile number given'],
   form_complete: ['ফরম পূরণ হয়েছে', 'Form complete'], documents_complete: ['সব কাগজ জমা হয়েছে', 'All documents uploaded'],
   documents_accepted: ['সব কাগজ গৃহীত', 'All documents accepted'], fees_settled: ['দরকারি ফি পরিশোধ হয়েছে', 'Required fees paid'],
   visit_suitable: ['পরিদর্শনে সাইট উপযুক্ত', 'Visit result: suitable'],

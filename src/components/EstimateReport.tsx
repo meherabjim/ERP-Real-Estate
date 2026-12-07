@@ -3,11 +3,12 @@ import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
 import { bricksPerM3, partEstimate, type CostPart, openingsFromRooms, scheduleWarnings, workingToCalendarDays, type Inputs, type Result } from '../estimator/calc';
 import { SECTIONS, unitName } from '../estimator/fields';
-import { HELP, WHO } from '../estimator/help';
 import type { InfoItem } from '../estimator/inputs';
 import { brickCheck, floorLoad, ownWeight, pileCheck, type Capacity, type Issue } from '../estimator/strict';
 import { boughtAmount, partNote, partTitle } from './CostPart';
 import { PilingTables } from './PilingEstimate';
+import { SiteGuideList } from './SiteGuide';
+import type { SoilFacts } from '../estimator/siteGuide';
 import { MaterialsTable } from './MaterialsByPart';
 import { costName, elementIds, ELEMENTS, inputText, materialIds, MATERIALS, NOT_INCLUDED, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
 import { useCompany } from '../lib/company';
@@ -24,9 +25,11 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   );
 }
 
-export default function EstimateReport({ title, refNo, saved, project, soil, valid, inputs, result: r, issues, info, capacity, part = 'building', built = 1 }: {
+export default function EstimateReport({ title, refNo, saved, project, soil, valid, inputs, result: r, info, capacity, part = 'building', built = 1, guide }: {
   title: string; refNo: string; saved: boolean; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   issues: Issue[]; info: InfoItem[]; capacity: Capacity | null;
+  /** The guide for the site, printed after the piling estimate. */
+  guide?: { perPileKn: number | null; fromReport: boolean; soil: SoilFacts | null };
   /** The part chosen on the screen. Its cost comes first, before the whole building. */
   part?: CostPart; built?: number;
 }) {
@@ -37,9 +40,6 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
   const kn = unitName('kN', lang);
   const whole = (n: number) => formatNumber(Math.round(n));
   const piles = pileCheck(inputs, r, capacity);
-  const stops = issues.filter((x) => x.level === 'stop').length;
-  const problems = issues.filter((x) => x.level !== 'note');
-  const notes = issues.filter((x) => x.level === 'note');
   const pending = new Set(info.map((x) => x.field.key));
   const { removed } = r.volumes;
   const p = part === 'building' ? null : partEstimate(inputs, part, built);
@@ -185,34 +185,11 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
         </Section>
       )}
 
-      <Section n={3 + o + pl} title={stops
-        ? tr(`নির্মাণের আগে যা লাগবে: ${stops}টি জরুরি, ${problems.length - stops}টি যাচাই`, `Needed before construction: ${stops} must be solved, ${problems.length - stops} to check`)
-        : tr(`যাচাই করতে হবে: ${problems.length}টি`, `To check: ${problems.length}`)}>
-        {problems.length === 0
-          ? <p>{tr('এই যাচাইয়ে কোনো সমস্যা পাওয়া যায়নি। এতে নকশা নিরাপদ প্রমাণ হয় না, প্রকৌশলীর অনুমোদন লাগবেই।', 'These checks found no problems. This does not prove that the design is safe. The engineer’s approval is still needed.')}</p>
-          : (
-            <table className="table">
-              <thead><tr><th>{tr('অবস্থা', 'Status')}</th><th>{tr('কী লাগবে', 'What is needed')}</th><th>{tr('কে দেবেন', 'From whom')}</th></tr></thead>
-              <tbody>
-                {problems.map((x) => (
-                  <tr key={x.id}>
-                    <td className={`whitespace-nowrap font-semibold ${x.level === 'stop' ? 'text-bad' : 'text-warn'}`}>{x.level === 'stop' ? tr('জরুরি', 'Must solve') : tr('যাচাই', 'Check')}</td>
-                    <td><b>{HELP[x.id].title[lang]}.</b> {x.text[lang]}</td>
-                    <td>{HELP[x.id].who === 'you' ? tr('আপনি', 'You') : WHO[HELP[x.id].who][lang]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        {notes.length > 0 && (
-          <div className="mt-3 break-inside-avoid">
-            <p className="font-semibold">{tr('প্রকৌশলীর কাছ থেকে নেবেন (ততক্ষণ হিসাবে নিরাপদ দিকের মান ধরা আছে)', 'To get from the engineer (until then the estimate uses values on the safe side)')}</p>
-            <ul className="mt-1 list-disc ps-5">
-              {notes.map((x) => <li key={x.id}><b>{HELP[x.id].title[lang]}.</b> {x.text[lang]}</li>)}
-            </ul>
-          </div>
-        )}
-      </Section>
+      {guide && (
+        <Section n={3 + o + pl} title={tr('মিস্ত্রির জন্য নির্দেশনা', 'Guide for the site')}>
+          <SiteGuideList inputs={inputs} result={r} perPileKn={guide.perPileKn} fromReport={guide.fromReport} soil={guide.soil} print />
+        </Section>
+      )}
 
       <div className="grid grid-cols-2 items-start gap-5">
         <Section n={4 + o + pl} title={tr('আয়তন (অপচয় ছাড়া)', 'Volumes (before waste)')} together>
