@@ -80,7 +80,7 @@ function Manager({ data }: { data: Data }) {
     ['overview', tr('সারসংক্ষেপ', 'Overview')],
     ...(money ? [['costs', tr('খরচ', 'Costs')] as [string, string]] : []),
     ['requests', tr('কেনার অনুমোদন', 'Purchase requests')], ['bills', tr('ঠিকাদারের বিল', 'Contractor bills')],
-    ['stock', tr('মালের স্টক', 'Stock')], ['diary', tr('কাজের ডায়েরি', 'Work diary')],
+    ['stock', tr('মালের স্টক', 'Stock')], ['diary', tr('দৈনিক হিসাব', 'Daily record')],
     ...(money ? [['suppliers', tr('সাপ্লায়ার', 'Suppliers')] as [string, string]] : []),
     ['plan', tr('পরিকল্পনা ও ধাপ', 'Plan and steps')], ['report', tr('রিপোর্ট', 'Reports')],
   ];
@@ -95,7 +95,7 @@ function Manager({ data }: { data: Data }) {
   const ready = period.from <= period.to;
   const key = ready && withPeriod ? `${project.id}-${period.from}-${period.to}` : null;
   const report = useData(key && `build-report-${key}`, (b) => b.rpc<BuildReport>('build_report', { p_project: project.id, p_from: period.from, p_to: period.to }));
-  const entries = useData(key && ['costs', 'stock', 'suppliers', 'report'].includes(tab) ? `build-entries-${key}` : null,
+  const entries = useData(key && ['costs', 'stock', 'suppliers', 'report', 'diary'].includes(tab) ? `build-entries-${key}` : null,
     (b) => b.rpc<Entries>('build_entries', { p_project: project.id, p_from: period.from, p_to: period.to }));
   const name = lang === 'en' ? project.name_en || project.name : project.name;
   // With no active staff on the project, the admin works alone and does every step. The server checks the same thing.
@@ -151,11 +151,11 @@ function Manager({ data }: { data: Data }) {
           {(r) => (
             <>
               {tab === 'overview' && <Overview {...props} report={r} />}
-              {tab === 'diary' && <DiaryList {...props} report={r} />}
-              {['costs', 'stock', 'suppliers', 'report'].includes(tab) && (
+              {['costs', 'stock', 'suppliers', 'report', 'diary'].includes(tab) && (
                 <Ready result={entries}>
                   {(e) => (
                     <>
+                      {tab === 'diary' && <DiaryList {...props} entries={e} report={r} />}
                       {tab === 'costs' && <Costs {...props} entries={e} report={r} />}
                       {tab === 'stock' && <Stock {...props} entries={e} report={r} />}
                       {tab === 'suppliers' && <Suppliers {...props} entries={e} report={r} />}
@@ -460,31 +460,89 @@ function Stock({ entries, data, report: r, ...rest }: TabProps & { entries: Entr
   );
 }
 
-function DiaryList({ report: r, data, admin, canEdit, open }: TabProps & { report: BuildReport }) {
+/**
+ * Everything that happened on each day, newest first: the work done and how many worked, the material taken from the
+ * stock, what was bought and what was paid to suppliers, with the day's totals. Corrected entries and their corrections
+ * cancel out, so they are left out.
+ */
+function DiaryList({ report: r, entries: e, data, admin, canEdit, open }: TabProps & { report: BuildReport; entries: Entries }) {
   const { tr, lang } = useApp();
   const names = useNames(data);
   const photos = useFiles('build_photo');
   const closed = data.plan.closed_through;
+  const live = <T extends { reverses: string | null; reversed: boolean }>(list: T[]) => list.filter((x) => !x.reverses && !x.reversed);
+  const costs = live(e.costs);
+  const usage = live(e.usage);
+  const payments = live(e.payments);
+  const days = [...new Set([...r.diary.map((d) => d.day), ...costs.map((c) => c.day), ...usage.map((u) => u.day), ...payments.map((x) => x.day)])].sort().reverse();
   return (
-    <Card title={tr('কাজের ডায়েরি', 'Work diary')} subtitle={tr(`${r.diary.length}টি এন্ট্রি`, `${r.diary.length} entries`)}>
-      {!r.diary.length && <Empty>{tr('এই সময়ে কোনো কাজ লেখা হয়নি।', 'No work was recorded in this period.')}</Empty>}
+    <Card title={tr('দৈনিক হিসাব', 'Daily record')} subtitle={tr(`${days.length} দিনের হিসাব`, `${days.length} ${days.length === 1 ? 'day' : 'days'}`)}>
+      {!days.length && <Empty>{tr('এই সময়ে কিছু লেখা হয়নি।', 'Nothing was recorded in this period.')}</Empty>}
       <ol className="space-y-4">
-        {[...r.diary].reverse().map((d) => (
-          <li key={d.id} className="rounded-xl border border-line p-4 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <b className="font-semibold">{formatDate(d.day)}</b>
-              {d.stage_id && <Badge tone="accent">{names.stage(d.stage_id)}</Badge>}
-              {d.progress !== null && <Badge tone="good">{d.progress}%</Badge>}
-              {d.workers !== null && <span className="text-muted">{tr(`${d.workers} জন`, `${d.workers} workers`)}</span>}
-              {admin && canEdit && !(closed && d.day <= closed) && <span className="ml-auto"><IconButton icon={Undo2} label={tr(`${formatDate(d.day)}: বাতিল করুন`, `${formatDate(d.day)}: cancel`)} onClick={() => open({ kind: 'reverse', entry: 'diary', id: d.id, name: formatDate(d.day) })} /></span>}
-            </div>
-            <p className="mt-2 whitespace-pre-line">{lang === 'en' ? d.body_en || d.body : d.body}</p>
-            <div className="no-print mt-3 flex flex-wrap items-center gap-3">
-              {photos.filter((f) => f.ref_id === d.id).map((f, n) => <FileButton key={f.id} id={f.id} name={tr(`ছবি ${n + 1}`, `Photo ${n + 1}`)} />)}
-              {canEdit && <UploadButton kind="build_photo" refId={d.id} label={tr('ছবি যোগ করুন', 'Add photo')} imagesOnly />}
-            </div>
-          </li>
-        ))}
+        {days.map((day) => {
+          const work = r.diary.filter((d) => d.day === day);
+          const used = usage.filter((u) => u.day === day);
+          const bought = costs.filter((c) => c.day === day);
+          const paid = payments.filter((x) => x.day === day);
+          const workers = work.reduce((a, d) => a + (d.workers ?? 0), 0);
+          const spent = bought.reduce((a, c) => a + c.amount, 0);
+          const out = paid.reduce((a, x) => a + x.amount, 0);
+          return (
+            <li key={day} className="rounded-xl border border-line p-4 text-sm">
+              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <h3 className="font-semibold">{formatDate(day)}</h3>
+                {workers > 0 && <span className="text-muted">{tr(`${workers} জন কাজ করেছেন`, `${workers} worked`)}</span>}
+                {r.money && spent !== 0 && <span className="text-muted">{tr(`খরচ ${formatMoney(spent)}`, `Spent ${formatMoney(spent)}`)}</span>}
+                {r.money && out !== 0 && <span className="text-muted">{tr(`সাপ্লায়ারকে ${formatMoney(out)}`, `Paid to suppliers ${formatMoney(out)}`)}</span>}
+              </div>
+              {work.map((d) => (
+                <div key={d.id} className="mt-3 border-t border-line pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <b className="font-medium">{tr('কাজ', 'Work')}</b>
+                    {d.stage_id && <Badge tone="accent">{names.stage(d.stage_id)}</Badge>}
+                    {d.progress !== null && <Badge tone="good">{d.progress}%</Badge>}
+                    {d.workers !== null && <span className="text-muted">{tr(`${d.workers} জন`, `${d.workers} workers`)}</span>}
+                    {admin && canEdit && !(closed && d.day <= closed) && <span className="ml-auto"><IconButton icon={Undo2} label={tr(`${formatDate(d.day)}: বাতিল করুন`, `${formatDate(d.day)}: cancel`)} onClick={() => open({ kind: 'reverse', entry: 'diary', id: d.id, name: formatDate(d.day) })} /></span>}
+                  </div>
+                  <p className="mt-1 whitespace-pre-line">{lang === 'en' ? d.body_en || d.body : d.body}</p>
+                  <div className="no-print mt-2 flex flex-wrap items-center gap-3">
+                    {photos.filter((f) => f.ref_id === d.id).map((f, n) => <FileButton key={f.id} id={f.id} name={tr(`ছবি ${n + 1}`, `Photo ${n + 1}`)} />)}
+                    {canEdit && <UploadButton kind="build_photo" refId={d.id} label={tr('ছবি যোগ করুন', 'Add photo')} imagesOnly />}
+                  </div>
+                </div>
+              ))}
+              {used.length > 0 && (
+                <div className="mt-3 border-t border-line pt-3">
+                  <b className="font-medium">{tr('মাল ব্যবহার', 'Material used')}</b>
+                  <ul className="mt-1 space-y-0.5">
+                    {used.map((u) => <li key={u.id}>{names.item(u.item_key)}: {formatQuantity(u.quantity)} {names.unit(u.item_key)}<span className="text-muted">{[names.stage(u.stage_id), u.note].filter(Boolean).map((x) => ` · ${x}`).join('')}</span></li>)}
+                  </ul>
+                </div>
+              )}
+              {r.money && bought.length > 0 && (
+                <div className="mt-3 border-t border-line pt-3">
+                  <b className="font-medium">{tr('কেনাকাটা ও খরচ', 'Purchases and costs')}</b>
+                  <ul className="mt-1 space-y-0.5">
+                    {bought.map((c) => (
+                      <li key={c.id} className="flex flex-wrap justify-between gap-x-4">
+                        <span>{names.item(c.item_key)}: {formatQuantity(c.quantity)} {names.unit(c.item_key)}<span className="text-muted"> · {names.supplier(c.supplier_id) || tr('তখনই পরিশোধ', 'Paid at once')}</span></span>
+                        <span className="tabular-nums">{formatMoney(c.amount)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {r.money && paid.length > 0 && (
+                <div className="mt-3 border-t border-line pt-3">
+                  <b className="font-medium">{tr('সাপ্লায়ারকে টাকা', 'Paid to suppliers')}</b>
+                  <ul className="mt-1 space-y-0.5">
+                    {paid.map((x) => <li key={x.id} className="flex flex-wrap justify-between gap-x-4"><span>{names.supplier(x.supplier_id)}</span><span className="tabular-nums">{formatMoney(x.amount)}</span></li>)}
+                  </ul>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </Card>
   );
