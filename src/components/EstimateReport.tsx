@@ -25,13 +25,15 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   );
 }
 
-export default function EstimateReport({ title, refNo, saved, project, soil, valid, inputs, result: r, info, capacity, part = 'building', built = 1, guide }: {
+export default function EstimateReport({ title, refNo, saved, project, soil, valid, inputs, result: r, info, capacity, part = 'building', built = 1, guide, roomPlan = null }: {
   title: string; refNo: string; saved: boolean; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   issues: Issue[]; info: InfoItem[]; capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
   guide?: { perPileKn: number | null; fromReport: boolean; soil: SoilFacts | null };
   /** The part chosen on the screen. Its cost comes first, before the whole building. */
   part?: CostPart; built?: number;
+  /** The rooms that fit, when some asked for do not (space.ts). */
+  roomPlan?: [string, string] | null;
 }) {
   const { tr, lang } = useApp();
   const company = useCompany();
@@ -123,6 +125,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       </div>
       <div className="mt-3 break-inside-avoid rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] px-4 py-2.5">
         <b>{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
+        {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
         {inputs.pileCount > 0 && info.some((x) => x.field.design) && <p>{tr(`${inputs.pileCount}টি পাইলসহ পাইল ও ফাউন্ডেশনের কিছু মান নিশ্চিত নয়। এগুলো কাঠামো প্রকৌশলীর নকশা থেকে নিতে হবে।`, `Some pile and foundation values, such as the ${inputs.pileCount} piles, are not confirmed. They must come from the structural engineer’s design.`)}</p>}
       </div>
 

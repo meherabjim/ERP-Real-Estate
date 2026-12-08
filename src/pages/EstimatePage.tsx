@@ -29,6 +29,7 @@ import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import CostChart from '../components/CostChart';
 import { RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AUTO_KEYS, frameOnly, PILE_CHOICES, planFromReport } from '../estimator/design';
+import { fitRooms, fitSpace, roomPlanText } from '../estimator/space';
 import { ActionButton, Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 import { StatusBadge } from './Config';
 
@@ -114,11 +115,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // get their own piles, caps and columns: the lowest-cost bored pile size with the soil report's capacity. Without a
   // report the piles cannot be sized, so the piles and pile caps are left out and only the columns are worked out.
   // A design signed at step 6 of the project is used as it is.
-  const planned = useMemo(() => (soil && plan.data ? planFromReport(entered, plan.data) : null), [soil, plan.data, entered]);
+  // The rooms that fit in the area given, and wall and beam lengths for that size (space.ts).
+  const fitted = useMemo(() => fitSpace(entered, Boolean(design)), [entered, design]);
+  const roomPlan = useMemo(() => roomPlanText(fitRooms(entered), entered), [entered]);
+  const planned = useMemo(() => (soil && plan.data ? planFromReport(fitted, plan.data) : null), [soil, plan.data, fitted]);
   const perPileKn = planned?.perPileKn ?? null;
   const inputs = useMemo(
-    () => (design ? entered : { ...entered, ...(planned ? planned.patch : frameOnly(entered)) }),
-    [design, entered, planned],
+    () => (design ? fitted : { ...fitted, ...(planned ? planned.patch : frameOnly(fitted)) }),
+    [design, fitted, planned],
   );
   /** The values the app works out itself, so they are not asked for. */
   const auto: string[] = design ? [] : [...AUTO_KEYS];
@@ -194,7 +198,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     try {
       const id = await backend.rpc<string>('save_estimate', {
         p_id: saved?.id ?? null, p_revision: saved?.revision ?? null, p_name: name, p_project: project || null,
-        p_inputs: inputs, p_confirmed: confirmed, p_soil_report: soil || null,
+        // The rooms asked for are kept, so a larger area later gets them back.
+        p_inputs: { ...inputs, bedrooms: entered.bedrooms, washrooms: entered.washrooms, kitchens: entered.kitchens, balconies: entered.balconies }, p_confirmed: confirmed, p_soil_report: soil || null,
       });
       drafts.delete(draftKey);
       notify(tr('এস্টিমেট সেভ হয়েছে।', 'Estimate saved.'));
@@ -247,7 +252,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <>
     <EstimateReport
       title={part === 'building' ? shownTitle : `${tr(PART_NAMES[part][0], PART_NAMES[part][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} saved={Boolean(saved) && !dirty} valid={valid} inputs={inputs} result={result}
-      issues={[]} info={[]} capacity={capacity} part={part} built={built}
+      issues={[]} info={[]} capacity={capacity} part={part} built={built} roomPlan={roomPlan}
       guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(planned), soil: soilFacts }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
@@ -333,13 +338,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                   )}
                 </>
               )}
+              {s.id === 'layout' && roomPlan && <Notice tone="warn" className="mt-4">{tr(roomPlan[0], roomPlan[1])}</Notice>}
               {s.id === 'walls' && (
                 <Notice className="mt-4">
-                  {inputs.autoWall
+                  {design ? (inputs.autoWall
                     ? tr(`রুম থেকে হিসাব চালু: প্রতি তলায় ${formatNumber(result.volumes.wallLength)} মিটার দেয়াল ধরা হয়েছে। ওপরে দেওয়া মোট ${formatNumber(inputs.wallLength)} মিটার ব্যবহার হচ্ছে না।`,
                       `Using the rooms: ${formatNumber(result.volumes.wallLength)} m of wall on each floor. The total of ${formatNumber(inputs.wallLength)} m entered above is not used.`)
                     : tr(`আপনার দেওয়া মোট চালু: প্রতি তলায় ${formatNumber(result.volumes.wallLength)} মিটার। রুমের হিসাব (${formatNumber(wallFromRooms(inputs))} মিটার) ব্যবহার হচ্ছে না।`,
-                      `Using the total entered: ${formatNumber(result.volumes.wallLength)} m on each floor. The length from the rooms (${formatNumber(wallFromRooms(inputs))} m) is not used.`)}
+                      `Using the total entered: ${formatNumber(result.volumes.wallLength)} m on each floor. The length from the rooms (${formatNumber(wallFromRooms(inputs))} m) is not used.`)) : tr(`আয়তন ও ঘর অনুযায়ী প্রতি তলায় ${formatNumber(result.volumes.wallLength)} মিটার দেয়াল ধরা হয়েছে।`, `Worked out from the size and the rooms: ${formatNumber(result.volumes.wallLength)} m of wall on each floor.`)}
                   {' '}{inputs.openingArea === null
                     ? tr(`দরজা-জানালা ঘর থেকে অনুমান: প্রতি তলায় ${formatNumber(openingsFromRooms(inputs))} বর্গমিটার বাদ গেছে (প্রতি ফ্ল্যাটে মূল দরজা, ${inputs.bedrooms}টি শোবার ঘর, ${inputs.washrooms}টি বাথরুম, ${inputs.kitchens}টি রান্নাঘর ও ${inputs.balconies}টি বারান্দার দরজা-জানালা)। নিজের মান দিতে "দরজা-জানালার আয়তন" ঘরে লিখুন।`,
                       `Doors and windows assumed from the rooms: ${formatNumber(openingsFromRooms(inputs))} m² taken off each floor (each flat's main door, and the doors and windows of ${inputs.bedrooms} bedrooms, ${inputs.washrooms} washrooms, ${inputs.kitchens} kitchen(s) and ${inputs.balconies} balconies). To use your own, type it in "Door and window area".`)

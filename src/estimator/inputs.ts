@@ -1,7 +1,8 @@
 /** Reading and checking estimator inputs. The database repeats every check when saving. */
 import { parseNumber } from '../lib/format';
-import { CARPET_SHARE, roomFit, type Inputs } from './calc';
+import { type Inputs } from './calc';
 import { FIELDS, type InputField, type Source, type Text } from './fields';
+import { fitRooms, neededArea } from './space';
 
 export interface DefaultRow {
   key: string;
@@ -66,20 +67,13 @@ export function checkInputs(inputs: Inputs, limits: Limits): Record<string, Text
     if (inputs.carpetArea !== null && inputs.carpetArea > inputs.unitArea) {
       errors.carpetArea = { bn: 'কার্পেট এরিয়া ইউনিটের আয়তনের চেয়ে বেশি হতে পারে না।', en: 'The carpet area cannot be more than the area of the unit.' };
     } else {
-      const fit = roomFit(inputs);
-      if (!fit.fits) {
-        const carpet = Math.round(fit.carpetSqft);
-        const assumed = fit.assumedCarpet ? { bn: ` (কার্পেট এরিয়া দেওয়া নেই, তাই আয়তনের ${CARPET_SHARE * 100}% ধরা হয়েছে)`, en: ` (the carpet area is not given, so ${CARPET_SHARE * 100}% of the unit area is used)` } : { bn: '', en: '' };
-        errors.bedrooms = {
-          bn: `এত ঘর এই ফ্ল্যাটে ধরবে না। ${carpet} বর্গফুট কার্পেট এরিয়ায়${assumed.bn} এই বাথরুম, রান্নাঘর ও বারান্দার সাথে সর্বোচ্চ ${fit.maxBedrooms}টি শোবার ঘর হয়। প্রতিটি শোবার ঘর অন্তত 9.5 বর্গমিটার (102 বর্গফুট, BNBC)। এই ঘরগুলোর জন্য অন্তত ${fit.neededCarpetSqft} বর্গফুট কার্পেট এরিয়া লাগবে।`,
-          en: `These rooms do not fit in this flat. ${carpet} sq ft of carpet area${assumed.en} fits at most ${fit.maxBedrooms} bedroom${fit.maxBedrooms === 1 ? '' : 's'} with these washrooms, kitchens and balconies. Each bedroom needs at least 9.5 m² (102 sq ft, BNBC). These rooms need at least ${fit.neededCarpetSqft} sq ft of carpet area.`,
-        };
-        // The same problem also shows under the area just typed, so a smaller area is not silently ignored.
-        const area = fit.assumedCarpet ? 'unitArea' : 'carpetArea';
-        const need = fit.assumedCarpet ? Math.ceil(fit.neededCarpetSqft / CARPET_SHARE) : fit.neededCarpetSqft;
-        errors[area] = {
-          bn: `এই আয়তনে ${inputs.bedrooms}টি শোবার ঘর, ${inputs.washrooms}টি বাথরুম, ${inputs.kitchens}টি রান্নাঘর ও ${inputs.balconies}টি বারান্দা ধরবে না। কমপক্ষে ${need} বর্গফুট দিন, অথবা নিচে ঘরের সংখ্যা কমান।`,
-          en: `${inputs.bedrooms} bedrooms, ${inputs.washrooms} washrooms, ${inputs.kitchens} kitchens and ${inputs.balconies} balconies do not fit in this area. Enter at least ${need} sq ft, or enter fewer rooms below.`,
+      // Rooms that do not fit are left out by themselves (space.ts). Only an area too small for even one room is refused.
+      const plan = fitRooms(inputs);
+      if (!plan.fits) {
+        const need = neededArea(plan);
+        errors[plan.assumedCarpet ? 'unitArea' : 'carpetArea'] = {
+          bn: `এত ছোট জায়গায় একটি ঘরও ধরে না। কমপক্ষে ${need} বর্গফুট দিন।`,
+          en: `Not even one room fits in this area. Enter at least ${need} sq ft.`,
         };
       }
     }

@@ -79,10 +79,10 @@ try {
   ok('opened, every rate shows its source and date', (await main(p)).includes('No date') && (await main(p)).includes('Not verified'));
   await p.screenshot({ path: `${SHOTS}/estimate-top.png` });
 
-  ok('it says which wall length is used', t.includes('Using the total entered: 150 m') && t.includes('rooms (100 m) is not used'));
-  await p.check('#est-autoWall'); await p.waitForTimeout(400); t = await main(p);
-  ok('the rooms can be used instead', t.includes('Using the rooms: 100 m') && t.includes('total of 150 m entered above is not used'));
-  await p.uncheck('#est-autoWall');
+  // 2 flats of 1500 sq ft with 3 bedrooms are the building the starting lengths are for.
+  ok('the wall and beam lengths are worked out from the size, not asked for', t.includes('Worked out from the size and the rooms: 150 m of wall on each floor')
+    && (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('200 m a floor')
+    && await p.locator('#est-wallLength, #est-beamLength, #est-autoWall').count() === 0);
   ok('without a report, the pile size is worked out and not asked for', await p.locator('#est-pileDia, #est-pileLength').count() === 0);
   await p.fill('#est-overlapPct', '50'); await p.fill('#est-carpetArea', '1200'); await p.waitForTimeout(500);
   t = await main(p);
@@ -201,13 +201,21 @@ try {
   await p.emulateMedia({ media: 'print' });
   ok('the print can be for one flat', (await p.locator('.estimate-report').innerText()).includes('Cost of one flat'));
   await p.emulateMedia({ media: 'screen' });
-  // Rooms must fit: 800 sq ft cannot hold 3 bedrooms with 3 washrooms, a kitchen and 2 balconies
-  await p.fill('#est-carpetArea', ''); await p.fill('#est-unitArea', '800'); await p.waitForTimeout(500);
-  ok('too many rooms for the flat are refused', (await main(p)).includes('These rooms do not fit in this flat') && (await main(p)).includes('at most 2 bedrooms'), (await main(p)).match(/These rooms[^\n]*/)?.[0]);
-  ok('the area just typed says how much is needed', (await main(p)).includes('do not fit in this area. Enter at least 847 sq ft'), (await main(p)).match(/do not fit in this area[^\n]*/)?.[0]);
-  await p.fill('#est-bedrooms', '2'); await p.waitForTimeout(500);
-  ok('fewer rooms are accepted', !(await main(p)).includes('These rooms do not fit') && !(await main(p)).includes('do not fit in this area'));
-  await p.fill('#est-unitArea', '1500'); await p.fill('#est-bedrooms', '3'); await p.waitForTimeout(400);
+  // Any area gets an estimate: 200 sq ft holds one room and one washroom, so only those are used.
+  const before200 = await p.getByTestId('total').innerText();
+  await p.fill('#est-carpetArea', ''); await p.fill('#est-unitArea', '200'); await p.waitForTimeout(600);
+  t = await main(p);
+  ok('200 sq ft is accepted, with only the rooms that fit', t.includes('Not all the rooms fit in 200 sq ft. The estimate uses 1 room (about 105 sq ft), 1 washroom (about 31 sq ft). There is no room for a kitchen or a balcony.')
+    && !t.includes('Some values are not valid') && (await p.getByTestId('total').innerText()) !== before200, t.match(/Not all the rooms[^\n]*/)?.[0]);
+  const walls = (await p.locator('main').textContent()).match(/Worked out from the size and the rooms: ([\d.]+) m of wall/)?.[1];
+  ok('a small flat gets short walls', Number(walls) > 0 && Number(walls) < 50, walls);
+  await p.emulateMedia({ media: 'print' });
+  ok('the print says which rooms were used', (await p.locator('.estimate-report').innerText()).includes('Not all the rooms fit in 200 sq ft'));
+  await p.emulateMedia({ media: 'screen' });
+  await p.fill('#est-unitArea', '150'); await p.waitForTimeout(500);
+  ok('an area too small for even one room is refused at the area', (await main(p)).includes('Not even one room fits in this area. Enter at least 195 sq ft.'));
+  await p.fill('#est-unitArea', '1500'); await p.waitForTimeout(400);
+  ok('back to 1500 sq ft, all the rooms fit again', !(await main(p)).includes('Not all the rooms fit'));
   await p.getByRole('button', { name: 'Whole building', exact: true }).click();
   ok('the whole building has no part card', (await p.getByTestId('part-cost').count()) === 0 && (await p.getByTestId('total').innerText()) !== wholeTotal);
 

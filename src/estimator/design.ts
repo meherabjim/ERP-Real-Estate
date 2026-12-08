@@ -58,7 +58,10 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
 }
 
 /** The values the estimate works out itself, the way an engineer sizes the building first. */
-export const AUTO_KEYS = ['columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete', 'pileType', 'pileShape', 'pileDia', 'pileLength'] as const;
+export const AUTO_KEYS = [
+  'columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete', 'pileType', 'pileShape', 'pileDia', 'pileLength',
+  'beamLength', 'wallLength', 'autoWall', // from the size of the building and its rooms (space.ts)
+] as const;
 
 /**
  * Without a soil report the piles cannot be sized, so the piles and pile caps are left out of the estimate and only

@@ -15,6 +15,7 @@ import { Dialog as UiDialog,
 } from '../components/ui';
 import { useApp, useData } from '../context/App';
 import { calculateEstimate } from '../estimator/calc';
+import { withRoomsFitted } from '../estimator/space';
 import { steelBySize } from '../estimator/boq';
 import {
   allPeriod, BUILD_STATUS, CATEGORIES, DUTIES, ESTIMATE_ITEMS, GATES, MONTHS, monthPeriod, PAID_BY, plannedProgress, WORK_GATES, yearPeriod,
@@ -1047,11 +1048,12 @@ function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog; onClos
             for (const i of materials) if (v[i.key] !== undefined && v[i.key] !== null && v[i.key] !== '') planned[i.key] = amount(v[i.key], 'invalid_quantity');
             const estimate = data.estimates.find((e) => e.id === v.estimate);
             if (estimate) {
-              const result = calculateEstimate(estimate.inputs);
+              const inputs = withRoomsFitted(estimate.inputs); // the rooms that fit; the estimate keeps the rooms asked for
+              const result = calculateEstimate(inputs);
               for (const k of ESTIMATE_ITEMS) planned[k] = Math.round(result.quantities.total[k] * 1000) / 1000;
               // Steel by bar size, as it is bought. Beam and slab steel has no size in the estimate, so it stays under "steel".
               for (const k of Object.keys(planned)) if (k.startsWith('steel')) delete planned[k];
-              for (const [k, kg] of Object.entries(steelBySize(estimate.inputs, result))) {
+              for (const [k, kg] of Object.entries(steelBySize(inputs, result))) {
                 if (materials.some((m) => m.key === k)) planned[k] = Math.round(kg * 1000) / 1000;
                 else planned.steel = Math.round(((planned.steel ?? 0) + kg) * 1000) / 1000;
               }

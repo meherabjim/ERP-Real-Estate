@@ -4,6 +4,7 @@ import { Archive, Percent, Plus } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { calculateEstimate, canCompareCost } from '../estimator/calc';
 import { frameOnly } from '../estimator/design';
+import { withRoomsFitted } from '../estimator/space';
 import { FIELD_BY_KEY } from '../estimator/fields';
 import type { DefaultRow } from '../estimator/inputs';
 import { costName, wholeCost, wholeMoney } from '../estimator/tables';
@@ -23,9 +24,12 @@ export default function Estimates() {
     const [estimates, projects] = await Promise.all([
       b.select<Estimate>('estimates', { eq: { archived: false }, order: 'updated_at', desc: true }), b.select<Project>('projects'),
     ]);
-    // An estimate saved before 2026-12-08 may hold assumed piles. Without a soil report or a project (whose signed design
+    // The rooms that fit (an estimate keeps the rooms asked for). An estimate saved before 2026-12-08 may hold assumed piles. Without a soil report or a project (whose signed design
     // could give the piles) there are no piles, the same as on the estimate's own page.
-    const inputs = (e: Estimate) => (e.soil_report_id || e.project_id ? e.inputs : { ...e.inputs, ...frameOnly(e.inputs) });
+    const inputs = (e: Estimate) => {
+      const i = withRoomsFitted(e.inputs);
+      return e.soil_report_id || e.project_id ? i : { ...i, ...frameOnly(i) };
+    };
     return estimates.map((e) => ({ ...e, project: projects.find((p) => p.id === e.project_id), result: calculateEstimate(inputs(e)) }));
   });
 

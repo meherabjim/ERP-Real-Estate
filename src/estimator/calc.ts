@@ -77,24 +77,6 @@ export const ROOM_SHARE = 0.85;
 /** Share of the unit area that is carpet area, while the architect has not given it. Assumed [VERIFY]. */
 export const CARPET_SHARE = 0.8;
 
-/** Whether the rooms fit in one flat, using the smallest room sizes. */
-export function roomFit(i: Inputs) {
-  const assumedCarpet = i.carpetArea === null || i.carpetArea === undefined;
-  const carpetSqft: number = assumedCarpet ? i.unitArea * CARPET_SHARE : i.carpetArea;
-  const usable = carpetSqft * SQFT_TO_M2 * ROOM_SHARE;
-  const m = MIN_ROOM_M2;
-  const others = m.living + i.washrooms * m.washroom + i.kitchens * m.kitchen + i.balconies * m.balcony;
-  const needed = others + i.bedrooms * m.bedroom;
-  return {
-    fits: needed <= usable + 1e-9,
-    carpetSqft, assumedCarpet,
-    /** The most bedrooms that fit with these washrooms, kitchens and balconies. */
-    maxBedrooms: Math.max(0, Math.floor((usable - others) / m.bedroom + 1e-9)),
-    /** The smallest carpet area, in sq ft, that these rooms need. */
-    neededCarpetSqft: Math.ceil(needed / ROOM_SHARE / SQFT_TO_M2),
-  };
-}
-
 /** Bricks in 1 m3 of wall. Each brick takes up its own size plus one joint in every direction. */
 export function bricksFromSize(i: Inputs): number {
   const joint = i.brickJoint ?? 10;
