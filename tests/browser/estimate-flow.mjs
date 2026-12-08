@@ -205,7 +205,7 @@ try {
   const before200 = await p.getByTestId('total').innerText();
   await p.fill('#est-carpetArea', ''); await p.fill('#est-unitArea', '200'); await p.waitForTimeout(600);
   t = await main(p);
-  ok('200 sq ft is accepted, with only the rooms that fit', t.includes('Not all the rooms fit in 200 sq ft. The estimate uses 1 room (about 105 sq ft), 1 washroom (about 31 sq ft). There is no room for a kitchen or a balcony.')
+  ok('200 sq ft is accepted, with only the rooms that fit', t.includes('Not all the rooms fit in 200 sq ft. The estimate uses 1 bedroom that is also the living room (about 105 sq ft), 1 washroom (about 31 sq ft). There is no room for a kitchen or a balcony.')
     && !t.includes('Some values are not valid') && (await p.getByTestId('total').innerText()) !== before200, t.match(/Not all the rooms[^\n]*/)?.[0]);
   const walls = (await p.locator('main').textContent()).match(/Worked out from the size and the rooms: ([\d.]+) m of wall/)?.[1];
   ok('a small flat gets short walls', Number(walls) > 0 && Number(walls) < 50, walls);
@@ -216,6 +216,9 @@ try {
   ok('an area too small for even one room is refused at the area', (await main(p)).includes('Not even one room fits in this area. Enter at least 195 sq ft.'));
   await p.fill('#est-unitArea', '1500'); await p.waitForTimeout(400);
   ok('back to 1500 sq ft, all the rooms fit again', !(await main(p)).includes('Not all the rooms fit'));
+  await p.fill('#est-carpetArea', '333'); await p.waitForTimeout(500);
+  ok('a carpet area far below the unit area is pointed out', (await main(p)).includes('The carpet area is only 22% of the unit area'));
+  await p.fill('#est-carpetArea', ''); await p.waitForTimeout(400);
   // A room nobody wants is left empty: no kitchen and no balcony.
   await p.fill('#est-kitchens', ''); await p.fill('#est-balconies', ''); await p.waitForTimeout(500);
   ok('empty rooms mean none, and the estimate still works', !(await main(p)).includes('This value is needed') && !(await main(p)).includes('Some values are not valid'));

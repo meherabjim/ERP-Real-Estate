@@ -487,12 +487,24 @@ describe('rooms must fit in the flat', () => {
     const small = { ...base, unitArea: 800, carpetArea: null, bedrooms: 3, washrooms: 3, kitchens: 1, balconies: 2 };
     expect(fitRooms(small).counts).toEqual({ bedrooms: 2, washrooms: 3, kitchens: 1, balconies: 1 });
     expect(checkInputs(small, limits)).toEqual({});
-    // 200 sq ft: 136 sq ft for rooms = 12.63 m2, so one room (9.5) and one washroom (2.8), nothing else.
+    // 200 sq ft: 136 sq ft for rooms = 12.63 m2, so one bedroom that is also the living room (9.5) and one washroom (2.8).
     const tiny = { ...small, unitArea: 200 };
     const plan = fitRooms(tiny);
-    expect(plan.counts).toEqual({ bedrooms: 0, washrooms: 1, kitchens: 0, balconies: 0 });
-    expect(plan.sizes.living).toBeCloseTo((9.5 * 12.633) / 12.3 / 0.09290304, 0);
-    expect(roomPlanText(plan, tiny)![1]).toBe('Not all the rooms fit in 200 sq ft. The estimate uses 1 room (about 105 sq ft), 1 washroom (about 31 sq ft). There is no room for a kitchen or a balcony.');
+    expect(plan.counts).toEqual({ bedrooms: 1, washrooms: 1, kitchens: 0, balconies: 0 });
+    expect(plan).toMatchObject({ living: false, livingDropped: true });
+    expect(plan.sizes.bedroom).toBeCloseTo((9.5 * 12.633) / 12.3 / 0.09290304, 0);
+    expect(roomPlanText(plan, tiny)![1]).toBe('Not all the rooms fit in 200 sq ft. The estimate uses 1 bedroom that is also the living room (about 105 sq ft), 1 washroom (about 31 sq ft). There is no room for a kitchen or a balcony.');
+    // 300 sq ft with 1 bedroom and 1 washroom: the bedroom is also the living room; nothing else is lost.
+    const one = { ...small, unitArea: 300, bedrooms: 1, washrooms: 1, kitchens: 0, balconies: 0 };
+    expect(fitRooms(one)).toMatchObject({ livingDropped: true, counts: { bedrooms: 1, washrooms: 1, kitchens: 0, balconies: 0 } });
+    expect(roomPlanText(fitRooms(one), one)![1]).toBe('Not all the rooms fit in 300 sq ft. The estimate uses 1 bedroom that is also the living room (about 158 sq ft), 1 washroom (about 46 sq ft).');
+    // A second kitchen goes before any bedroom.
+    expect(fitRooms({ ...small, unitArea: 800, bedrooms: 3, washrooms: 3, kitchens: 2, balconies: 1 }).counts).toEqual({ bedrooms: 2, washrooms: 3, kitchens: 1, balconies: 1 });
+    // A carpet area far below the unit area, as 333 typed for 3333, is pointed out.
+    const typo = { ...small, unitArea: 3000, carpetArea: 333, bedrooms: 6, washrooms: 6, kitchens: 2, balconies: 4 };
+    const text = roomPlanText(fitRooms(typo), typo)![1];
+    expect(text).toMatch(/^The carpet area is only 11% of the unit area. It is usually 70–85%, so check the number. Not all the rooms fit in 333 sq ft of carpet area/);
+    expect(roomPlanText(fitRooms({ ...base, carpetArea: 1200 }), { ...base, carpetArea: 1200 })).toBeNull();
     expect(checkInputs(tiny, limits)).toEqual({});
     // Below one room and one washroom, the area itself is refused.
     expect(checkInputs({ ...tiny, unitArea: 150 }, limits).unitArea?.en).toBe('Not even one room fits in this area. Enter at least 195 sq ft.');
@@ -522,7 +534,7 @@ describe('rooms must fit in the flat', () => {
     // A signed design keeps its own lengths; the rooms still fit.
     const kept = fitSpace({ ...start, unitArea: 200, beamLength: 77 }, true);
     expect(kept.beamLength).toBe(77);
-    expect(kept.bedrooms).toBe(0);
+    expect(kept.bedrooms).toBe(1);
     // An estimate keeps the rooms asked for; the cost uses the ones that fit.
     expect(withRoomsFitted({ ...start, unitArea: 200 }).washrooms).toBe(1);
   });
