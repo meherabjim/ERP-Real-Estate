@@ -21,6 +21,8 @@ export interface InputField {
   type: 'number' | 'select' | 'text' | 'checkbox' | 'depths';
   integer?: boolean;
   optional?: boolean;
+  /** Left empty, it counts as 0: a room nobody wants is simply left empty. */
+  emptyIsZero?: boolean;
   noConfirm?: boolean;
   /** Kept so older estimates still open, but not shown: the value now comes from somewhere else. */
   hidden?: boolean;
@@ -42,6 +44,8 @@ const f = (
   ...extra,
 });
 const INT: Partial<InputField> = { integer: true };
+/** A number of rooms: whole, and empty means none. */
+const ROOMS: Partial<InputField> = { integer: true, emptyIsZero: true };
 const ASSUMED: Partial<InputField> = { tag: 'assumed' };
 const EXAMPLE: Partial<InputField> = { tag: 'example' };
 const DESIGN: Partial<InputField> = { design: true };
@@ -68,13 +72,13 @@ export const SECTIONS: Section[] = [
       f('carpetArea', null, 50, 10000, 'sq ft', 'architect', ['প্রতি ইউনিটের কার্পেট এরিয়া', 'Carpet area per unit'],
         ['ইউনিটের ভেতরের ব্যবহারযোগ্য মেঝে। শুধু প্রতি বর্গফুটের আলাদা খরচ দেখাতে লাগে।', 'The usable floor inside one unit. Only used to show a separate cost per sq ft.'], { optional: true }),
       f('bedrooms', 3, 0, 10, '', 'architect', ['বেডরুম (প্রতি ইউনিট)', 'Bedrooms (per unit)'],
-        ['প্রতি ইউনিটে বেডরুমের সংখ্যা। সমন্বয় চালু থাকলে এটি দেয়ালের দৈর্ঘ্য বদলায়; ভুল হলে ইটের হিসাব ভুল হবে।', 'Bedrooms in each unit. With adjustment on, this changes the wall length; if wrong, bricks are wrong.'], INT),
+        ['প্রতি ইউনিটে বেডরুমের সংখ্যা। সমন্বয় চালু থাকলে এটি দেয়ালের দৈর্ঘ্য বদলায়; ভুল হলে ইটের হিসাব ভুল হবে।', 'Bedrooms in each unit. With adjustment on, this changes the wall length; if wrong, bricks are wrong.'], ROOMS),
       f('washrooms', 3, 0, 10, '', 'architect', ['ওয়াশরুম (প্রতি ইউনিট)', 'Washrooms (per unit)'],
-        ['প্রতি ইউনিটে ওয়াশরুমের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; স্যানিটারি ফিটিংস এই হিসাবে নেই।', 'Washrooms in each unit. If wrong, wall quantities may be wrong; sanitary fittings are not in this estimate.'], INT),
+        ['প্রতি ইউনিটে ওয়াশরুমের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; স্যানিটারি ফিটিংস এই হিসাবে নেই।', 'Washrooms in each unit. If wrong, wall quantities may be wrong; sanitary fittings are not in this estimate.'], ROOMS),
       f('kitchens', 1, 0, 5, '', 'architect', ['রান্নাঘর (প্রতি ইউনিট)', 'Kitchens (per unit)'],
-        ['প্রতি ইউনিটে রান্নাঘরের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; কেবিনেট এই হিসাবে নেই।', 'Kitchens in each unit. If wrong, wall quantities may be wrong; cabinets are not in this estimate.'], INT),
+        ['প্রতি ইউনিটে রান্নাঘরের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; কেবিনেট এই হিসাবে নেই।', 'Kitchens in each unit. If wrong, wall quantities may be wrong; cabinets are not in this estimate.'], ROOMS),
       f('balconies', 2, 0, 10, '', 'architect', ['বারান্দা (প্রতি ইউনিট)', 'Balconies (per unit)'],
-        ['প্রতি ইউনিটে বারান্দার সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; রেলিং এই হিসাবে নেই।', 'Balconies in each unit. If wrong, wall quantities may be wrong; railings are not in this estimate.'], INT),
+        ['প্রতি ইউনিটে বারান্দার সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; রেলিং এই হিসাবে নেই।', 'Balconies in each unit. If wrong, wall quantities may be wrong; railings are not in this estimate.'], ROOMS),
     ],
   },
   {

@@ -498,6 +498,20 @@ describe('rooms must fit in the flat', () => {
     expect(checkInputs({ ...tiny, unitArea: 150 }, limits).unitArea?.en).toBe('Not even one room fits in this area. Enter at least 195 sq ft.');
     expect(checkInputs({ ...tiny, unitArea: 1500, carpetArea: 100 }, limits).carpetArea?.en).toBe('Not even one room fits in this area. Enter at least 156 sq ft.');
   });
+  it('a room left empty means none, and a flat can have no rooms at all or only a washroom', () => {
+    const raw = { ...base, kitchens: '', balconies: ' ', bedrooms: 2, washrooms: 0 };
+    const parsed = parseInputs(raw);
+    expect([parsed.kitchens, parsed.balconies]).toEqual([0, 0]);
+    expect(checkInputs(parsed, limits)).toEqual({});
+    // No bedrooms asked for: no living room either. 100 sq ft holds one washroom; with nothing asked for, anything fits.
+    const washOnly = { ...base, unitArea: 100, carpetArea: null, bedrooms: 0, washrooms: 1, kitchens: 0, balconies: 0 };
+    expect(fitRooms(washOnly)).toMatchObject({ fits: true, cut: false, living: false, counts: { bedrooms: 0, washrooms: 1, kitchens: 0, balconies: 0 } });
+    expect(checkInputs(washOnly, limits)).toEqual({});
+    const open = { ...washOnly, washrooms: 0 };
+    expect(fitRooms(open).fits).toBe(true);
+    expect(calculateEstimate(fitSpace(open, false)).cost.total).toBeGreaterThan(0);
+  });
+
   it('wall and beam lengths follow the size: the starting values for 2 flats of 1500 sq ft, less for a small one', () => {
     const start = Object.fromEntries(FIELDS.map((f) => [f.key, f.value])) as Inputs;
     expect(sizedLengths(start)).toEqual({ beamLength: start.beamLength, wallLength: start.wallLength });

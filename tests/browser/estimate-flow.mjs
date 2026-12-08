@@ -216,6 +216,10 @@ try {
   ok('an area too small for even one room is refused at the area', (await main(p)).includes('Not even one room fits in this area. Enter at least 195 sq ft.'));
   await p.fill('#est-unitArea', '1500'); await p.waitForTimeout(400);
   ok('back to 1500 sq ft, all the rooms fit again', !(await main(p)).includes('Not all the rooms fit'));
+  // A room nobody wants is left empty: no kitchen and no balcony.
+  await p.fill('#est-kitchens', ''); await p.fill('#est-balconies', ''); await p.waitForTimeout(500);
+  ok('empty rooms mean none, and the estimate still works', !(await main(p)).includes('This value is needed') && !(await main(p)).includes('Some values are not valid'));
+  await p.fill('#est-kitchens', '1'); await p.fill('#est-balconies', '2'); await p.waitForTimeout(400);
   await p.getByRole('button', { name: 'Whole building', exact: true }).click();
   ok('the whole building has no part card', (await p.getByTestId('part-cost').count()) === 0 && (await p.getByTestId('total').innerText()) !== wholeTotal);
 

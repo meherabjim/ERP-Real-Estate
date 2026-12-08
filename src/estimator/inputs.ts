@@ -31,7 +31,7 @@ export function parseInputs(raw: Inputs): Inputs {
   const num = (v: unknown) => (isEmpty(v) || String(v).trim() === '' ? null : parseNumber(v) ?? NaN);
   return Object.fromEntries(FIELDS.map((f) => {
     const v = raw[f.key];
-    if (f.type === 'number') return [f.key, num(v)];
+    if (f.type === 'number') return [f.key, f.emptyIsZero ? num(v) ?? 0 : num(v)];
     if (f.type === 'depths') return [f.key, Array.isArray(v) ? v.map(num) : []];
     if (f.type === 'checkbox') return [f.key, v === true];
     return [f.key, String(v ?? '').trim()];
