@@ -2,7 +2,7 @@
 import { parseNumber } from '../lib/format';
 import { type Inputs } from './calc';
 import { FIELDS, type InputField, type Source, type Text } from './fields';
-import { fitRooms, neededArea } from './space';
+import { fitRooms, notPossibleText } from './space';
 
 export interface DefaultRow {
   key: string;
@@ -67,14 +67,12 @@ export function checkInputs(inputs: Inputs, limits: Limits): Record<string, Text
     if (inputs.carpetArea !== null && inputs.carpetArea > inputs.unitArea) {
       errors.carpetArea = { bn: 'কার্পেট এরিয়া ইউনিটের আয়তনের চেয়ে বেশি হতে পারে না।', en: 'The carpet area cannot be more than the area of the unit.' };
     } else {
-      // Rooms that do not fit are left out by themselves (space.ts). Only an area too small for even one room is refused.
+      // Balconies and a separate living room may be left out (space.ts); a bedroom, washroom or kitchen that does not
+      // fit makes the flat impossible, and the area says what fits and what the rooms need.
       const plan = fitRooms(inputs);
-      if (!plan.fits) {
-        const need = neededArea(plan);
-        errors[plan.assumedCarpet ? 'unitArea' : 'carpetArea'] = {
-          bn: `এত ছোট জায়গায় একটি ঘরও ধরে না। কমপক্ষে ${need} বর্গফুট দিন।`,
-          en: `Not even one room fits in this area. Enter at least ${need} sq ft.`,
-        };
+      if (!plan.possible) {
+        const [bn, en] = notPossibleText(plan, inputs);
+        errors[plan.assumedCarpet ? 'unitArea' : 'carpetArea'] = { bn, en };
       }
     }
   }

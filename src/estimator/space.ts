@@ -21,6 +21,13 @@ export interface RoomPlan {
   living: boolean;
   /** True when the flat has bedrooms but no room for a separate living room. */
   livingDropped: boolean;
+  /**
+   * Whether the flat asked for can be built: every bedroom, washroom and kitchen fits. Only balconies and a separate
+   * living room may be left out; a flat that loses a bedroom, washroom or kitchen is not possible.
+   */
+  possible: boolean;
+  /** The smallest carpet area, in sq ft, for the bedrooms, washrooms and kitchens asked for. */
+  askedCarpetSqft: number;
   /** True when some rooms were left out. */
   cut: boolean;
   carpetSqft: number;
@@ -42,9 +49,10 @@ const needM2 = (c: RoomCounts, living: boolean) => {
 
 /**
  * The rooms that fit in one flat. Rooms are left out one at a time until the rest fit, in this order
- * [VERIFY with the architect]: balconies past the first, kitchens past the first, washrooms past one for each bedroom,
- * bedrooms past the first, the last balcony, the separate living room (the one bedroom is then also the living room),
- * and the kitchen. 200 sq ft with bedrooms asked for then holds one bedroom and one washroom.
+ * [VERIFY with the architect]: balconies, kitchens past the first, washrooms past one for each bedroom, bedrooms past
+ * the first, the separate living room (the one bedroom is then also the living room), and the kitchen. Losing only
+ * balconies or the living room still gives the flat asked for; losing more makes it not possible (see `possible`), and
+ * the rooms left show what does fit: 200 sq ft holds one bedroom and one washroom.
  */
 export function fitRooms(i: Inputs): RoomPlan {
   const assumedCarpet = i.carpetArea === null || i.carpetArea === undefined;
@@ -53,11 +61,10 @@ export function fitRooms(i: Inputs): RoomPlan {
   const c: RoomCounts = { bedrooms: i.bedrooms ?? 0, washrooms: i.washrooms ?? 0, kitchens: i.kitchens ?? 0, balconies: i.balconies ?? 0 };
   let living = c.bedrooms > 0;
   while (needM2(c, living) > usable + 1e-9) {
-    if (c.balconies > 1) c.balconies -= 1;
+    if (c.balconies > 0) c.balconies -= 1;
     else if (c.kitchens > 1) c.kitchens -= 1;
     else if (c.washrooms > Math.max(1, c.bedrooms)) c.washrooms -= 1;
     else if (c.bedrooms > 1) c.bedrooms -= 1;
-    else if (c.balconies > 0) c.balconies -= 1;
     else if (living) living = false;
     else if (c.kitchens > 0) c.kitchens -= 1;
     else break;
@@ -69,16 +76,43 @@ export function fitRooms(i: Inputs): RoomPlan {
   const grow = fits ? usable / need : 1;
   const sqft = (m2: number) => (m2 * grow) / SQFT_TO_M2;
   const m = MIN_ROOM_M2;
+  const asked: RoomCounts = { bedrooms: i.bedrooms ?? 0, washrooms: i.washrooms ?? 0, kitchens: i.kitchens ?? 0, balconies: 0 };
   return {
     counts: c, fits, carpetSqft, assumedCarpet, living, livingDropped,
+    possible: fits && c.bedrooms === asked.bedrooms && c.washrooms === asked.washrooms && c.kitchens === asked.kitchens,
+    // One bedroom can also be the living room; with more there is a living room too.
+    askedCarpetSqft: Math.ceil(needM2(asked, asked.bedrooms > 1) / ROOM_SHARE / SQFT_TO_M2 - 1e-9),
     cut: livingDropped || c.bedrooms !== (i.bedrooms ?? 0) || c.washrooms !== (i.washrooms ?? 0) || c.kitchens !== (i.kitchens ?? 0) || c.balconies !== (i.balconies ?? 0),
     sizes: { living: sqft(m.living), bedroom: sqft(m.bedroom), washroom: sqft(m.washroom), kitchen: sqft(m.kitchen), balcony: sqft(m.balcony) },
     neededCarpetSqft: Math.ceil(need / ROOM_SHARE / SQFT_TO_M2 - 1e-9),
   };
 }
 
-/** The smallest unit area, in sq ft, for the rooms used (or the carpet area, when it is given). */
-export const neededArea = (p: RoomPlan) => (p.assumedCarpet ? Math.ceil(p.neededCarpetSqft / CARPET_SHARE - 1e-9) : p.neededCarpetSqft);
+/** The smallest unit area, in sq ft, for the rooms asked for (or the carpet area, when it is given). */
+export const askedArea = (p: RoomPlan) => (p.assumedCarpet ? Math.ceil(p.askedCarpetSqft / CARPET_SHARE - 1e-9) : p.askedCarpetSqft);
+
+/** Rooms in words, such as "3 bedrooms, 1 washroom". */
+function roomWords(c: RoomCounts): [string, string] {
+  const parts: [number, string, string, string][] = [
+    [c.bedrooms, 'শোবার ঘর', 'bedroom', 'bedrooms'], [c.washrooms, 'বাথরুম', 'washroom', 'washrooms'],
+    [c.kitchens, 'রান্নাঘর', 'kitchen', 'kitchens'], [c.balconies, 'বারান্দা', 'balcony', 'balconies'],
+  ].filter((x) => (x[0] as number) > 0) as [number, string, string, string][];
+  return [parts.map(([n, b]) => `${n}টি ${b}`).join(', '), parts.map(([n, , e, es]) => `${n} ${n === 1 ? e : es}`).join(', ')];
+}
+
+/** Why the flat asked for cannot be built in this area: what does fit, and the area the rooms asked for need. */
+export function notPossibleText(p: RoomPlan, i: Inputs): [string, string] {
+  const area = Math.round(p.assumedCarpet ? i.unitArea : p.carpetSqft);
+  const where: [string, string] = p.assumedCarpet ? [`${area} বর্গফুটে`, `${area} sq ft`] : [`${area} বর্গফুট কার্পেট এরিয়ায়`, `${area} sq ft of carpet area`];
+  const asked = roomWords({ bedrooms: i.bedrooms ?? 0, washrooms: i.washrooms ?? 0, kitchens: i.kitchens ?? 0, balconies: 0 });
+  const most = p.fits ? roomWords(p.counts) : null;
+  const need = askedArea(p);
+  const unit: [string, string] = p.assumedCarpet ? ['বর্গফুট', 'sq ft'] : ['বর্গফুট কার্পেট এরিয়া', 'sq ft of carpet area'];
+  return [
+    `${where[0]} ${asked[0]} সম্ভব নয়। ${most && most[0] ? `এখানে সর্বোচ্চ ধরে: ${most[0]}।` : 'এখানে কোনো ঘর ধরে না।'} এই ঘরগুলোর জন্য কমপক্ষে ${need} ${unit[0]} লাগবে, অথবা ঘর কমান।`,
+    `${asked[1]} ${asked[1].includes(',') || /^([2-9]|\d\d)/.test(asked[1]) ? 'are' : 'is'} not possible in ${where[1]}. ${most && most[1] ? `At most ${most[1]} fit here.` : 'No room fits here.'} These rooms need at least ${need} ${unit[1]}, or ask for fewer rooms.`,
+  ];
+}
 
 /**
  * What fits, in words, for the page and the print, and a warning when the carpet area looks mistyped. Null when every
@@ -86,7 +120,8 @@ export const neededArea = (p: RoomPlan) => (p.assumedCarpet ? Math.ceil(p.needed
  */
 export function roomPlanText(p: RoomPlan, i: Inputs): [string, string] | null {
   const carpet = carpetWarning(i);
-  if (!p.cut) return carpet;
+  // A flat that is not possible is refused at the area field instead (notPossibleText).
+  if (!p.cut || !p.possible) return carpet;
   const c = p.counts;
   const s = (n: number) => Math.round(n);
   const bn: string[] = []; const en: string[] = [];

@@ -201,11 +201,16 @@ try {
   await p.emulateMedia({ media: 'print' });
   ok('the print can be for one flat', (await p.locator('.estimate-report').innerText()).includes('Cost of one flat'));
   await p.emulateMedia({ media: 'screen' });
-  // Any area gets an estimate: 200 sq ft holds one room and one washroom, so only those are used.
-  const before200 = await p.getByTestId('total').innerText();
+  // 200 sq ft cannot hold 3 bedrooms: refused at the area, saying what fits and what the rooms need.
   await p.fill('#est-carpetArea', ''); await p.fill('#est-unitArea', '200'); await p.waitForTimeout(600);
   t = await main(p);
-  ok('200 sq ft is accepted, with only the rooms that fit', t.includes('Not all the rooms fit in 200 sq ft. The estimate uses 1 bedroom that is also the living room (about 105 sq ft), 1 washroom (about 31 sq ft). There is no room for a kitchen or a balcony.')
+  ok('3 bedrooms in 200 sq ft are not possible, and it says what fits', t.includes('3 bedrooms, 3 washrooms, 1 kitchen are not possible in 200 sq ft. At most 1 bedroom, 1 washroom fit here. These rooms need at least 799 sq ft, or ask for fewer rooms.')
+    && t.includes('Some values are not valid'), t.match(/not possible[^\n]*/)?.[0]);
+  // 1 bedroom and 1 washroom do fit: the bedroom is also the living room.
+  const before200 = await p.getByTestId('total').innerText();
+  await p.fill('#est-bedrooms', '1'); await p.fill('#est-washrooms', '1'); await p.fill('#est-kitchens', ''); await p.fill('#est-balconies', ''); await p.waitForTimeout(600);
+  t = await main(p);
+  ok('200 sq ft with 1 bedroom and 1 washroom is worked out', t.includes('Not all the rooms fit in 200 sq ft. The estimate uses 1 bedroom that is also the living room (about 105 sq ft), 1 washroom (about 31 sq ft).')
     && !t.includes('Some values are not valid') && (await p.getByTestId('total').innerText()) !== before200, t.match(/Not all the rooms[^\n]*/)?.[0]);
   const walls = (await p.locator('main').textContent()).match(/Worked out from the size and the rooms: ([\d.]+) m of wall/)?.[1];
   ok('a small flat gets short walls', Number(walls) > 0 && Number(walls) < 50, walls);
@@ -213,9 +218,9 @@ try {
   ok('the print says which rooms were used', (await p.locator('.estimate-report').innerText()).includes('Not all the rooms fit in 200 sq ft'));
   await p.emulateMedia({ media: 'screen' });
   await p.fill('#est-unitArea', '150'); await p.waitForTimeout(500);
-  ok('an area too small for even one room is refused at the area', (await main(p)).includes('Not even one room fits in this area. Enter at least 195 sq ft.'));
-  await p.fill('#est-unitArea', '1500'); await p.waitForTimeout(400);
-  ok('back to 1500 sq ft, all the rooms fit again', !(await main(p)).includes('Not all the rooms fit'));
+  ok('an area too small for even one room is refused at the area', (await main(p)).includes('1 bedroom, 1 washroom are not possible in 150 sq ft. No room fits here. These rooms need at least 195 sq ft'));
+  await p.fill('#est-unitArea', '1500'); await p.fill('#est-bedrooms', '3'); await p.fill('#est-washrooms', '3'); await p.fill('#est-kitchens', '1'); await p.fill('#est-balconies', '2'); await p.waitForTimeout(400);
+  ok('back to 1500 sq ft, all the rooms fit again', !(await main(p)).includes('Not all the rooms fit') && !(await main(p)).includes('not possible'));
   await p.fill('#est-carpetArea', '333'); await p.waitForTimeout(500);
   ok('a carpet area far below the unit area is pointed out', (await main(p)).includes('The carpet area is only 22% of the unit area'));
   await p.fill('#est-carpetArea', ''); await p.waitForTimeout(400);

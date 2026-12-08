@@ -29,7 +29,7 @@ import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import CostChart from '../components/CostChart';
 import { RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AUTO_KEYS, frameOnly, PILE_CHOICES, planFromReport } from '../estimator/design';
-import { fitRooms, fitSpace, roomPlanText } from '../estimator/space';
+import { carpetWarning, fitRooms, fitSpace, roomPlanText } from '../estimator/space';
 import { ActionButton, Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 import { StatusBadge } from './Config';
 
@@ -117,7 +117,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // A design signed at step 6 of the project is used as it is.
   // The rooms that fit in the area given, and wall and beam lengths for that size (space.ts).
   const fitted = useMemo(() => fitSpace(entered, Boolean(design)), [entered, design]);
-  const roomPlan = useMemo(() => roomPlanText(fitRooms(entered), entered), [entered]);
+  // While a value is wrong the result stays on the last correct one, but a mistyped carpet area is still pointed out.
+  const roomPlan = useMemo(() => (valid ? roomPlanText(fitRooms(entered), entered) : carpetWarning(parsed)), [valid, entered, parsed]);
   const planned = useMemo(() => (soil && plan.data ? planFromReport(fitted, plan.data) : null), [soil, plan.data, fitted]);
   const perPileKn = planned?.perPileKn ?? null;
   const inputs = useMemo(
