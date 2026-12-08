@@ -6,11 +6,11 @@ import { formatNumber } from '../lib/format';
 import { Card } from './ui';
 
 /**
- * `perPileKn` is null when a signed design is used. `assumed` is true until a soil report gives the pile capacity.
- * `emptyReport` is true when a report is attached but has no borehole data to size the piles from.
+ * `perPileKn` is the soil report's capacity of one pile, null without one or when a signed design is used.
+ * `emptyReport` is true when a report is attached but gives no pile capacity, so there are no piles to show.
  */
-export default function PreliminaryDesign({ inputs, result, perPileKn, assumed, emptyReport = false }: {
-  inputs: Inputs; result: Result; perPileKn: number | null; assumed: boolean; emptyReport?: boolean;
+export default function PreliminaryDesign({ inputs, result, perPileKn, emptyReport = false }: {
+  inputs: Inputs; result: Result; perPileKn: number | null; emptyReport?: boolean;
 }) {
   const { tr } = useApp();
   const d = preliminaryDesign(inputs, result, perPileKn, inputs.pileDia);
@@ -20,12 +20,13 @@ export default function PreliminaryDesign({ inputs, result, perPileKn, assumed, 
     [tr('তলা ও ফ্ল্যাট', 'Floors and flats'), tr(`${inputs.floors} তলা, প্রতি তলায় ${inputs.units}টি, মোট ${inputs.units * inputs.floors}টি ফ্ল্যাট`, `${inputs.floors} ${inputs.floors === 1 ? 'floor' : 'floors'}, ${inputs.units} a floor, ${inputs.units * inputs.floors} flats in all`)],
     [tr('কলাম', 'Columns'), tr(`প্রতি তলায় ${inputs.columnCount}টি, ${n(inputs.columnWidth * 1000)} × ${n(inputs.columnDepth * 1000)} মিমি`, `${inputs.columnCount} a floor, ${n(inputs.columnWidth * 1000)} × ${n(inputs.columnDepth * 1000)} mm`)],
     [tr('ভবনের মোট লোড', 'Total building load'), tr(`${n(d.load)} কিলোনিউটন (প্রায় ${n(d.load / 9.81)} টন)`, `${n(d.load)} kN (about ${n(d.load / 9.81)} tonnes)`)],
-    [tr('পাইল', 'Piles'), tr(`${inputs.pileCount}টি, ${n(inputs.pileDia * 1000)} মিমি × ${n(inputs.pileLength, 1)} মিটার`, `${inputs.pileCount}, ${n(inputs.pileDia * 1000)} mm × ${n(inputs.pileLength, 1)} m`)],
-    ...(perPileKn ? [[tr('একটি পাইলের ভার', 'Load on one pile'),
-      assumed && emptyReport ? tr(`${n(perPileKn)} কিলোনিউটন (মাটির রিপোর্টে বোরহোলের তথ্য নেই, তাই কম ধরে)`, `${n(perPileKn)} kN (on the low side: the soil report has no borehole data)`)
-        : assumed ? tr(`${n(perPileKn)} কিলোনিউটন (মাটির রিপোর্ট আসার আগে কম ধরে)`, `${n(perPileKn)} kN (on the low side until the soil report)`)
-        : tr(`${n(perPileKn)} কিলোনিউটন (মাটির রিপোর্ট থেকে)`, `${n(perPileKn)} kN (from the soil report)`)] as [string, string]] : []),
-    [tr('পাইল ক্যাপের কংক্রিট', 'Pile cap concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
+    ...(inputs.pileCount > 0 ? [
+      [tr('পাইল', 'Piles'), tr(`${inputs.pileCount}টি, ${n(inputs.pileDia * 1000)} মিমি × ${n(inputs.pileLength, 1)} মিটার`, `${inputs.pileCount}, ${n(inputs.pileDia * 1000)} mm × ${n(inputs.pileLength, 1)} m`)],
+      ...(perPileKn ? [[tr('একটি পাইলের ভার', 'Load on one pile'), tr(`${n(perPileKn)} কিলোনিউটন (মাটির রিপোর্ট থেকে)`, `${n(perPileKn)} kN (from the soil report)`)]] : []),
+      [tr('পাইল ক্যাপের কংক্রিট', 'Pile cap concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
+    ] as [string, string][] : [[tr('পাইল ও পাইল ক্যাপ', 'Piles and pile caps'), emptyReport
+      ? tr('মাটির রিপোর্টে পাইলের ভার নেই, তাই হিসাবে ধরা হয়নি', 'Not in the estimate: the soil report gives no pile capacity')
+      : tr('মাটির রিপোর্ট দিলে হিসাব হবে', 'Worked out once there is a soil report')]] as [string, string][]),
   ];
   return (
     <Card title={tr('ভিত্তি ও কাঠামো', 'Foundation and frame')}>

@@ -106,7 +106,7 @@ await group('a customer uploads their own report', async () => {
   said = await uploadInEstimate(U, { name: 'other.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj\n%%EOF') }, 'Uttara');
   ok('an unknown PDF is kept without guessing any numbers', said.includes('will be kept') && said.includes('never guessed'), said);
   await btn(U, 'Upload').click(); await U.waitForFunction(() => !document.querySelector('dialog[open]')); await U.waitForTimeout(2000);
-  ok('then the estimate says the borehole data is missing', (await U.locator('body').textContent()).includes('the soil report has no borehole data'), (await text(U)).slice(0, 1800));
+  ok('then the estimate says the report gives no pile capacity, and leaves the piles out', (await U.locator('body').textContent()).includes('the soil report gives no pile capacity'), (await text(U)).slice(0, 1800));
   await U.getByRole('button', { name: /^(Upload soil report|Upload a new report)$/ }).first().click();
   for (const [name, file, message] of [
     ['a program', { name: 'x.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') }, 'Use a JPG, PNG, WebP or PDF'],

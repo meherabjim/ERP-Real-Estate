@@ -200,18 +200,14 @@ await step('estimate', async () => {
   // The columns, piles and caps are worked out by the app, so they are not asked for.
   ok('the foundation is worked out, not asked for', await p.locator('#est-pileCount').count() === 0 && await p.locator('#est-columnCount').count() === 0 && (await main()).includes('Foundation and frame'));
   const one = await total();
-  // The piles' concrete, count x width x width x length: two floors may get the same number of longer or wider piles.
-  const piles = async () => {
-    const m = (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).match(/Piles\s+(\d+), ([\d,]+) mm × ([\d.]+) m/);
-    return m ? Number(m[1]) * (Number(m[2].replace(/,/g, '')) / 1000) ** 2 * Number(m[3]) : 0;
-  };
-  const onePiles = await piles();
+  // Without a soil report there are no piles or pile caps in the cost.
+  ok('without a soil report, no piles are worked out or costed', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('Worked out once there is a soil report') && one.includes('without piling'), one);
   await btn('Save').click(); await wait(700); ok('name is needed', (await toast()).includes('Enter a name'));
   await p.fill('#est-name', 'My house'); await p.fill('#est-slabThickness', '0.9'); await btn('Save').click(); await wait(500);
   ok('wrong value is named and focused', (await toast()).includes('Must be between 0.1 and 0.2') && await p.evaluate(() => document.activeElement.id) === 'est-slabThickness');
   ok('keeps the last correct total', (await total()) === one);
   await p.fill('#est-slabThickness', '০.১২৫'); await p.fill('#est-floors', '2'); await wait(300);
-  ok('two floors cost more, with bigger piles worked out', (await total()) !== one && await piles() > onePiles, `${onePiles} -> ${await piles()}`);
+  ok('two floors cost more', (await total()) !== one);
   ok('no warnings to sort out', !(await main()).includes('What to fix before building') && !(await main()).includes('Information needed') && !(await main()).includes('To get from the engineer'));
   ok('no boreholes are made up without a report', await p.locator('#est-boreholes').count() === 0 && (await main()).includes('No soil report selected'));
   await go('payments'); await go('estimates/new'); ok('unsaved work is kept', await p.locator('#est-name').inputValue() === 'My house' && await p.locator('#est-floors').inputValue() === '2');

@@ -53,12 +53,13 @@ try {
   await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
   // These checks were written for an estimate without a piling rate.
   await p.fill('#est-rateBoredPile', '');
-  const piles = async () => Number((await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).match(/Piles\s+(\d+)/)?.[1] ?? 0);
-  const onePiles = await piles(); const oneTotal = await total(p);
+  // Without a soil report there are no piles: only the columns are worked out.
+  const frame = async () => (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).match(/Columns\s+([^\n]+)/)?.[1] ?? '';
+  const oneFrame = await frame(); const oneTotal = await total(p);
   await p.fill('#est-floors', '10'); await p.waitForTimeout(800);
   let t = await main(p);
   ok('it never says 6 floors for 10', t.includes('10-floor building estimate') && !/6[- ]floor|6 তলা/.test(t));
-  ok('10 floors work out their own piles and cost, with nothing to press', await piles() > onePiles && (await total(p)) !== oneTotal && await p.getByRole('button', { name: 'Use in the estimate' }).count() === 0, `${onePiles} -> ${await piles()}`);
+  ok('10 floors work out their own columns and cost, with nothing to press', (await frame()) !== oneFrame && (await total(p)) !== oneTotal && await p.getByRole('button', { name: 'Use in the estimate' }).count() === 0, `${oneFrame} -> ${await frame()}`);
   ok('the foundation is not asked for, and there are no warning lists', await p.locator('#est-pileCount, #est-columnCount, #est-capConcrete').count() === 0
     && !['What to fix before building', 'To get from the engineer', 'Information needed', 'things to check'].some((x) => t.includes(x)), t.slice(0, 900));
   {
@@ -66,11 +67,12 @@ try {
       .concat([...document.querySelectorAll('main section.card')].filter((c) => c.textContent?.includes('Foundation and frame')).map((c) => c.getBoundingClientRect().top + scrollY)));
     ok('the values come right after the soil report, before the worked-out foundation', order[0] > 0 && order[0] < order[1] && order[1] < order[2], order.join());
     const guide = await p.locator('section.card', { hasText: 'Guide for the site' }).innerText();
-    ok('the guide for the site says how thick the bars are and how far apart the rings go', ['Soil and piles', 'Piles', 'Pile caps', 'Columns', 'Beams', 'Slab', 'mm apart'].every((x) => guide.includes(x)) && guide.includes('There is no soil report'), guide.slice(0, 600));
+    ok('the guide for the site says how thick the bars are and how far apart the rings go', ['Columns', 'Beams', 'Slab', 'mm apart'].every((x) => guide.includes(x)), guide.slice(0, 600));
+    ok('without a report, the guide has no piles or pile caps and says why', guide.includes('There is no soil report, so the piles and pile caps are not in this estimate') && !guide.includes('Spiral:') && !guide.includes('caps of'), guide.slice(0, 600));
   }
   ok('without a report, no boreholes are made up', t.includes('No soil report selected') && await p.locator('#est-boreholes, #est-buildingSize').count() === 0 && !t.includes('Depth of each borehole'));
-  ok('until there is a report, a low pile load is used', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('on the low side until the soil report'));
-  ok('the cost is incomplete without a piling rate', (await total(p)).includes('Incomplete – piling rate missing: subtotal') && !/Estimated total cost|Total cost/.test(t), await total(p));
+  ok('until there is a report, the piles are not worked out', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('Worked out once there is a soil report'));
+  ok('the cost says it has no piling', (await total(p)).includes('Partial cost (materials + labour), without piling') && !/Estimated total cost|Total cost/.test(t), await total(p));
   ok('built-up and carpet areas are separate', (await total(p)).includes('built-up area') && (await total(p)).includes('carpet area: not entered'));
   ok('the rates are folded away for the admin', t.includes('Where the rates come from') && t.includes('Only the admin sees this') && !t.includes('No date'));
   await p.locator('main details', { hasText: 'Where the rates come from' }).locator('summary').click();
@@ -87,7 +89,7 @@ try {
   ok('overlap is explained', t.includes('Each task can overlap the next by up to 50%') && t.includes('very long'));
   ok('carpet area is shown once entered', !(await total(p)).includes('not entered'));
   await p.fill('#est-rateBoredPile', '1000'); await p.waitForTimeout(400);
-  ok('with a piling rate, it is still called a partial cost', (await total(p)).includes('Partial cost (materials + labour + piling)'), await total(p));
+  ok('a piling rate adds no piles without a report', (await total(p)).includes('Partial cost (materials + labour), without piling'), await total(p));
   await p.fill('#est-rateBoredPile', ''); await p.waitForTimeout(400);
 
   // The printed report
@@ -98,13 +100,13 @@ try {
   ok('the print has no lists of things to sort out', !/Needed before construction|To get from the engineer/.test(paper) && paper.includes('Not saved'), paper.slice(0, 600));
   const money = (label) => Number(paper.match(new RegExp(`${label}[^\\n]*?৳([\\d,]+)`))?.[1].replace(/,/g, ''));
   ok('the printed total is exactly the sum of its lines', money('Total materials') > 1e6 && money('Total materials') + money('Labour and other') === Number(paper.match(/৳([\d,]+)/)[1].replace(/,/g, '')), [money('Total materials'), money('Labour and other'), paper.match(/৳([\d,]+)/)[1]].join());
-  ok('the print keeps what the cost leaves out', ['Incomplete – piling rate missing', 'Not included in this cost'].every((x) => paper.includes(x)));
+  ok('the print keeps what the cost leaves out', ['without piling', 'Not included in this cost', 'Piles and pile caps (added once there is a soil report)'].every((x) => paper.includes(x)));
   const pdf = await p.pdf({ path: `${SHOTS}/estimate.pdf`, preferCSSPageSize: true, printBackground: true });
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
-  ok('the PDF is short, with the piling estimate and the guide for the site', pages > 0 && pages <= 7, pages);
-  ok('the PDF has the piling estimate with its bar list and cost', ['Piling estimate', 'Bars in one pile', 'Main bars', 'Spiral', 'Pile caps', 'Cost of the piling', 'Piles and pile caps'].every((x) => paper.includes(x)), (paper.match(/Piling estimate[\s\S]{0,600}/) ?? [''])[0]);
+  ok('the PDF is short, with the guide for the site', pages > 0 && pages <= 7, pages);
+  ok('without a report, the PDF has no piling estimate', !['Piling estimate', 'Bars in one pile', 'Cost of the piling', 'Of this,'].some((x) => paper.includes(x)), (paper.match(/Piling estimate[\s\S]{0,300}/) ?? [''])[0]);
   ok('the PDF has no rates table, which is only for the admin', !paper.includes('Where the rates come from'));
-  ok('the PDF has the guide for the site, with bars and ring spacing for every part', ['Guide for the site', 'Main bars:', 'Spiral:', 'Stirrups:', 'Ties:', 'Bottom:', 'Concrete 1 :'].every((x) => paper.includes(x)), (paper.match(/Guide for the site[\s\S]{0,900}/) ?? [''])[0]);
+  ok('the PDF has the guide for the site, with bars and ring spacing for every part', ['Guide for the site', 'Main bars:', 'Stirrups:', 'Ties:', 'Bottom:', 'Concrete 1 :'].every((x) => paper.includes(x)), (paper.match(/Guide for the site[\s\S]{0,900}/) ?? [''])[0]);
   await p.emulateMedia({ media: 'screen' });
   const dlg = p.locator('dialog[open]');
 
@@ -202,8 +204,9 @@ try {
   // Rooms must fit: 800 sq ft cannot hold 3 bedrooms with 3 washrooms, a kitchen and 2 balconies
   await p.fill('#est-carpetArea', ''); await p.fill('#est-unitArea', '800'); await p.waitForTimeout(500);
   ok('too many rooms for the flat are refused', (await main(p)).includes('These rooms do not fit in this flat') && (await main(p)).includes('at most 2 bedrooms'), (await main(p)).match(/These rooms[^\n]*/)?.[0]);
+  ok('the area just typed says how much is needed', (await main(p)).includes('do not fit in this area. Enter at least 847 sq ft'), (await main(p)).match(/do not fit in this area[^\n]*/)?.[0]);
   await p.fill('#est-bedrooms', '2'); await p.waitForTimeout(500);
-  ok('fewer rooms are accepted', !(await main(p)).includes('These rooms do not fit'));
+  ok('fewer rooms are accepted', !(await main(p)).includes('These rooms do not fit') && !(await main(p)).includes('do not fit in this area'));
   await p.fill('#est-unitArea', '1500'); await p.fill('#est-bedrooms', '3'); await p.waitForTimeout(400);
   await p.getByRole('button', { name: 'Whole building', exact: true }).click();
   ok('the whole building has no part card', (await p.getByTestId('part-cost').count()) === 0 && (await p.getByTestId('total').innerText()) !== wholeTotal);

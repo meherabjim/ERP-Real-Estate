@@ -57,32 +57,19 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
   return { footprintM2, lengthM, widthM, columnsX, columnsY, columns, load, columnLoad, columnSide, columnSteelKgPerM, piles };
 }
 
-/**
- * What one bored pile carries when there is no soil report yet, kN: 6 kPa of safe skin friction over the pile's side.
- * The two Dhaka reports we have allow 6.0 to 11 kPa for 16 to 24 inch piles 40 to 80 ft long, after the strict safety
- * factor, so this is their lowest [VERIFY with the soil report]. An estimate without a report is then not cheaper
- * than one with a report. (It was 10 kPa until 2026-12-08, which made estimates without a report too cheap.)
- */
-export function assumedPileKn(i: Inputs): number {
-  return Math.round(6 * Math.PI * i.pileDia * i.pileLength);
-}
-
 /** The values the estimate works out itself, the way an engineer sizes the building first. */
-export const AUTO_KEYS = ['columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete'] as const;
+export const AUTO_KEYS = ['columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete', 'pileType', 'pileShape', 'pileDia', 'pileLength'] as const;
 
 /**
- * The columns, piles and pile caps for these inputs: worked out again whenever the floors, flats or sizes change, so
- * 1 floor and 10 floors each get their own foundation. Two passes, because the columns and caps add a little weight.
+ * Without a soil report the piles cannot be sized, so the piles and pile caps are left out of the estimate and only
+ * the columns are worked out. Two passes, because the columns add a little weight.
  */
-export function autoFoundation(i: Inputs, perPileKn: number): Inputs {
-  let patch: Inputs = {};
+export function frameOnly(i: Inputs): Inputs {
+  let patch: Inputs = { pileCount: 0, capConcrete: 0 };
   for (let pass = 0; pass < 2; pass += 1) {
     const next = { ...i, ...patch };
-    const d = preliminaryDesign(next, calculateEstimate(next), perPileKn, i.pileDia);
-    patch = {
-      columnCount: d.columns, columnWidth: Math.min(1, d.columnSide), columnDepth: Math.min(1, d.columnSide),
-      pileCount: d.piles!.total, capConcrete: Math.ceil(d.piles!.capConcrete * 10) / 10,
-    };
+    const d = preliminaryDesign(next, calculateEstimate(next), null, i.pileDia);
+    patch = { columnCount: d.columns, columnWidth: Math.min(1, d.columnSide), columnDepth: Math.min(1, d.columnSide), pileCount: 0, capConcrete: 0 };
   }
   return patch;
 }
@@ -118,15 +105,7 @@ export function planFromReport(i: Inputs, choices: PileChoice[]): { patch: Input
 }
 
 /**
- * The bored pile sizes tried, with or without a soil report: 16 to 24 inch, 40 to 80 ft long [VERIFY with the engineer].
- * A one-floor building then gets short, thin piles, and a tall one longer piles, instead of one fixed size for all.
- * A size the soil report does not cover is left out by the capacity check.
+ * The bored pile sizes tried with a soil report: 16 to 24 inch, 40 to 80 ft long [VERIFY with the engineer]. A one-floor
+ * building then gets short, thin piles, and a tall one longer piles. A size the report does not cover is left out.
  */
 export const PILE_CHOICES = [0.406, 0.457, 0.508, 0.61].flatMap((pileDia) => [12.2, 15.2, 18.3, 19.8, 21.3, 24.4].map((pileLength) => ({ pileDia, pileLength })));
-
-/** Before a soil report: the lowest-cost pile size when each pile carries only the low assumed load above. */
-export function assumedPlan(i: Inputs) {
-  return planFromReport(i, PILE_CHOICES.map((s) => ({
-    ...s, capacity: { complete: true, boreholes: 0, missing: [], strict_kn: assumedPileKn({ ...i, ...s }) },
-  })));
-}

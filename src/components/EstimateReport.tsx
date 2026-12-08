@@ -10,7 +10,7 @@ import { PilingTables } from './PilingEstimate';
 import { SiteGuideList } from './SiteGuide';
 import type { SoilFacts } from '../estimator/siteGuide';
 import { MaterialsTable } from './MaterialsByPart';
-import { costName, elementIds, ELEMENTS, inputText, materialIds, MATERIALS, NOT_INCLUDED, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
+import { costName, elementIds, ELEMENTS, inputText, materialIds, MATERIALS, notIncluded, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
 import { useCompany } from '../lib/company';
 import { formatDate, formatNumber, today } from '../lib/format';
 
@@ -123,7 +123,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       </div>
       <div className="mt-3 break-inside-avoid rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] px-4 py-2.5">
         <b>{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
-        {info.some((x) => x.field.design) && <p>{tr(`${inputs.pileCount}টি পাইলসহ পাইল ও ফাউন্ডেশনের কিছু মান নিশ্চিত নয়। এগুলো কাঠামো প্রকৌশলীর নকশা থেকে নিতে হবে।`, `Some pile and foundation values, such as the ${inputs.pileCount} piles, are not confirmed. They must come from the structural engineer’s design.`)}</p>}
+        {inputs.pileCount > 0 && info.some((x) => x.field.design) && <p>{tr(`${inputs.pileCount}টি পাইলসহ পাইল ও ফাউন্ডেশনের কিছু মান নিশ্চিত নয়। এগুলো কাঠামো প্রকৌশলীর নকশা থেকে নিতে হবে।`, `Some pile and foundation values, such as the ${inputs.pileCount} piles, are not confirmed. They must come from the structural engineer’s design.`)}</p>}
       </div>
 
       {p && part !== 'building' && (
@@ -170,7 +170,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
           `Includes ${inputs.waste}% waste, with cement and bricks rounded up. Costs use unrounded quantities, so they can differ by a few taka from the printed quantity × rate. Building shell ${wholeMoney(cost.shell)}; interior (tiles only) ${wholeMoney(cost.interior)}.`,
         )}</p>
         {cost.labourNotRepeated > 0 && <p className="text-xs text-muted">{tr(`পাইলিংয়ের দরে মজুরি আছে, তাই পাইলের মালামালের ওপর ${wholeMoney(cost.labourNotRepeated)} শ্রমিক খরচ আবার যোগ হয়নি।`, `The piling rate includes labour, so ${wholeMoney(cost.labourNotRepeated)} of labour on pile materials is not added again.`)}</p>}
-        <p className="mt-2 break-inside-avoid"><b>{tr('এই খরচে যা নেই', 'Not included in this cost')}:</b> {NOT_INCLUDED[lang]}</p>
+        <p className="mt-2 break-inside-avoid"><b>{tr('এই খরচে যা নেই', 'Not included in this cost')}:</b> {notIncluded(r, lang)}</p>
       </Section>
 
       <Section n={2 + o} title={tr('কোন কাজে কত মালামাল', 'Materials for each part')}>

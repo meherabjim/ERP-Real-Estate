@@ -26,11 +26,17 @@ export const elementIds = Object.keys(ELEMENTS) as (keyof typeof ELEMENTS)[];
 /** The app does not price everything, so it never calls this the total cost of a building. */
 export const costName = (r: Result, lang: Lang) => (r.cost.pileRateMissing
   ? t('অসম্পূর্ণ, পাইলিংয়ের দর নেই: আংশিক যোগফল (মালামাল + শ্রমিক)', 'Incomplete – piling rate missing: subtotal (materials + labour)')
-  : t('আংশিক খরচ (মালামাল + শ্রমিক + পাইলিং)', 'Partial cost (materials + labour + piling)'))[lang];
+  : r.quantities.foundation.pile ? t('আংশিক খরচ (মালামাল + শ্রমিক + পাইলিং)', 'Partial cost (materials + labour + piling)')
+  : t('আংশিক খরচ (মালামাল + শ্রমিক), পাইলিং ছাড়া', 'Partial cost (materials + labour), without piling'))[lang];
 export const NOT_INCLUDED = t(
   'মাটি কাটা ও ভরাট, নিচতলার স্ল্যাব ও তার নিচের স্তর, শাটারিং (ঠিকাদারের দরে না থাকলে), মাটির নিচের কলাম, গ্রেড বিম, কলাম ও বিমের বাড়তি প্লাস্টার, সিঁড়ি, লিফট, ছাদের বাড়তি কাজ, প্লাম্বিং, বিদ্যুৎ, স্যানিটারি, দরজা-জানালা, গ্রিল, রং, সিলিং, দেয়ালের টাইলস, সেপটিক ট্যাংক, সীমানা দেয়াল, ভ্যাট, রাজউক ও নকশার ফি।',
   'Excavation and filling, the ground-floor slab and the layers under it, shuttering (unless it is in the contractor’s price), columns below ground, grade beams, extra plaster on columns and beams, stairs, lift, roof extras, plumbing, electrical work, sanitary fittings, doors and windows, grilles, paint, ceiling, wall tiles, septic tank, boundary wall, VAT, and RAJUK and design fees.',
 );
+
+/** Without a soil report there are no piles or pile caps in the cost, so they lead the list of what is not included. */
+export const notIncluded = (r: Result, lang: Lang): string => (r.quantities.foundation.pile ? NOT_INCLUDED[lang]
+  : lang === 'bn' ? `পাইল ও পাইল ক্যাপ (মাটির রিপোর্ট দিলে যোগ হবে), ${NOT_INCLUDED.bn}`
+  : `Piles and pile caps (added once there is a soil report), excavation${NOT_INCLUDED.en.slice('Excavation'.length)}`);
 
 /** An input value as readable text, with its unit. */
 export function inputText(f: InputField, value: unknown, lang: Lang): string {
@@ -91,7 +97,7 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
     [costName(r, lang), cost.total],
     [tr('নির্মিত এলাকার প্রতি বর্গফুটে', 'For each sq ft of built-up area'), round(r.cost.perSqft)],
     [tr('কার্পেট এরিয়ার প্রতি বর্গফুটে', 'For each sq ft of carpet area'), r.cost.perCarpetSqft === null ? '—' : round(r.cost.perCarpetSqft)],
-    [tr('এই খরচে যা নেই', 'Not included in this cost'), NOT_INCLUDED[lang]],
+    [tr('এই খরচে যা নেই', 'Not included in this cost'), notIncluded(r, lang)],
     [],
     [tr('কাজ', 'Task'), tr('কর্মদিবস', 'Working days'), tr('জনবল', 'Crew'), tr('জন-দিন', 'Person-days')],
     ...r.labour.rows.map((x) => [TASKS[x.task][lang], x.days, x.crew, x.personDays]),

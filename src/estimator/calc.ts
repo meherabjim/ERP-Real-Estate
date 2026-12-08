@@ -249,7 +249,8 @@ export function calculateLabour(i: Inputs, v: Volumes) {
     ['plaster', v.plasterArea, i.crewPlaster, i.outPlaster],
     ['tile', v.tileArea, i.crewTile, i.outTile],
   ];
-  const rows = tasks.map(([task, quantity, crew, output]) => {
+  // Without piles (no soil report yet) there is no piling row at all.
+  const rows = tasks.filter(([task, quantity]) => task !== 'piling' || quantity > 0).map(([task, quantity, crew, output]) => {
     const days = quantity > 0 ? ceil(quantity / output) : 0;
     return { task, quantity, crew, output, days, personDays: days * crew };
   });

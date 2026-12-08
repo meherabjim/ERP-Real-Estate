@@ -92,17 +92,16 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
   // What the soil report says, and what it means for the work.
   const soilLines: Line[] = [];
   const hole = soil?.boreholes.find((b) => b.code === soil.lowestBorehole) ?? soil?.boreholes[0];
-  if (soil && !hole) {
-    soilLines.push([
-      `মাটির রিপোর্টে বোরহোলের তথ্য নেই, তাই একটি পাইল ${num(perPileKn ?? 0, 0)} কিলোনিউটন ভার নেবে ধরে হিসাব করা হয়েছে।`,
-      `The soil report has no borehole data, so one pile is taken to carry ${num(perPileKn ?? 0, 0)} kN.`,
+  if (!p) {
+    soilLines.push(soil ? [
+      'মাটির রিপোর্টে পাইলের ভার নেই, তাই পাইল ও পাইল ক্যাপ এই হিসাবে ধরা হয়নি।',
+      'The soil report gives no pile capacity, so the piles and pile caps are not in this estimate.',
+    ] : [
+      'মাটির রিপোর্ট নেই, তাই পাইল ও পাইল ক্যাপ এই হিসাবে ধরা হয়নি। রিপোর্ট দিলে পাইলের মাপ, দৈর্ঘ্য ও সংখ্যা নিজে থেকে হিসাব হবে।',
+      'There is no soil report, so the piles and pile caps are not in this estimate. With a report, the pile size, length and number are worked out by themselves.',
     ]);
-  } else if (!soil || !hole) {
-    soilLines.push([
-      `মাটির রিপোর্ট নেই, তাই একটি পাইল ${num(perPileKn ?? 0, 0)} কিলোনিউটন ভার নেবে ধরে হিসাব করা হয়েছে। রিপোর্ট দিলে পাইলের মাপ, দৈর্ঘ্য ও সংখ্যা নিজে বদলাবে।`,
-      `There is no soil report, so one pile is taken to carry ${num(perPileKn ?? 0, 0)} kN. With a report, the pile size, length and number change by themselves.`,
-    ]);
-  } else {
+  }
+  if (soil && hole) {
     let top = 0;
     const layers = hole.layers.map((l) => {
       const from = top; top += l.thickness_m;
@@ -131,7 +130,7 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
       ]);
     }
   }
-  parts.push({ id: 'soil', title: ['মাটি ও পাইল', 'Soil and piles'], lines: soilLines });
+  if (soilLines.length) parts.push({ id: 'soil', title: ['মাটি ও পাইল', 'Soil and piles'], lines: soilLines });
 
   if (p) {
     const main = p.bars[0];

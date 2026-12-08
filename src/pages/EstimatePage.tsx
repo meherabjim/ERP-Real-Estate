@@ -14,7 +14,7 @@ import { MAX_FLOORS, PART_NAMES, PartCost, PartPicker } from '../components/Cost
 import { FIELD_BY_KEY, FIELDS, SECTIONS, SOURCES, unitName, type InputField, type Text } from '../estimator/fields';
 import { checkInputs, parseInputs, same, type DefaultRow } from '../estimator/inputs';
 import { loadCapacity, type Capacity } from '../estimator/strict';
-import { costName, elementIds, ELEMENTS, materialIds, MATERIALS, NOT_INCLUDED, resultRows, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
+import { costName, elementIds, ELEMENTS, materialIds, MATERIALS, notIncluded, resultRows, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
 import type { Estimate, Project } from '../lib/models';
 import type { GateSign } from '../lib/build';
 import { downloadCsv, formatDate, formatNumber } from '../lib/format';
@@ -28,7 +28,7 @@ import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import CostChart from '../components/CostChart';
 import { RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
-import { AUTO_KEYS, assumedPileKn, assumedPlan, autoFoundation, PILE_CHOICES, planFromReport } from '../estimator/design';
+import { AUTO_KEYS, frameOnly, PILE_CHOICES, planFromReport } from '../estimator/design';
 import { ActionButton, Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 import { StatusBadge } from './Config';
 
@@ -111,18 +111,17 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     ...s, capacity: await loadCapacity(b, soil, { ...entered, pileType: 'bored', ...s }),
   }))));
   // The foundation is worked out every time, the way an engineer sizes a building first, so 1 floor and 10 floors each
-  // get their own piles, caps and columns: the lowest-cost bored pile size, with the soil report's capacity, or before
-  // a report with a low assumed one. A design signed at step 6 of the project is used as it is.
+  // get their own piles, caps and columns: the lowest-cost bored pile size with the soil report's capacity. Without a
+  // report the piles cannot be sized, so the piles and pile caps are left out and only the columns are worked out.
+  // A design signed at step 6 of the project is used as it is.
   const planned = useMemo(() => (soil && plan.data ? planFromReport(entered, plan.data) : null), [soil, plan.data, entered]);
-  const guessed = useMemo(() => (planned || design ? null : assumedPlan(entered)), [planned, design, entered]);
-  const chosen = planned ?? guessed;
-  const perPileKn = chosen ? chosen.perPileKn : assumedPileKn(entered);
+  const perPileKn = planned?.perPileKn ?? null;
   const inputs = useMemo(
-    () => (design ? entered : { ...entered, ...(chosen ? chosen.patch : autoFoundation(entered, perPileKn)) }),
-    [design, entered, chosen, perPileKn],
+    () => (design ? entered : { ...entered, ...(planned ? planned.patch : frameOnly(entered)) }),
+    [design, entered, planned],
   );
   /** The values the app works out itself, so they are not asked for. */
-  const auto = design ? [] : [...AUTO_KEYS, ...(chosen ? ['pileType', 'pileShape', 'pileDia', 'pileLength'] : [])] as string[];
+  const auto: string[] = design ? [] : [...AUTO_KEYS];
   const check = useData(
     soil ? `pile-${soil}-${inputs.pileType}-${inputs.pileDia}-${inputs.pileLength}` : null,
     (b): Promise<Capacity | null> => loadCapacity(b, soil, inputs),
@@ -363,7 +362,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         </section>
       </div>
 
-      <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} assumed={!planned} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} />
+      <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} />
 
       <PilingEstimate inputs={inputs} result={result} />
 
@@ -694,7 +693,7 @@ function Results({ result: r, inputs, pilesConfirmed, onPercents, part, built, o
       </Card>
       <Notice tone="warn">
         <b className="font-semibold">{tr('এই খরচে যা নেই', 'Not included in this cost')}</b>
-        <p>{NOT_INCLUDED[lang]}</p>
+        <p>{notIncluded(r, lang)}</p>
       </Notice>
     </div>
   );

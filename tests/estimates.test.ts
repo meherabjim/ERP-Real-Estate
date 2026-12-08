@@ -5,7 +5,7 @@ import { capDetail, capSize, columnDetail, foundation, pileDetail, pileGroups } 
 import { preliminaryDesign } from '../src/estimator/design';
 import { FIELDS } from '../src/estimator/fields';
 import { checkInputs, parseInputs, type Limits } from '../src/estimator/inputs';
-import { costName, NOT_INCLUDED, resultRows, wholeCost } from '../src/estimator/tables';
+import { costName, NOT_INCLUDED, notIncluded, resultRows, wholeCost } from '../src/estimator/tables';
 import { TestDb } from './helpers';
 
 let db: TestDb;
@@ -212,6 +212,17 @@ describe('corrected rules', () => {
       'electrical', 'sanitary', 'doors and windows', 'grilles', 'paint', 'ceiling', 'wall tiles', 'septic tank', 'boundary wall', 'VAT', 'RAJUK and design fees']) {
       expect(NOT_INCLUDED.en).toContain(word);
     }
+  });
+
+  it('without a soil report leaves the piles and pile caps out of the cost, and says so', () => {
+    const r = calculateEstimate({ ...base, pileCount: 0, capConcrete: 0 });
+    expect(r.cost.piles).toBe(0);
+    expect(r.cost.pileRateMissing).toBe(false);
+    expect(r.quantities.foundation.pile).toBeNull();
+    expect(r.labour.rows.map((x) => x.task)).not.toContain('piling');
+    expect(costName(r, 'en')).toBe('Partial cost (materials + labour), without piling');
+    expect(notIncluded(r, 'en')).toMatch(/^Piles and pile caps \(added once there is a soil report\), excavation and filling/);
+    expect(notIncluded(calculateEstimate({ ...base, rateBoredPile: 1000 }), 'en')).toBe(NOT_INCLUDED.en);
   });
 
   it('shows the cost per sq ft separately for built-up and carpet area', () => {
@@ -479,7 +490,13 @@ describe('rooms must fit in the flat', () => {
     const error = checkInputs(small, limits).bedrooms;
     expect(error?.en).toContain('at most 2 bedrooms');
     expect(error?.en).toContain('80% of the unit area');
+    // The area just typed says so too, with the smallest area these rooms need.
+    expect(fit.neededCarpetSqft).toBe(677);
+    expect(checkInputs(small, limits).unitArea?.en).toContain('Enter at least 847 sq ft, or enter fewer rooms below');
+    expect(checkInputs({ ...small, unitArea: 847 }, limits)).toEqual({});
+    expect(checkInputs({ ...small, unitArea: 1500, carpetArea: 600 }, limits).carpetArea?.en).toContain('Enter at least 677 sq ft');
     expect(checkInputs({ ...small, bedrooms: 2 }, limits).bedrooms).toBeUndefined();
+    expect(checkInputs({ ...small, bedrooms: 2 }, limits).unitArea).toBeUndefined();
   });
   it('a carpet area larger than the flat is refused', () => {
     expect(checkInputs({ ...base, carpetArea: 1600 }, limits).carpetArea?.en).toContain('cannot be more');

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculateEstimate, type Inputs } from '../src/estimator/calc';
-import { assumedPileKn, autoFoundation } from '../src/estimator/design';
+import { frameOnly, PILE_CHOICES, planFromReport } from '../src/estimator/design';
 import { beamBars, mixRatio, siteGuide, slabBars } from '../src/estimator/siteGuide';
 import { TestDb } from './helpers';
 
@@ -13,9 +13,16 @@ beforeAll(async () => {
   base = Object.fromEntries(rows.map((r) => [r.key, r.value])) as Inputs;
 }, 120000);
 
-const auto = (floors: number) => {
+/** Piles from a made-up report where every pile size carries 300 kN. */
+const auto = (floors: number): Inputs => {
   const i = { ...base, floors };
-  return { ...i, ...autoFoundation(i, assumedPileKn(i)) };
+  const plan = planFromReport(i, PILE_CHOICES.map((c) => ({ ...c, capacity: { complete: true, boreholes: 1, missing: [], strict_kn: 300 } })));
+  return { ...i, ...plan!.patch };
+};
+/** No soil report: only the columns, no piles or pile caps. */
+const bare = (floors: number): Inputs => {
+  const i = { ...base, floors };
+  return { ...i, ...frameOnly(i) };
 };
 
 describe('the guide for the site', () => {
@@ -41,10 +48,19 @@ describe('the guide for the site', () => {
 
   it('changes with the number of floors', () => {
     const one = auto(1); const ten = auto(10);
-    const text = (i: Inputs) => siteGuide(i, calculateEstimate(i), assumedPileKn(i), false, null).map((p) => p.lines.map((l) => l[1]).join(' ')).join(' ');
+    const text = (i: Inputs) => siteGuide(i, calculateEstimate(i), 300, true, null).map((p) => p.lines.map((l) => l[1]).join(' ')).join(' ');
     expect(text(ten)).not.toBe(text(one));
     expect(text(ten)).toMatch(/Main bars: \d+ of \d+ mm/);
-    expect(text(one)).toContain('There is no soil report');
+  });
+
+  it('leaves the piles and pile caps out without a soil report', () => {
+    const i = bare(1);
+    expect(i.pileCount).toBe(0);
+    expect(i.capConcrete).toBe(0);
+    const parts = siteGuide(i, calculateEstimate(i), null, false, null);
+    expect(parts[0].lines[0][1]).toContain('There is no soil report, so the piles and pile caps are not in this estimate');
+    expect(parts.map((p) => p.id)).not.toContain('piles');
+    expect(parts.map((p) => p.id)).not.toContain('caps');
   });
 
   it('uses the weakest borehole, its water and the layer at the pile tip', () => {
@@ -62,9 +78,9 @@ describe('the guide for the site', () => {
     expect(lines).toContain("the report's strictest safety factor (2.5)");
   });
 
-  it('says so when the report has no borehole data', () => {
-    const i = auto(2);
-    const parts = siteGuide(i, calculateEstimate(i), 300, false, { boreholes: [], groundwater: null });
-    expect(parts[0].lines[0][1]).toContain('no borehole data');
+  it('says so when the report gives no pile capacity', () => {
+    const i = bare(2);
+    const parts = siteGuide(i, calculateEstimate(i), null, false, { boreholes: [], groundwater: null });
+    expect(parts[0].lines[0][1]).toContain('The soil report gives no pile capacity');
   });
 });
