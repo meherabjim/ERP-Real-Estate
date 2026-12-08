@@ -39,4 +39,3 @@ export const SETTINGS_GROUPS: { name: Name; pages: Page[] }[] = [
     ],
   },
 ];
-export const SETTINGS_PAGES = SETTINGS_GROUPS.flatMap((g) => g.pages);

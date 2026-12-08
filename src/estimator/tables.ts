@@ -38,7 +38,8 @@ export function inputText(f: InputField, value: unknown, lang: Lang): string {
   if (f.type === 'checkbox') return value ? (lang === 'bn' ? 'হ্যাঁ' : 'Yes') : lang === 'bn' ? 'না' : 'No';
   if (f.type === 'select') return f.options?.[String(value)]?.[lang] ?? '—';
   const unit = lang === 'en' && value === 1 ? unitName(f.unit, lang).replace(/^piles/, 'pile') : unitName(f.unit, lang);
-  return `${Array.isArray(value) ? value.join(', ') : value} ${unit}`.trim();
+  const shown = (v: unknown) => (typeof v === 'number' ? +v.toFixed(3) : v); // 0.6000000000000001 shows as 0.6
+  return `${Array.isArray(value) ? value.map(shown).join(', ') : shown(value)} ${unit}`.trim();
 }
 
 /**

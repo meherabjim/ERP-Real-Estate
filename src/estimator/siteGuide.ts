@@ -126,8 +126,8 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
     }
     if (fromReport && p && perPileKn) {
       soilLines.push([
-        `রিপোর্ট অনুযায়ী ${mm(p.width)} মিমি × ${num(p.length)} মিটার পাইল সবচেয়ে কম খরচে ভার নেয়: একটি পাইল ${num(perPileKn, 0)} কিলোনিউটন${soil.fs ? `, নিরাপত্তা গুণক ${num(soil.fs)}` : ''}।`,
-        `By the report, a ${mm(p.width)} mm × ${num(p.length)} m pile carries the load for the least cost: ${num(perPileKn, 0)} kN a pile${soil.fs ? `, safety factor ${num(soil.fs)}` : ''}.`,
+        `রিপোর্ট অনুযায়ী ${mm(p.width)} মিমি × ${num(p.length)} মিটার পাইল সবচেয়ে কম খরচে ভার নেয়: একটি পাইল ${num(perPileKn, 0)} কিলোনিউটন। এটি কড়া হিসাবের নিরাপদ ভার: সবচেয়ে দুর্বল বোরহোল, রিপোর্টের সবচেয়ে কড়া নিরাপত্তা গুণক${soil.fs ? ` (${num(soil.fs)})` : ''}, আর পাইল লোড টেস্ট না হলে অর্ধেক।`,
+        `By the report, a ${mm(p.width)} mm × ${num(p.length)} m pile carries the load for the least cost: ${num(perPileKn, 0)} kN a pile. This is the strict safe load: the weakest borehole, the report's strictest safety factor${soil.fs ? ` (${num(soil.fs)})` : ''}, and half of it until a pile load test is done.`,
       ]);
     }
   }

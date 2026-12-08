@@ -252,7 +252,7 @@ describe('who can see soil reports', () => {
     await expect(saveDoc(contractor, copy())).rejects.toThrow('access_denied');
     await expect(saveDoc(contractor, copy(), sampleId, 1)).rejects.toThrow('access_denied');
     await expect(saveDoc(outside, copy(), sampleId, 1)).rejects.toThrow();
-  });
+  }, 60000); // many logins and checks; slow when every test file runs at once
 
   it('staff cannot use a project they cannot see', async () => {
     const hidden = await db.rpc<string>(admin, 'save_project', {

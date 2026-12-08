@@ -129,6 +129,8 @@ export function calculateVolumes(i: Inputs) {
     beam: boxVolume(i.floors, i.beamLength, i.beamWidth, Math.min(i.beamDepth, i.slabThickness)),
     column: boxVolume(i.columnCount * i.floors, i.columnWidth, i.columnDepth, i.slabThickness),
     wall: boxVolume(i.floors, wallLength, i.wallHeight, i.wallThickness) - wall,
+    /** The doors and windows, part of `wall` above. */
+    openings: boxVolume(i.floors, openings, i.wallThickness, 1),
   };
   return {
     removed,
@@ -344,7 +346,6 @@ export function partEstimate(i: Inputs, part: Exclude<CostPart, 'building'>, bui
     days: floors > 0 ? r.labour.elapsedDays : 0,
   };
 }
-export type PartResult = ReturnType<typeof partEstimate>;
 
 /** Makes the list of depths as long as the number of boreholes. */
 export function syncDepths<T>(depths: T[], count: number | null): T[] {

@@ -58,11 +58,13 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
 }
 
 /**
- * What one bored pile carries when there is no soil report yet, kN: 10 kPa of safe skin friction over the pile's side.
- * This is on the low side for Dhaka's soils [VERIFY with the soil report], so the estimate does not come out too cheap.
+ * What one bored pile carries when there is no soil report yet, kN: 6 kPa of safe skin friction over the pile's side.
+ * The two Dhaka reports we have allow 6.0 to 11 kPa for 16 to 24 inch piles 40 to 80 ft long, after the strict safety
+ * factor, so this is their lowest [VERIFY with the soil report]. An estimate without a report is then not cheaper
+ * than one with a report. (It was 10 kPa until 2026-12-08, which made estimates without a report too cheap.)
  */
 export function assumedPileKn(i: Inputs): number {
-  return Math.round(10 * Math.PI * i.pileDia * i.pileLength);
+  return Math.round(6 * Math.PI * i.pileDia * i.pileLength);
 }
 
 /** The values the estimate works out itself, the way an engineer sizes the building first. */
@@ -116,14 +118,15 @@ export function planFromReport(i: Inputs, choices: PileChoice[]): { patch: Input
 }
 
 /**
- * Bored pile sizes tried before there is a soil report: 16 to 24 inch, 12 to 24 m long [VERIFY with the engineer].
+ * The bored pile sizes tried, with or without a soil report: 16 to 24 inch, 40 to 80 ft long [VERIFY with the engineer].
  * A one-floor building then gets short, thin piles, and a tall one longer piles, instead of one fixed size for all.
+ * A size the soil report does not cover is left out by the capacity check.
  */
-export const ASSUMED_SIZES = [0.406, 0.457, 0.508, 0.61].flatMap((pileDia) => [12, 15, 18.3, 21.3, 24.4].map((pileLength) => ({ pileDia, pileLength })));
+export const PILE_CHOICES = [0.406, 0.457, 0.508, 0.61].flatMap((pileDia) => [12.2, 15.2, 18.3, 19.8, 21.3, 24.4].map((pileLength) => ({ pileDia, pileLength })));
 
 /** Before a soil report: the lowest-cost pile size when each pile carries only the low assumed load above. */
 export function assumedPlan(i: Inputs) {
-  return planFromReport(i, ASSUMED_SIZES.map((s) => ({
+  return planFromReport(i, PILE_CHOICES.map((s) => ({
     ...s, capacity: { complete: true, boreholes: 0, missing: [], strict_kn: assumedPileKn({ ...i, ...s }) },
   })));
 }

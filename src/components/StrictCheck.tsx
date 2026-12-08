@@ -2,14 +2,13 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, ChevronDown, Eye, EyeOff, HardHat, Layers, ShieldAlert, ShoppingCart, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
-import { useApp, useData } from '../context/App';
-import { bricksPerM3, calculateEstimate, type Inputs, type Result } from '../estimator/calc';
+import { useApp } from '../context/App';
+import { bricksPerM3, type Inputs, type Result } from '../estimator/calc';
 import { FIELD_BY_KEY, unitName } from '../estimator/fields';
 import { HELP, WHO, type Help, type Who } from '../estimator/help';
 import { checkInputs, parseInputs, type Limits } from '../estimator/inputs';
-import { brickCheck, floorLoad, loadCapacity, ownWeight, pileCheck, SAND_RANGE, type Capacity, type Issue } from '../estimator/strict';
+import { brickCheck, floorLoad, ownWeight, pileCheck, SAND_RANGE, type Capacity, type Issue } from '../estimator/strict';
 import { formatDate, formatNumber } from '../lib/format';
-import { wholeMoney } from '../estimator/tables';
 import { Badge, Card, Notice, TableScroll } from './ui';
 
 const ICONS: Record<Who, LucideIcon> = { engineer: HardHat, soil: Layers, contractor: ShoppingCart, you: UserRound };
@@ -179,8 +178,8 @@ export function StrictCheck({ issues, inputs, result, capacity, report, goTo, li
           `The weight uses 24 kN/m³ for concrete and 18 kN/m³ for walls (assumed), plus ${inputs.liveLoad} kN/m² for people and furniture and ${inputs.finishLoad} kN/m² for finishes (assumed). Water tanks, stairs, lifts, wind and earthquakes are not included, so the real load is higher.`,
         )}</p>
         <p className="mt-2 text-xs text-muted">{tr(
-          `একই কংক্রিট দুইবার ধরা হয়নি: বিমের ${formatNumber(removed.beam)} ও কলামের ${formatNumber(removed.column)} ঘনমিটার স্ল্যাবের ভেতরে পড়ে, তাই শুধু স্ল্যাবে ধরা হয়েছে। স্ল্যাব, বিম ও ফাঁকা জায়গার জন্য দেয়াল থেকে ${formatNumber(removed.wall)} ঘনমিটার বাদ গেছে।`,
-          `No concrete is counted twice: ${formatNumber(removed.beam)} m³ of the beams and ${formatNumber(removed.column)} m³ of the columns are inside the slab, so they are counted only as slab. ${formatNumber(removed.wall)} m³ was taken off the walls for slabs, beams and openings.`,
+          `একই কংক্রিট দুইবার ধরা হয়নি: বিমের ${formatNumber(removed.beam)} ও কলামের ${formatNumber(removed.column)} ঘনমিটার স্ল্যাবের ভেতরে পড়ে, তাই শুধু স্ল্যাবে ধরা হয়েছে। দেয়াল থেকে দরজা-জানালার ${formatNumber(removed.openings)} এবং স্ল্যাব ও বিমের নিচের ${formatNumber(removed.wall - removed.openings)} ঘনমিটার বাদ গেছে।`,
+          `No concrete is counted twice: ${formatNumber(removed.beam)} m³ of the beams and ${formatNumber(removed.column)} m³ of the columns are inside the slab, so they are counted only as slab. ${formatNumber(removed.openings)} m³ was taken off the walls for doors and windows, and ${formatNumber(removed.wall - removed.openings)} m³ for slabs and beams.`,
         )}</p>
       </details>
     </Card>
@@ -266,73 +265,6 @@ export function SoilFacts({ summary, length }: { summary: ReportSummary | null; 
     </div>
   );
 }
-
-/** Bored pile sizes from the owner's brief: 18, 20 and 24 inches wide, and 60 and 65 feet long. */
-export const PILE_SIZES = [['18″', 0.457], ['20″', 0.508], ['24″', 0.61]] as const;
-export const PILE_LENGTHS = [['60′', 18.3], ['65′', 19.8]] as const;
-
-/** Compares pile sizes using the same strict rules. It compares the report's values, and is not a pile design. */
-export function PileOptions({ report, inputs, result, onChoose }: {
-  report: string; inputs: Inputs; result: Result; onChoose: (patch: Inputs) => void;
-}) {
-  const { tr, lang } = useApp();
-  const sizes = PILE_LENGTHS.flatMap(([ft, pileLength]) => PILE_SIZES.map(([inch, pileDia]) => ({ name: `${inch} × ${ft}`, pileDia, pileLength })));
-  const data = useData(report ? `pile-options-${report}` : null, (b) => Promise.all(sizes.map(async (s) => ({
-    ...s, capacity: await loadCapacity(b, report, { ...inputs, pileType: 'bored', pileDia: s.pileDia, pileLength: s.pileLength }),
-  }))));
-  const kn = unitName('kN', lang);
-  // For each size that the report covers: how many piles are needed, and what they cost with this estimate's rates.
-  const options = sizes.map((s) => {
-    const c = data.data?.find((x) => x.name === s.name)?.capacity;
-    const check = c?.complete ? pileCheck({ ...inputs, pileDia: s.pileDia, pileLength: s.pileLength }, result, c) : null;
-    const count = check?.atLeast ?? null;
-    const cost = count ? calculateEstimate({ ...inputs, pileType: 'bored', pileShape: 'round', pileDia: s.pileDia, pileLength: s.pileLength, pileCount: count }).cost : null;
-    return { ...s, c, check, count, piles: cost?.piles ?? null, rateMissing: cost?.pileRateMissing ?? false };
-  });
-  const priced = options.filter((o) => o.piles !== null);
-  const best = priced.length ? priced.reduce((a, b) => (b.piles! < a.piles! ? b : a)) : null;
-  return (
-    <div className="mt-5 space-y-3">
-      {best && (
-        <Notice tone="good">
-          {tr(`সবচেয়ে কম খরচে: ${best.name} মাপের ${best.count}টি বোরড পাইল, খরচ প্রায় ${wholeMoney(best.piles!)}${best.rateMissing ? ' (পাইলিং কাজের দর ছাড়া)' : ''}। ওপরের "বেছে নিন" চাপলে এস্টিমেটে বসবে।`,
-            `Lowest cost: ${best.count} bored piles of ${best.name}, about ${wholeMoney(best.piles!)}${best.rateMissing ? ' (without the piling work rate)' : ''}. Press "Choose" to use it in the estimate.`)}
-        </Notice>
-      )}
-      <h3 className="text-sm font-semibold">{tr('বোরড পাইলের মাপ বেছে নিন', 'Choose a bored pile size')}</h3>
-      <TableScroll>
-        <table className="table min-w-[36rem]">
-          <thead><tr>
-            <th>{tr('মাপ (ব্যাস × দৈর্ঘ্য)', 'Size (width × length)')}</th><th>{tr('সবচেয়ে কম', 'Lowest')}</th>
-            <th className="num">{tr('কড়া মান', 'Strict value')}</th><th className="num">{tr('লোড ÷ কড়া মান', 'Load ÷ strict value')}</th><th className="num">{tr('পাইলের খরচ', 'Piling cost')}</th><th><span className="sr-only">{tr('বাছাই', 'Choose')}</span></th>
-          </tr></thead>
-          <tbody>
-            {options.map((s) => {
-              const { c, check } = s;
-              const chosen = inputs.pileType === 'bored' && inputs.pileDia === s.pileDia && inputs.pileLength === s.pileLength;
-              return (
-                <tr key={s.name} className={chosen ? 'bg-accent-soft' : ''}>
-                  <td className="whitespace-nowrap"><b className="font-semibold">{s.name}</b><span className="block text-xs text-muted">{s.pileDia} × {s.pileLength} {tr('মিটার', 'm')}</span></td>
-                  <td>{c?.complete ? <>{c.lowest_borehole}<span className="block text-xs text-muted">{formatNumber(c.design_kn!)} {kn}</span></> : '—'}</td>
-                  <td className="num">{c?.complete ? <>{formatNumber(c.strict_kn!)} {kn}<span className="block text-xs text-muted">{c.from_spt ? tr('SPT থেকে, ', 'from SPT, ') : ''}FS {c.fs_stated}{!c.load_tested && ' · 50%'}</span></> : report ? tr('রিপোর্টে নেই', 'Not in the report') : tr('রিপোর্ট নেই', 'No report')}</td>
-                  <td className="num font-semibold">{check?.atLeast ? tr(`কমপক্ষে ${check.atLeast}টি`, `at least ${check.atLeast}`) : '—'}</td>
-                  <td className="num">{s.piles !== null ? <>{wholeMoney(s.piles)}{best?.name === s.name && <> <Badge tone="good">{tr("সেরা", "Best")}</Badge></>}</> : "—"}</td>
-                  <td>{chosen ? <Badge tone="accent">{tr('বাছাই করা', 'Chosen')}</Badge>
-                    : <button type="button" className="btn" aria-label={tr(`${s.name} বেছে নিন`, `Choose ${s.name}`)} onClick={() => onChoose({ pileType: 'bored', pileShape: 'round', pileDia: s.pileDia, pileLength: s.pileLength })}>{tr('বেছে নিন', 'Choose')}</button>}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </TableScroll>
-      <p className="text-xs text-muted">{tr(
-        'এটি পাইলের নকশা নয়। এখানে শুধু রিপোর্টের সবচেয়ে কম মান, কড়া নিরাপত্তা গুণক ও লোড টেস্টের নিয়ম ধরে ভাগ করা হয়েছে। আসল নকশায় আরও বেশি পাইল লাগতে পারে। অন্য মাপ ওপরের ঘরে লিখতে পারেন।',
-        'This is not a pile design. It only divides the load by the report’s lowest value after the stricter safety factor and load test rule. The real design may need more piles. The piling cost is the concrete, steel and labour of the piles, and the piling work when its rate is set. You can enter another size in the boxes above.',
-      )}</p>
-    </div>
-  );
-}
-
 export interface RateRow {
   key: string; name: string; unit: string; status: string; source: string; date: string | null;
   /** This estimate does not use the configured value. */

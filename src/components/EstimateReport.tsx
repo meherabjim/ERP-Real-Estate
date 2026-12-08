@@ -124,7 +124,6 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       <div className="mt-3 break-inside-avoid rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] px-4 py-2.5">
         <b>{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
         {info.some((x) => x.field.design) && <p>{tr(`${inputs.pileCount}টি পাইলসহ পাইল ও ফাউন্ডেশনের কিছু মান নিশ্চিত নয়। এগুলো কাঠামো প্রকৌশলীর নকশা থেকে নিতে হবে।`, `Some pile and foundation values, such as the ${inputs.pileCount} piles, are not confirmed. They must come from the structural engineer’s design.`)}</p>}
-        {inputs.floors > 1 && <p>{tr('একাধিক তলা হলে পাইল, পাইল ক্যাপ, কলাম ও বিমের মাপ বদলাতে পারে। অ্যাপ এসব মাপ নিজে ঠিক করে না।', 'With more than one floor, the piles, pile caps, columns and beams may need other sizes. The app does not work these out.')}</p>}
       </div>
 
       {p && part !== 'building' && (
@@ -202,6 +201,10 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
               <tr><td>{tr('প্লাস্টার', 'Plaster')}</td><td className="num">{formatNumber(r.volumes.plasterArea)} {unitName('m²', lang)}</td></tr>
             </tbody>
           </table>
+          <p className="mt-1 text-[8pt] text-muted">{tr(
+            `কলাম মাপ অনুযায়ী ${formatNumber(r.volumes.concrete.column + removed.column)} ঘনমিটার; এর ${formatNumber(removed.column)} ঘনমিটার স্ল্যাবের ভেতরে, তাই স্ল্যাবে ধরা। বিমের ${formatNumber(removed.beam)} ঘনমিটারও স্ল্যাবে ধরা। দেয়াল পুরো ${formatNumber(r.volumes.wall + removed.wall)} ঘনমিটার থেকে দরজা-জানালার ${formatNumber(removed.openings)} এবং স্ল্যাব ও বিমের নিচের ${formatNumber(removed.wall - removed.openings)} ঘনমিটার বাদ।`,
+            `Columns are ${formatNumber(r.volumes.concrete.column + removed.column)} m³ by their sizes; ${formatNumber(removed.column)} m³ of that is inside the slabs and counted there. ${formatNumber(removed.beam)} m³ of the beams is counted in the slabs too. Walls are ${formatNumber(r.volumes.wall + removed.wall)} m³ in all, less ${formatNumber(removed.openings)} m³ for doors and windows and ${formatNumber(removed.wall - removed.openings)} m³ for slabs and beams.`,
+          )}</p>
         </Section>
         <Section n={5 + o + pl} title={tr('কাজের দিন', 'Working days')} together>
           <table className="table">
@@ -245,8 +248,8 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
           {checks.map(([name, value]) => <div key={name}><dt className="text-muted">{name}</dt><dd className="font-semibold">{value}</dd></div>)}
         </dl>
         <p className="mt-2 text-xs text-muted">{tr(
-          `কংক্রিট প্রতি ঘনমিটারে 24 ও দেয়াল 18 কিলোনিউটন (অনুমান)। মানুষ ও আসবাব ${inputs.liveLoad} এবং ফিনিশিং ${inputs.finishLoad} কিলোনিউটন/বর্গমিটার (অনুমান)। পানির ট্যাংক, সিঁড়ি, লিফট, বাতাস ও ভূমিকম্পের লোড নেই, তাই আসল লোড আরও বেশি হবে। বিমের ${formatNumber(removed.beam)} ও কলামের ${formatNumber(removed.column)} ঘনমিটার স্ল্যাবের ভেতরে পড়ে, তাই শুধু স্ল্যাবে ধরা হয়েছে। স্ল্যাব, বিম ও ফাঁকা জায়গার জন্য দেয়াল থেকে ${formatNumber(removed.wall)} ঘনমিটার বাদ গেছে।`,
-          `Concrete is taken as 24 kN/m³ and walls as 18 kN/m³ (assumed), with ${inputs.liveLoad} kN/m² for people and furniture and ${inputs.finishLoad} kN/m² for finishes (assumed). Water tanks, stairs, lifts, wind and earthquakes are not included, so the real load is higher. ${formatNumber(removed.beam)} m³ of the beams and ${formatNumber(removed.column)} m³ of the columns are inside the slab, so they are counted only as slab. ${formatNumber(removed.wall)} m³ was taken off the walls for slabs, beams and openings.`,
+          `কংক্রিট প্রতি ঘনমিটারে 24 ও দেয়াল 18 কিলোনিউটন (অনুমান)। মানুষ ও আসবাব ${inputs.liveLoad} এবং ফিনিশিং ${inputs.finishLoad} কিলোনিউটন/বর্গমিটার (অনুমান)। পানির ট্যাংক, সিঁড়ি, লিফট, বাতাস ও ভূমিকম্পের লোড নেই, তাই আসল লোড আরও বেশি হবে।`,
+          `Concrete is taken as 24 kN/m³ and walls as 18 kN/m³ (assumed), with ${inputs.liveLoad} kN/m² for people and furniture and ${inputs.finishLoad} kN/m² for finishes (assumed). Water tanks, stairs, lifts, wind and earthquakes are not included, so the real load is higher.`,
         )}</p>
       </Section>
 

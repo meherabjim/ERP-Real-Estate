@@ -202,5 +202,4 @@ export function createEngine(db: PGlite, phoneDomain: string, rounds = 6) {
     },
   };
 }
-export type Engine = ReturnType<typeof createEngine>;
 export { selectRows };

@@ -59,7 +59,7 @@ describe('the guide for the site', () => {
     expect(lines).toContain('0–6 m: Soft clay');
     expect(lines).toContain('Groundwater is at 2.5 m');
     expect(lines).toContain('in Dense sand');
-    expect(lines).toContain('safety factor 2.5');
+    expect(lines).toContain("the report's strictest safety factor (2.5)");
   });
 
   it('says so when the report has no borehole data', () => {

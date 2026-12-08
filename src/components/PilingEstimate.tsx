@@ -30,7 +30,7 @@ function Bars({ bars, tr, times = 1 }: { bars: BarLine[]; tr: Tr; times?: number
       <thead>
         <tr>
           <th>{tr('রড', 'Bar')}</th><th className="num">{tr('মাপ', 'Size')}</th><th className="num">{tr('সংখ্যা', 'Number')}</th>
-          <th className="num">{tr('প্রতিটি', 'Each')}</th><th className="num">{tr('মোট দৈর্ঘ্য', 'Total length')}</th><th className="num">{tr('ওজন', 'Weight')}</th>
+          <th className="num">{tr('প্রতিটি', 'Each')}</th><th className="num">{tr('মোট দৈর্ঘ্য', 'Total length')}</th><th className="num">{tr('ওজন (অপচয় ছাড়া)', 'Weight (before waste)')}</th>
         </tr>
       </thead>
       <tbody>
@@ -108,7 +108,7 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
             <thead>
               <tr>
                 <th>{tr('কোথায়', 'Where')}</th><th className="num">{tr('ক্যাপ', 'Caps')}</th><th className="num">{tr('প্রতি ক্যাপে পাইল', 'Piles a cap')}</th>
-                <th className="num">{tr('মাপ (মিটার)', 'Size (m)')}</th><th className="num">{tr('কংক্রিট', 'Concrete')}</th><th className="num">{tr('রড', 'Steel')}</th>
+                <th className="num">{tr('মাপ (মিটার)', 'Size (m)')}</th><th className="num">{tr('কংক্রিট', 'Concrete')}</th><th className="num">{tr('রড (অপচয় ছাড়া)', 'Steel (before waste)')}</th>
               </tr>
             </thead>
             <tbody>
@@ -168,7 +168,7 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
 
       <Part title={tr('পাইলিংয়ের খরচ', 'Cost of the piling')} print={print}>
         <table className="table">
-          <thead><tr><th>{tr('খাত', 'Item')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
+          <thead><tr><th>{tr('খাত', 'Item')}</th><th className="num">{tr('পরিমাণ (অপচয়সহ)', 'Quantity (with waste)')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
           <tbody>
             <tr><td colSpan={3} className="font-semibold">{tr('পাইল', 'Piles')}</td></tr>
             <tr><td>{tr(`কংক্রিট ${m3(c.pile.concrete.m3)}: সিমেন্ট`, `Concrete ${m3(c.pile.concrete.m3)}: cement`)}</td><td className="num">{bags(c.pile.concrete.cement)}</td><td className="num">{money(c.pile.concrete.cement * r.cost.rates.cement)}</td></tr>

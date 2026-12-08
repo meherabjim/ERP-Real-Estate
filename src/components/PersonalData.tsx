@@ -1,10 +1,8 @@
 /** Phone, NID and bank details, used on the profile page and for landowners helped by staff. */
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { useApp, useData } from '../context/App';
-import { BackendError } from '../backend/types';
 import type { FileRow } from '../lib/models';
-import { DemoInboxButton } from '../pages/Demo';
 import { Card, FileButton, FormDialog, Notice, UploadButton } from './ui';
 
 interface Person { id: string; full_name: string; full_name_en?: string; phone_verified_at: string | null; nid_verified_at: string | null }
@@ -109,50 +107,6 @@ export function RevealPersonalData({ userId }: { userId: string }) {
         </FormDialog>
       )}
     </div>
-  );
-}
-
-/** Sends a code and checks it. When staff enter the landowner's code, it also records their consent. */
-export function VerifyPhone({ person, own, onClose }: { person: Person; own: boolean; onClose: () => void }) {
-  const { backend, tr, typed } = useApp();
-  const [sent, setSent] = useState(false);
-  const justSent = useRef(false);
-  if (!sent) {
-    return (
-      <FormDialog
-        key="send" title={tr('ফোন যাচাই', 'Verify phone')} fields={[]}
-        // After a code is sent, closing this dialog opens the next step.
-        onClose={() => { if (justSent.current) setSent(true); else onClose(); }}
-        saveLabel={tr('কোড পাঠান', 'Send code')} success={tr('কোড পাঠানো হয়েছে।', 'Code sent.')}
-        onSave={async () => {
-          await backend.rpc('request_phone_code', { p_user: person.id });
-          justSent.current = true;
-        }}
-      >
-        <p className="text-sm">{tr(`${typed(person.full_name) || 'আপনার'} ফোনে 6 সংখ্যার কোড যাবে। কোডের মেয়াদ 5 মিনিট।`, 'We will send a 6-digit code to the phone. It is valid for 5 minutes.')}</p>
-      </FormDialog>
-    );
-  }
-  return (
-    <FormDialog
-      key="code" title={tr('কোড লিখুন', 'Enter the code')} onClose={onClose} saveLabel={tr('যাচাই করুন', 'Verify')}
-      success={tr('ফোন যাচাই হয়েছে।', 'Phone verified.')}
-      fields={[
-        { name: 'code', label: tr('6 সংখ্যার কোড', '6-digit code'), required: true, full: true, autoComplete: 'one-time-code' },
-        ...(own ? [] : [{
-          name: 'consent', type: 'checkbox' as const, required: true,
-          label: tr('জমির মালিককে শর্ত, গোপনীয়তা নীতি ও সম্মতির লেখা পড়ে শুনিয়েছি। তিনি রাজি হয়ে কোডটি দিয়েছেন।', 'I read the terms, privacy policy and consent text to the landowner. They agreed and gave me this code.'),
-        }]),
-      ]}
-      onSave={async (v) => {
-        const ok = await backend.rpc<boolean>('verify_phone_code', {
-          p_user: person.id, p_code: v.code ?? '', p_consent: own || v.consent === true,
-        });
-        if (!ok) throw new BackendError('wrong_code');
-      }}
-    >
-      <DemoInboxButton />
-    </FormDialog>
   );
 }
 

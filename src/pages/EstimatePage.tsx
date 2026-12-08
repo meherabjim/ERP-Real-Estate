@@ -27,8 +27,8 @@ import PreliminaryDesign from '../components/PreliminaryDesign';
 import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import CostChart from '../components/CostChart';
-import { PILE_LENGTHS, PILE_SIZES, RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
-import { AUTO_KEYS, assumedPileKn, assumedPlan, autoFoundation, planFromReport } from '../estimator/design';
+import { RateSources, SoilFacts, type RateRow, type ReportSummary } from '../components/StrictCheck';
+import { AUTO_KEYS, assumedPileKn, assumedPlan, autoFoundation, PILE_CHOICES, planFromReport } from '../estimator/design';
 import { ActionButton, Badge, Card, Dialog, FormDialog, Notice, PageHeader, Ready, TableScroll } from '../components/ui';
 import { StatusBadge } from './Config';
 
@@ -106,9 +106,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
 
   // The pile design signed at step 6 of the project, if the user can see it.
   const design = useData(project ? `structure-${project}` : null, async (b) => (await b.select<GateSign>('build_gate_signs', { eq: { project_id: project, gate: 'structure' } }))[0]?.design ?? null).data ?? null;
-  // The soil report's capacity for every bored pile size it covers.
-  const sizes = PILE_LENGTHS.flatMap(([, pileLength]) => PILE_SIZES.map(([, pileDia]) => ({ pileDia, pileLength })));
-  const plan = useData(soil ? `soil-plan-${soil}` : null, (b) => Promise.all(sizes.map(async (s) => ({
+  // The soil report's capacity for every bored pile size it covers: the same sizes as before a report.
+  const plan = useData(soil ? `soil-plan-${soil}` : null, (b) => Promise.all(PILE_CHOICES.map(async (s) => ({
     ...s, capacity: await loadCapacity(b, soil, { ...entered, pileType: 'bored', ...s }),
   }))));
   // The foundation is worked out every time, the way an engineer sizes a building first, so 1 floor and 10 floors each
@@ -141,7 +140,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // What the guide for the site needs from the report: the layers and water of each borehole, and the weakest one.
   const soilFacts: GuideSoil | null = soil && summary ? {
     boreholes: summary.boreholes as unknown as GuideSoil['boreholes'], groundwater: summary.groundwater,
-    lowestBorehole: capacity?.lowest_borehole, fs: capacity?.fs_used ?? null,
+    lowestBorehole: capacity?.lowest_borehole, fs: capacity?.fs_used ? Math.max(capacity.fs_used, capacity.fs_stated ?? 0) : null,
   } : null;
   const designMatches = design !== null && inputs.pileCount === design.pile_count && inputs.pileType === design.pile_type
     && Math.abs(inputs.pileDia - design.diameter_m) < 0.001 && Math.abs(inputs.pileLength - design.length_m) < 0.01;
