@@ -12,3 +12,4 @@ new-admin.json
 supabase/.temp
 supabase/functions/.env
 .DS_Store
+tsconfig.tsbuildinfo

@@ -125,6 +125,8 @@ export const ERRORS: Record<string, [string, string]> = {
   file_missing_choose: ['আগে একটি ফাইল বেছে নিন।', 'Choose a file first.'],
   site_required: ['জমির ঠিকানা লিখুন (কমপক্ষে 3 অক্ষর)।', 'Enter the site address (at least 3 characters).'],
   fs_required: ['পাইলের ক্ষমতা বসানোর আগে রিপোর্টের তিনটি নিরাপত্তা গুণক দিন।', 'Enter the report’s three safety factors before its pile values.'],
+  too_many_sizes: ['একবারে সর্বোচ্চ 50টি পাইলের মাপ দেখা যায়।', 'At most 50 pile sizes can be checked at once.'],
+  invalid_sizes: ['পাইলের মাপগুলো ঠিকভাবে পাঠানো হয়নি।', 'The pile sizes were not sent correctly.'],
   too_many_reports: ['আপনার 20টি মাটির রিপোর্ট আছে। নতুন দিতে আগে একটি সরান।', 'You have 20 soil reports. Remove one before adding another.'],
   view_only: ['এখানে শুধু দেখা যাবে, কিছু বদলানো যাবে না।', 'You can only look here. Nothing can be changed.'],
   view_ended: ['এই ড্যাশবোর্ড আর খোলা নেই। অ্যাডমিন থেকে আবার খুলুন।', 'This dashboard is no longer open. Open it again from the admin pages.'],

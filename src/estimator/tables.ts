@@ -2,7 +2,6 @@
 import { formatMoney } from '../lib/format';
 import type { Inputs, MaterialId, Result, TaskId } from './calc';
 import { SECTIONS, unitName, type InputField, type Text } from './fields';
-import type { Issue } from './strict';
 
 type Lang = 'bn' | 'en';
 const t = (bn: string, en: string): Text => ({ bn, en });
@@ -63,7 +62,7 @@ export function wholeCost(r: Result): Result['cost'] {
   return { ...c, byMaterial, materials, labour, pilingWork, total, interior, shell: total - interior, piles: Math.min(Math.round(c.piles), total) };
 }
 
-export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, withInputs: boolean, issues: Issue[]): (string | number)[][] {
+export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, withInputs: boolean): (string | number)[][] {
   const tr = (bn: string, en: string) => (lang === 'bn' ? bn : en);
   const round = (n: number) => Number(n.toFixed(2));
   const cost = wholeCost(r);
@@ -73,11 +72,6 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
     [name],
     [tr('আনুমানিক হিসাব মাত্র। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'Rough estimate only. Verify with a licensed structural engineer before construction.')],
     [],
-    ...(issues.length ? [
-      [tr('প্রাথমিক হিসাব: আগে এগুলো ঠিক করুন', 'Preliminary: fix these first')],
-      ...issues.map((x) => [x.level === 'stop' ? tr('আগে সমাধান করুন', 'Must be solved') : x.level === 'note' ? tr('প্রকৌশলীর কাছ থেকে নিন', 'Get from the engineer') : tr('যাচাই করুন', 'Check'), x.text[lang]]),
-      [],
-    ] : []),
     [tr('মালামাল', 'Material'), tr('পরিমাণ (অপচয়সহ)', 'Quantity (with waste)'), tr('একক', 'Unit'), tr('দর (৳)', 'Rate (৳)'), taka],
     ...materialIds.map((id) => [MATERIALS[id].name[lang], round(r.quantities.total[id]), unitName(MATERIALS[id].unit, lang), r.cost.rates[id], cost.byMaterial[id]]),
     [],

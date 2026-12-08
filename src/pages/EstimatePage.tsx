@@ -13,7 +13,7 @@ import {
 import { MAX_FLOORS, PART_NAMES, PartCost, PartPicker } from '../components/CostPart';
 import { FIELD_BY_KEY, FIELDS, SECTIONS, SOURCES, unitName, type InputField, type Text } from '../estimator/fields';
 import { checkInputs, parseInputs, same, type DefaultRow } from '../estimator/inputs';
-import { loadCapacity, type Capacity } from '../estimator/strict';
+import { loadCapacities, loadCapacity, type Capacity } from '../estimator/strict';
 import { costName, elementIds, ELEMENTS, materialIds, MATERIALS, notIncluded, resultRows, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
 import type { Estimate, Project } from '../lib/models';
 import type { GateSign } from '../lib/build';
@@ -108,9 +108,10 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The pile design signed at step 6 of the project, if the user can see it.
   const design = useData(project ? `structure-${project}` : null, async (b) => (await b.select<GateSign>('build_gate_signs', { eq: { project_id: project, gate: 'structure' } }))[0]?.design ?? null).data ?? null;
   // The soil report's capacity for every bored pile size it covers: the same sizes as before a report.
-  const plan = useData(soil ? `soil-plan-${soil}` : null, (b) => Promise.all(PILE_CHOICES.map(async (s) => ({
-    ...s, capacity: await loadCapacity(b, soil, { ...entered, pileType: 'bored', ...s }),
-  }))));
+  const plan = useData(soil ? `soil-plan-${soil}` : null, async (b) => {
+    const capacities = await loadCapacities(b, soil, 'bored', PILE_CHOICES);
+    return PILE_CHOICES.map((s, n) => ({ ...s, capacity: capacities[n] }));
+  });
   // The foundation is worked out every time, the way an engineer sizes a building first, so 1 floor and 10 floors each
   // get their own piles, caps and columns: the lowest-cost bored pile size with the soil report's capacity. Without a
   // report the piles cannot be sized, so the piles and pile caps are left out and only the columns are worked out.
@@ -174,12 +175,16 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const changeInput = (key: string, value: Inputs[string]) => changeInputs({ [key]: value });
   // Which part of the building to price. Only a view: it is not saved with the estimate.
   const [part, setPart] = useState<CostPart>('building');
-  const [built, setBuilt] = useState(1);
+  const [chosenBuilt, setBuilt] = useState(1);
+  // If the number of floors is lowered below the floors already built, at least one floor stays new.
+  const built = Math.max(1, Math.min(chosenBuilt, inputs.floors - 1));
+  // With one floor there is nothing to add, so the printout shows the whole building.
+  const printedPart: CostPart = part === 'addFloors' && inputs.floors < 2 ? 'building' : part;
   function choosePart(p: CostPart) {
     setPart(p);
     if (p !== 'addFloors') return;
     // The number of floors is the total when the work is finished, so there must be at least one new floor.
-    const b = Math.min(Math.max(1, built), MAX_FLOORS - 1);
+    const b = Math.min(Math.max(1, chosenBuilt), MAX_FLOORS - 1);
     setBuilt(b);
     if (!(inputs.floors > b)) changeInputs({ floors: b + 1 });
   }
@@ -222,7 +227,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
 
   const title = name.trim() || tr('নতুন এস্টিমেট', 'New estimate');
   async function copy() {
-    const text = resultRows(title, result, inputs, lang, false, []).map((r) => r.join('\t')).join('\n');
+    const text = resultRows(title, result, inputs, lang, false).map((r) => r.join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
       notify(tr('টেবিল কপি হয়েছে।', 'Table copied.'));
@@ -252,8 +257,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   return (
     <>
     <EstimateReport
-      title={part === 'building' ? shownTitle : `${tr(PART_NAMES[part][0], PART_NAMES[part][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} saved={Boolean(saved) && !dirty} valid={valid} inputs={inputs} result={result}
-      issues={[]} info={[]} capacity={capacity} part={part} built={built} roomPlan={roomPlan}
+      title={printedPart === 'building' ? shownTitle : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} saved={Boolean(saved) && !dirty} valid={valid} inputs={inputs} result={result}
+      capacity={capacity} part={printedPart} built={built} roomPlan={roomPlan}
       guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(planned), soil: soilFacts }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
@@ -267,7 +272,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         subtitle={dirty ? tr('পরিবর্তন এখনো সেভ হয়নি', 'Changes are not saved yet') : saved?.ref_no}
       >
         <button type="button" className="btn" disabled={!valid} onClick={copy}><Copy size={16} aria-hidden />{tr('কপি', 'Copy')}</button>
-        <button type="button" className="btn" disabled={!valid} onClick={() => downloadCsv(resultRows(title, result, inputs, lang, true, []), 'estimate')}><FileSpreadsheet size={16} aria-hidden />CSV</button>
+        <button type="button" className="btn" disabled={!valid} onClick={() => downloadCsv(resultRows(title, result, inputs, lang, true), 'estimate')}><FileSpreadsheet size={16} aria-hidden />CSV</button>
         <button type="button" className="btn" disabled={!valid} onClick={() => window.print()}><Printer size={16} aria-hidden />{tr('প্রিন্ট', 'Print')}</button>
         {dirty && <button type="button" className="btn" onClick={() => setAsking('discard')}><RotateCcw size={16} aria-hidden />{tr('পরিবর্তন বাদ দিন', 'Discard')}</button>}
         <ActionButton className="btn btn-primary" disabled={!dirty && Boolean(saved)} onClick={save}><Save size={16} aria-hidden />{tr('সেভ করুন', 'Save')}</ActionButton>

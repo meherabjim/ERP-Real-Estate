@@ -189,6 +189,16 @@ try {
   part = await p.getByTestId('part-cost').innerText();
   ok('adding a floor on a 1-floor building prices one new floor', part.includes('Cost of 1 new floor') && part.includes('structural engineer must check') && part.includes('not in this cost'), part.slice(0, 300));
   const oneFloor = part.match(/৳[\d,]+/)?.[0];
+  // Lowering the number of floors below the floors already built keeps one new floor, and 1 floor asks for at least 2.
+  const floorsBefore = await p.inputValue('#est-floors');
+  await p.getByLabel('Floors already built').selectOption('3'); await p.getByLabel('New floors to build').selectOption('2');
+  await p.fill('#est-floors', '2'); await p.waitForTimeout(600);
+  part = await p.getByTestId('part-cost').innerText();
+  ok('fewer floors than built still prices one new floor', part.includes('Cost of 1 new floor on 1 built floor') && await p.getByLabel('New floors to build').inputValue() === '1', part.slice(0, 200));
+  await p.fill('#est-floors', '1'); await p.waitForTimeout(600);
+  part = await p.getByTestId('part-cost').innerText();
+  ok('with 1 floor it asks for at least 2', part.includes('at least 2') && !part.includes('new floor on'), part.slice(0, 200));
+  await p.fill('#est-floors', floorsBefore); await p.getByLabel('Floors already built').selectOption('1'); await p.getByLabel('New floors to build').selectOption('1'); await p.waitForTimeout(600);
   await p.getByRole('button', { name: 'One floor', exact: true }).click();
   ok('one new floor costs the same as one floor', (await p.getByTestId('part-cost').innerText()).includes(oneFloor ?? 'x'), oneFloor);
   await p.emulateMedia({ media: 'print' });

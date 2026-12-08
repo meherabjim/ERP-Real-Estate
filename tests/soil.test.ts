@@ -2,10 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
 import { calculateEstimate, type Inputs } from '../src/estimator/calc';
-import { requiredInfo, type DefaultRow } from '../src/estimator/inputs';
-import { FIELD_BY_KEY, FIELDS } from '../src/estimator/fields';
-import { HELP, WHO } from '../src/estimator/help';
-import { brickCheck, floorLoad, ownWeight, pileCheck, strictIssues, type Capacity } from '../src/estimator/strict';
+import type { DefaultRow } from '../src/estimator/inputs';
+import { brickCheck, floorLoad, ownWeight, pileCheck, type Capacity } from '../src/estimator/strict';
 import { checkReport, type SoilDoc } from '../src/soil/model';
 import { detailFindings, type Details } from '../src/components/SoilDetails';
 import { layerLines, mergePiles, parseLayers, parsePiles, parseSpt, sptLines } from '../src/soil/parse';
@@ -357,15 +355,21 @@ describe('typing in soil data', () => {
   });
 });
 
-describe('strict estimate checks', () => {
-  const issues = (change: Inputs, cap: Capacity | null, hasReport = true) => {
-    const inputs = { ...base, ...change };
-    return strictIssues({
-      inputs, result: calculateEstimate(inputs), capacity: cap, hasReport, info: requiredInfo(inputs, {}, defaults), defaults, today: today(),
-    });
-  };
-  const ids = (change: Inputs, cap: Capacity | null, hasReport = true) => issues(change, cap, hasReport).map((x) => x.id);
+describe('every pile size in one call', () => {
+  it('gives the same values as one call for each size, in the order asked', async () => {
+    const { PILE_CHOICES } = await import('../src/estimator/design');
+    const sizes = JSON.stringify(PILE_CHOICES.map((s) => ({ diameter: s.pileDia, length: s.pileLength })));
+    const all = await db.rpc<Capacity[]>(admin, 'pile_capacities', { p_report: sampleId, p_pile_type: 'bored', p_sizes: sizes });
+    expect(all).toHaveLength(PILE_CHOICES.length);
+    for (const [n, s] of PILE_CHOICES.entries()) expect(all[n]).toEqual(await capacity(sampleId, s.pileDia, s.pileLength));
+    expect(all.some((c) => c.complete)).toBe(true);
+    const many = JSON.stringify(Array.from({ length: 51 }, () => ({ diameter: 0.5, length: 18 })));
+    await expect(db.rpc(admin, 'pile_capacities', { p_report: sampleId, p_pile_type: 'bored', p_sizes: many })).rejects.toThrow('too_many_sizes');
+    await expect(db.rpc(admin, 'pile_capacities', { p_report: sampleId, p_pile_type: 'bored', p_sizes: '{}' })).rejects.toThrow('invalid_sizes');
+  });
+});
 
+describe('load and brick checks', () => {
   it('16 piles cannot carry even the concrete and walls of 10 floors', async () => {
     const cap = await capacity(sampleId);
     const sixteen = { pileCount: 16 };
@@ -376,31 +380,10 @@ describe('strict estimate checks', () => {
     // 3,000 sq ft x 10 floors is 2,787.09 m2. With 2 kN/m2 for people and 1 for finishes, that adds 8,361 kN.
     expect(floorLoad(ten, r)).toBeCloseTo(8361.27, 1);
     expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 123 }); // 31,947 / 261.5
-    expect(ids({ floors: 10 }, cap)).toContain('too-few-piles'); // the starting 60 are not enough either
-    expect(ids({ floors: 10 }, cap)).not.toContain('storeys');
-    expect(ids(sixteen, cap)).not.toContain('too-few-piles');
-    // A larger load from the engineer is used instead.
-    expect(ids({ ...sixteen, buildingLoad: 4185 }, cap)).toContain('too-few-piles');
-    expect(ids({ ...sixteen, buildingLoad: 4184 }, cap)).not.toContain('too-few-piles');
-    expect(ids({ buildingLoad: 1e6 }, cap)).toContain('too-few-piles');
-  });
-
-  it('lists what is missing, and never treats an unchecked report as checked', async () => {
-    const cap = await capacity(sampleId);
-    expect(ids({}, cap)).toEqual(expect.arrayContaining(['no-load', 'unsigned', 'safety-factor', 'load-test', 'storeys', 'sand-rate', 'undated', 'info']));
-    expect(ids({ rateBoredPile: null }, cap)).toContain('pile-rate');
-    expect(ids({}, null)).toContain('not-checked');
-    expect(ids({}, null, false)).toContain('no-report');
-    expect(ids({}, { complete: false, boreholes: 6, missing: ['BH-6'] })).toContain('no-capacity');
-    expect(ids({ buildingLoad: 100 }, cap)).toContain('load-too-low');
-    expect(ids({ rateSteel: 90 }, cap)).toContain('own-rates');
-    expect(ids({}, { ...cap, conclusion_above: true })).toContain('conclusion');
-    expect(ids({ pileCount: 0 }, null, false)).not.toContain('no-report');
-    expect(ids({ pileType: 'precast' }, null)).toContain('pile-shape');
-    expect(ids({ pileShape: 'square' }, null)).toContain('pile-shape');
-    expect(ids({ pileType: 'precast', pileShape: 'square' }, null)).not.toContain('pile-shape');
-    const levels = issues({ floors: 10 }, cap).map((x) => x.level);
-    expect(levels.lastIndexOf('stop')).toBeLessThan(levels.indexOf('fix'));
+    // A larger load from the engineer is used instead, and one below the building's own weight is pointed out.
+    expect(pileCheck({ ...ten, buildingLoad: 1e6 }, r, cap).load).toBe(1e6);
+    expect(pileCheck({ ...ten, buildingLoad: 100 }, r, cap).loadTooLow).toBe(true);
+    expect(pileCheck(ten, r, null)).toMatchObject({ total: null, tooFew: false, atLeast: null });
   });
 
   it('finds a brick count that cannot fit in the wall', () => {
@@ -411,55 +394,6 @@ describe('strict estimate checks', () => {
     expect(good.filled).toBeLessThanOrEqual(1);
     // The old 500 bricks fill more than the whole wall.
     expect(brickCheck({ ...base, bricksPerM3: 500 })).toMatchObject({ possible: false });
-    expect(ids({ bricksPerM3: 500 }, null)).toContain('bricks');
-    expect(ids({}, null)).not.toContain('bricks');
-  });
-
-  it('asks for the sand rate to be checked, but never changes it', () => {
-    expect(base.rateSand).toBe(1800);
-    expect(ids({}, null)).toContain('sand-rate');
-    expect(ids({ rateSand: 900 }, null)).not.toContain('sand-rate');
-    // A checked Sylhet price stops the warning. A price that was not checked, or is above both ranges, does not.
-    const sand = (rateSand: number, confirmed: Inputs, rows = defaults) => {
-      const inputs = { ...base, rateSand };
-      return strictIssues({ inputs, result: calculateEstimate(inputs), capacity: null, hasReport: false, info: [], defaults: rows, today: today(), confirmed })
-        .some((x) => x.id === 'sand-rate');
-    };
-    expect([sand(1800, {}), sand(1800, { rateSand: 1800 }), sand(1800, { rateSand: 1500 }), sand(2500, { rateSand: 2500 })]).toEqual([true, false, true, true]);
-    const row = (change: object) => ({ ...defaults, rateSand: { ...defaults.rateSand, value: 1800, ...change } });
-    expect(sand(1800, {}, row({ status: 'confirmed', price_date: today() }))).toBe(false);
-    expect(sand(1800, {}, row({ status: 'example', price_date: today() }))).toBe(true);
-    expect(calculateEstimate(base).cost.rates.sand).toBe(1800);
-  });
-
-  it('every check has a title, who must act, what to do, and a place that exists', () => {
-    const code = readFileSync(new URL('../src/estimator/strict.ts', import.meta.url), 'utf8');
-    const used = [...new Set([...code.matchAll(/add\('([a-z-]+)'/g)].map((m) => m[1]))].sort();
-    expect(used.length).toBeGreaterThan(15);
-    expect(Object.keys(HELP).sort()).toEqual(used);
-    for (const [id, help] of Object.entries(HELP)) {
-      expect(WHO).toHaveProperty(help.who);
-      for (const text of [help.title, help.action, WHO[help.who]]) {
-        expect(text.bn.replace(/\bNID\b/g, ''), id).not.toMatch(/[A-Za-z]{2,}/);
-        expect(text.en, id).not.toMatch(/[ঀ-৿]/);
-      }
-      if (help.field && help.field !== 'pile-rate') expect(FIELD_BY_KEY[help.field]?.hidden, id).toBeUndefined();
-      if (help.field && help.field !== 'pile-rate') expect(FIELD_BY_KEY, id).toHaveProperty(help.field);
-    }
-  });
-
-  it('shows old prices, and every message is in one language', async () => {
-    const cap = await capacity(sampleId);
-    const dated = Object.fromEntries(Object.entries(defaults).map(([k, d]) => [k, { ...d, price_date: '2020-01-01' }]));
-    const old = strictIssues({ inputs: base, result: calculateEstimate(base), capacity: cap, hasReport: true, info: [], defaults: dated, today: today() });
-    expect(old.map((x) => x.id)).toContain('old-prices');
-    const all = [...old, ...issues({ floors: 10, buildingLoad: 100, rateSteel: 90 }, { ...cap, conclusion_above: true }),
-      ...issues({}, null), ...issues({}, null, false), ...issues({}, { complete: false, boreholes: 0, missing: [] }),
-      ...issues({}, { complete: false, boreholes: 6, missing: ['BH-6'] })];
-    for (const { text } of all) {
-      expect(text.bn.replace(/BH-\d/g, ''), text.bn).not.toMatch(/[A-Za-z]{2,}/);
-      expect(text.en).not.toMatch(/[ঀ-৿]/);
-    }
   });
 });
 
@@ -611,27 +545,6 @@ describe('checks on what the engineer recorded', () => {
     expect(ids(report({ design_groundwater_m: 1, groundwater_reason: 'Higher than measured' }))).not.toContain('water-override:check');
   });
 });
-
-describe('what missing wall details change', () => {
-  // The app's own starting values, as in a new estimate, with 10 floors.
-  const ten = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), floors: 10 } as Inputs;
-  const run = (change: Inputs, info: any[] = []) => strictIssues({ inputs: { ...ten, ...change }, result: calculateEstimate({ ...ten, ...change }), capacity: null, hasReport: false, info, defaults, today: today() });
-  const text = (change: Inputs, id: string, info: any[] = []) => run(change, info).find((x) => x.id === id)?.text.en ?? '';
-
-  it('says what doors, windows and walls under beams would save, and goes once they are entered', () => {
-    expect(text({ openingArea: null }, 'no-openings')).toContain('assumed from the rooms: 57.72 m² per floor');
-    expect(text({ openingArea: 40 }, 'no-openings')).toBe('');
-    expect(text({ wallUnderBeam: null }, 'beam-walls')).toContain('up to 62 m³ of wall');
-    expect(text({ wallUnderBeam: 100 }, 'beam-walls')).toBe('');
-  });
-
-  it('asks for the bar schedule while the steel is still an average', () => {
-    const steel = [{ field: FIELD_BY_KEY.steelPerM3, state: 'default', source: 'engineer' }];
-    expect(text({}, 'steel-default', steel)).toContain('Steel is 34% of the cost, but 100 kg/m³ for beams and slabs');
-    expect(text({}, 'steel-default', [])).toBe('');
-  });
-});
-
 
 describe('pile capacity from the SPT values', () => {
   it('without a capacity table, it is worked out from the SPT readings, a little below the consultant’s own value', async () => {

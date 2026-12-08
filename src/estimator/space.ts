@@ -73,7 +73,7 @@ export function fitRooms(i: Inputs): RoomPlan {
   const need = needM2(c, living);
   const fits = need <= usable + 1e-9;
   // The space left over is shared by all the rooms, in proportion to their smallest sizes.
-  const grow = fits ? usable / need : 1;
+  const grow = fits && need > 0 ? usable / need : 1;
   const sqft = (m2: number) => (m2 * grow) / SQFT_TO_M2;
   const m = MIN_ROOM_M2;
   const asked: RoomCounts = { bedrooms: i.bedrooms ?? 0, washrooms: i.washrooms ?? 0, kitchens: i.kitchens ?? 0, balconies: 0 };

@@ -1,7 +1,7 @@
 /** Reading and checking estimator inputs. The database repeats every check when saving. */
 import { parseNumber } from '../lib/format';
 import { type Inputs } from './calc';
-import { FIELDS, type InputField, type Source, type Text } from './fields';
+import { FIELDS, type InputField, type Text } from './fields';
 import { fitRooms, notPossibleText } from './space';
 
 export interface DefaultRow {
@@ -79,22 +79,3 @@ export function checkInputs(inputs: Inputs, limits: Limits): Record<string, Text
   return errors;
 }
 
-export interface InfoItem { field: InputField & { section: string }; state: 'missing' | 'default'; source: Source }
-
-/** Values still missing, or still on a default that nobody has confirmed. */
-export function requiredInfo(inputs: Inputs, confirmed: Inputs, defaults: Record<string, DefaultRow>): InfoItem[] {
-  return FIELDS.flatMap((field): InfoItem[] => {
-    const { key, source } = field;
-    const value = inputs[key];
-    // A choice does not need confirming, and neither does the rate for the pile type not used.
-    if (field.noConfirm || field.hidden) return [];
-    if (!inputs.autoWall && /^wallPer/.test(key)) return []; // not used
-    if (inputs.autoWall && key === 'wallLength') return [];
-    if (key === (inputs.pileType === 'precast' ? 'rateBoredPile' : 'ratePrecastPile')) return [];
-    if (isEmpty(value)) return [{ field, state: 'missing', source }];
-    if (Object.hasOwn(confirmed, key) && same(confirmed[key], value)) return [];
-    const base = defaults[key];
-    if (!base || base.status === 'confirmed' || !same(base.value, value)) return [];
-    return [{ field, state: 'default', source }];
-  });
-}

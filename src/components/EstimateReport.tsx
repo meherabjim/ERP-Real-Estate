@@ -3,8 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
 import { bricksPerM3, partEstimate, type CostPart, openingsFromRooms, scheduleWarnings, workingToCalendarDays, type Inputs, type Result } from '../estimator/calc';
 import { SECTIONS, unitName } from '../estimator/fields';
-import type { InfoItem } from '../estimator/inputs';
-import { brickCheck, floorLoad, ownWeight, pileCheck, type Capacity, type Issue } from '../estimator/strict';
+import { brickCheck, floorLoad, ownWeight, pileCheck, type Capacity } from '../estimator/strict';
 import { boughtAmount, partNote, partTitle } from './CostPart';
 import { PilingTables } from './PilingEstimate';
 import { SiteGuideList } from './SiteGuide';
@@ -25,9 +24,9 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   );
 }
 
-export default function EstimateReport({ title, refNo, saved, project, soil, valid, inputs, result: r, info, capacity, part = 'building', built = 1, guide, roomPlan = null }: {
+export default function EstimateReport({ title, refNo, saved, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, guide, roomPlan = null }: {
   title: string; refNo: string; saved: boolean; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
-  issues: Issue[]; info: InfoItem[]; capacity: Capacity | null;
+  capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
   guide?: { perPileKn: number | null; fromReport: boolean; soil: SoilFacts | null };
   /** The part chosen on the screen. Its cost comes first, before the whole building. */
@@ -42,7 +41,6 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
   const kn = unitName('kN', lang);
   const whole = (n: number) => formatNumber(Math.round(n));
   const piles = pileCheck(inputs, r, capacity);
-  const pending = new Set(info.map((x) => x.field.key));
   const { removed } = r.volumes;
   const p = part === 'building' ? null : partEstimate(inputs, part, built);
   /** With a part, its own section comes first and the others move down by one. The piling estimate adds one more. */
@@ -126,7 +124,6 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       <div className="mt-3 break-inside-avoid rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] px-4 py-2.5">
         <b>{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
         {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
-        {inputs.pileCount > 0 && info.some((x) => x.field.design) && <p>{tr(`${inputs.pileCount}টি পাইলসহ পাইল ও ফাউন্ডেশনের কিছু মান নিশ্চিত নয়। এগুলো কাঠামো প্রকৌশলীর নকশা থেকে নিতে হবে।`, `Some pile and foundation values, such as the ${inputs.pileCount} piles, are not confirmed. They must come from the structural engineer’s design.`)}</p>}
       </div>
 
       {p && part !== 'building' && (
@@ -257,7 +254,6 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
       </Section>
 
       <Section n={8 + pl} title={tr('ব্যবহৃত মান', 'Values used')}>
-        <p className="mb-2 break-after-avoid text-xs text-muted">{tr('* মানে তথ্যটি নেই, অথবা ডিফল্ট মান এখনো নিশ্চিত করা হয়নি।', '* means the value is missing, or is a default that nobody has confirmed yet.')}</p>
         <div className="report-values columns-3 gap-4">
           {SECTIONS.map((s) => (
             <div key={s.id} className="mb-2">
@@ -265,7 +261,7 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
               <dl>
                 {s.fields.filter((f) => !f.hidden).map((f) => (
                   <div key={f.key} className="flex break-inside-avoid justify-between gap-3 border-b border-line px-1.5">
-                    <dt>{f.label[lang]}{pending.has(f.key) && <b className="text-warn"> *</b>}</dt><dd className="shrink-0 text-right font-semibold">{f.key === 'openingArea' && inputs.openingArea === null
+                    <dt>{f.label[lang]}</dt><dd className="shrink-0 text-right font-semibold">{f.key === 'openingArea' && inputs.openingArea === null
                       ? tr(`${formatNumber(openingsFromRooms(inputs))} বর্গমিটার (অটো)`, `${formatNumber(openingsFromRooms(inputs))} m² (auto)`)
                       : inputText(f, inputs[f.key], lang)}</dd>
                   </div>

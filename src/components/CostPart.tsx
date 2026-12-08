@@ -68,6 +68,16 @@ export function PartCost({ inputs, part, built, onBuilt, onNewFloors }: {
   const adding = inputs.floors - built;
   const title = partTitle(part, inputs, built, tr);
   const counts = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k);
+  if (part === 'addFloors' && adding < 1) {
+    return (
+      <div data-testid="part-cost">
+        <Notice tone="warn">
+          {tr('নতুন তলার খরচ দেখতে ওপরে "কত তলা" ঘরে কাজ শেষে মোট তলার সংখ্যা দিন, কমপক্ষে ২।',
+            'To see the cost of new floors, enter the total number of floors when the work is finished in "Number of floors" above: at least 2.')}
+        </Notice>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3" data-testid="part-cost">
       {part === 'addFloors' && (

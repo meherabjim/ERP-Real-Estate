@@ -205,7 +205,7 @@ describe('corrected rules', () => {
     expect(costName(priced, 'en')).toBe('Partial cost (materials + labour + piling)');
     for (const [r, inputs] of [[missing, base], [priced, { ...base, rateBoredPile: 1000 }]] as const) {
       for (const lang of ['bn', 'en'] as const) {
-        const text = resultRows('Test', r, inputs, lang, true, []).map((x) => x.join(' ')).join('\n');
+        const text = resultRows('Test', r, inputs, lang, true).map((x) => x.join(' ')).join('\n');
         expect(text).not.toMatch(/Estimated total cost|আনুমানিক মোট খরচ|^Total \d|Number of boreholes|Depth of each borehole/m);
       }
     }
@@ -598,7 +598,7 @@ describe('the foundation taken from the soil report', () => {
   const cap = (strict: number) => ({ complete: true, boreholes: 3, missing: [], strict_kn: strict, design_kn: strict * 2, signed: true, load_tested: false });
   it('chooses the lowest-cost pile size, with enough piles, and never uses a size the report does not cover', async () => {
     const { planFromReport } = await import('../src/estimator/design');
-    const { strictIssues, pileCheck } = await import('../src/estimator/strict');
+    const { pileCheck } = await import('../src/estimator/strict');
     const i: Inputs = { ...base, floors: 6, units: 2, rateBoredPile: 1800 };
     const choices = [
       { pileDia: 0.457, pileLength: 18.3, capacity: cap(300) },
@@ -618,8 +618,6 @@ describe('the foundation taken from the soil report', () => {
     expect(plan.patch.pileDia).not.toBe(0.61);
     const capacity = choices.find((c) => c.pileDia === plan.patch.pileDia)!.capacity as any;
     expect(pileCheck(next, r, capacity).tooFew).toBe(false);
-    const ids = strictIssues({ inputs: next, result: r, capacity, hasReport: true, info: [], defaults: {}, today: '2026-12-07' }).map((x) => x.id);
-    expect(ids).not.toContain('too-few-piles');
     expect(planFromReport(i, [choices[2]])).toBeNull();
   });
 });
