@@ -16,41 +16,40 @@ export default function SoilReports() {
   const [adding, setAdding] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fields = useReportFields();
-  // Everyone here can upload their own report. Admins and staff can also add one to a project.
+  // Only a project's reports are listed here. A report uploaded for an estimate belongs to that estimate alone.
   const canAdd = me!.role === 'super_admin' || me!.role === 'staff';
   const result = useData('soil-reports', async (b) => {
     const [reports, projects] = await Promise.all([
       b.select<SoilReport>('soil_reports', { eq: { archived: false }, order: 'updated_at', desc: true }),
       b.select<Project>('projects', { order: 'code' }),
     ]);
-    // Each person sees only their own reports here. Anyone else sees a project's report on that project's page.
-    return { reports: reports.filter((r) => r.created_by === me!.id), projects };
+    return { reports: reports.filter((r) => r.project_id !== null), projects };
   });
   return (
     <div className="space-y-5">
       <PageHeader title={tr('মাটির রিপোর্ট', 'Soil reports')}>
-        {!backend.viewing && <button type="button" className="btn btn-primary" onClick={() => setUploading(true)}><Upload size={16} aria-hidden />{tr('রিপোর্ট আপলোড', 'Upload report')}</button>}
+        {canAdd && !backend.viewing && <button type="button" className="btn btn-primary" onClick={() => setUploading(true)}><Upload size={16} aria-hidden />{tr('রিপোর্ট আপলোড', 'Upload report')}</button>}
         {canAdd && <AddButton onClick={() => setAdding(true)}>{tr('নতুন রিপোর্ট', 'New report')}</AddButton>}
       </PageHeader>
       <EngineerNotice />
       <Ready result={result}>
         {({ reports, projects }) => (
           <>
-            {reports.length === 0 && <Empty>{tr('আপনার কোনো মাটির রিপোর্ট নেই। প্রকল্পের রিপোর্ট সেই প্রকল্পের পাতায় দেখা যায়।', 'You have no soil reports. A project’s report is on that project’s page.')}</Empty>}
-            {/* Each report belongs to one project, or to one site without a project. It is never shared between them. */}
+            {reports.length === 0 && <Empty>{tr('কোনো প্রকল্পের মাটির রিপোর্ট নেই। এস্টিমেটের জন্য আপলোড করা রিপোর্ট শুধু সেই এস্টিমেটেই থাকে।', 'No project has a soil report yet. A report uploaded for an estimate stays with that estimate only.')}</Empty>}
+            {/* Each report belongs to one project. It is never shared between projects. */}
             {[...new Set(reports.map((r) => r.project_id ?? ''))].map((pid) => {
               const project = projects.find((p) => p.id === pid);
               return (
                 <section key={pid || 'own'} className="space-y-3">
-                  <h2 className="font-semibold">{pid ? `${project?.code ?? ''} · ${typed(project?.name) || '—'}` : tr('প্রকল্প ছাড়া, নিজের জমি', 'Own sites, without a project')}</h2>
+                  <h2 className="font-semibold">{`${project?.code ?? ''} · ${typed(project?.name) || '—'}`}</h2>
                   <ul className="grid gap-4 md:grid-cols-2">
                     {reports.filter((r) => (r.project_id ?? '') === pid).map((r) => (
                       <li key={r.id} className="card">
                         <Link to={`/soil/${r.id}`} className="hover:text-accent"><h3 className="font-semibold">{lang === 'en' ? r.title_en || r.title : r.title}</h3></Link>
-                        <p className="text-sm text-muted">{r.ref_no}{r.project_id ? '' : ` · ${r.site_name}`}</p>
+                        <p className="text-sm text-muted">{r.ref_no}{r.consultant ? ` · ${r.consultant}` : ''}</p>
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
                           <SignatureBadge report={r} />
-                          <span className="text-muted">{tr('রিপোর্টের তারিখ', 'Report date')}: {formatDate(r.report_date)}</span>
+                          {r.report_date && <span className="text-muted">{tr('রিপোর্টের তারিখ', 'Report date')}: {formatDate(r.report_date)}</span>}
                         </div>
                       </li>
                     ))}
@@ -58,11 +57,12 @@ export default function SoilReports() {
                 </section>
               );
             })}
-            {uploading && <SoilUpload projects={canAdd ? projects : []} onClose={() => setUploading(false)} onDone={(id) => navigate(`/soil/${id}`)} />}
+            {uploading && <SoilUpload projects={projects} needProject onClose={() => setUploading(false)} onDone={(id) => navigate(`/soil/${id}`)} />}
             {adding && (
               <FormDialog
-                title={tr('নতুন মাটির রিপোর্ট', 'New soil report')} fields={fields(projects)} onClose={() => setAdding(false)}
+                title={tr('নতুন মাটির রিপোর্ট', 'New soil report')} fields={fields(projects, true, true)} onClose={() => setAdding(false)}
                 onSave={async (v) => {
+                  if (!v.project_id) throw new BackendError('project_required');
                   const id = await backend.rpc<string>('save_soil_report_both', {
                     p_id: null, p_revision: null, p_doc: { ...readDetails(v), boreholes: [], conclusions: [] },
                   });
@@ -97,11 +97,11 @@ export function SignatureBadge({ report }: { report: SoilReport }) {
 /** The report's own details, used when adding and editing a report. */
 export function useReportFields() {
   const { tr, typed } = useApp();
-  return (projects: Project[], canChooseProject = true): Field[] => [
+  return (projects: Project[], canChooseProject = true, needProject = false): Field[] => [
     { name: 'title', label: tr('শিরোনাম (বাংলায়)', 'Title in Bangla'), required: true },
     { name: 'title_en', label: tr('শিরোনাম (ইংরেজিতে)', 'Title in English') },
-    ...(canChooseProject ? [{ name: 'project_id', label: tr('প্রকল্প', 'Project'), type: 'select' as const, full: true, options: projects.map((p) => ({ value: p.id, label: `${p.code} · ${typed(p.name)}` })), hint: tr('এক জমির রিপোর্ট অন্য জমিতে ব্যবহার করা যায় না', 'A report for one site cannot be used for another') }] : []),
-    { name: 'site_name', label: tr('জমির ঠিকানা', 'Site address'), required: true, full: true, show: (v) => !v.project_id },
+    ...(canChooseProject ? [{ name: 'project_id', label: tr('প্রকল্প', 'Project'), type: 'select' as const, full: true, required: needProject, options: projects.map((p) => ({ value: p.id, label: `${p.code} · ${typed(p.name)}` })), hint: tr('এক জমির রিপোর্ট অন্য জমিতে ব্যবহার করা যায় না', 'A report for one site cannot be used for another') }] : []),
+    { name: 'site_name', label: tr('জমির ঠিকানা', 'Site address'), required: true, full: true, show: (v) => !needProject && !v.project_id },
     { name: 'consultant', label: tr('মাটি পরীক্ষার প্রতিষ্ঠান', 'Soil consultant'), full: true },
     { name: 'engineer_name', label: tr('সই করা প্রকৌশলীর নাম', 'Name of the signing engineer') },
     { name: 'license_no', label: tr('লাইসেন্স নম্বর', 'Licence number') },

@@ -12,7 +12,10 @@
  * - boring logs: total depth, water level and soil layers
  * - the conclusion (capacity a diameter, embedment, safety factor), the method page's safety factors,
  *   the number of storeys and the summary water level
- * Lab test sheets are drawings and are not read.
+ * - the soil consultant (the lab sheets' "Tested by", or the cover page), the site address ("Location") and the
+ *   summary of work, which says how many of each lab test were done
+ * Lab test sheets are drawings and are not read. The report date, engineer, licence and boring dates are read
+ * only when the PDF has them as text (signatures and stamps are pictures).
  */
 import { feet, INCH, type Borehole, type Layer, type PileRow, type PileValue, type SoilType } from './model';
 import type { SoilFile } from './transfer';
@@ -27,7 +30,13 @@ export interface ReadResult {
   textPages: number;
   /** Tables or pages that were found but could not be read, as [page, what]. */
   skipped: [number, string][];
+  /** The consultant, the site address and which lab tests the summary of work says were done. */
+  facts: ReadFacts;
 }
+
+export type LabStatus = 'done' | 'not_done';
+export interface ReadFacts { consultant: string; site: string; lab_status: Partial<Record<LabKey, LabStatus>> }
+export type LabKey = 'ucs' | 'consolidation' | 'direct_shear' | 'grain_size' | 'atterberg' | 'specific_gravity';
 
 const NUM = /^-?\d+(?:\.\d+)?$/;
 const num = (s: string) => Number(s);
@@ -192,6 +201,38 @@ function boringLog(items: TextItem[]) {
   };
 }
 
+/** Capital words as ordinary words: "XYZ SOIL EXPLORATION" is "Xyz Soil Exploration". */
+const plainCase = (t: string) => (t === t.toUpperCase() ? t.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) : t);
+const clean = (t: string) => t.replace(/\s+/g, ' ').replace(/^[\s:0-9.,-]+|[\s.,:-]+$/g, '').trim();
+
+/** The summary of work: "Unconfined : 3", "Atterberg Limits Test : -". A number above 0 is done, "-", "Nil" or 0 is not. */
+const WORK: [LabKey, RegExp][] = [
+  ['grain_size', /Grain\s*Size(?:\s*Distribution|\s*Analysis)?\s*:\s*(\d+|-|–|Nil|N\/A)/i],
+  ['atterberg', /Atterberg\s*Limits?(?:\s*Tests?)?\s*:\s*(\d+|-|–|Nil|N\/A)/i],
+  ['specific_gravity', /Specific\s*Gravity(?:\s*Tests?)?\s*:\s*(\d+|-|–|Nil|N\/A)/i],
+  ['ucs', /Unconfined(?:\s*Compression)?(?:\s*Tests?)?\s*:\s*(\d+|-|–|Nil|N\/A)/i],
+  ['consolidation', /Consolidation(?:\s*Tests?)?\s*:\s*(\d+|-|–|Nil|N\/A)/i],
+  ['direct_shear', /Direct\s*Shear(?:\s*Tests?)?\s*:\s*(\d+|-|–|Nil|N\/A)/i],
+];
+
+function readFacts(pages: PdfPages): ReadFacts {
+  const pageLines = pages.map((items) => lines(items).map((l) => l.map((i) => i.s).join(' ').replace(/\s+/g, ' ').trim()));
+  const flat = pageLines.flat();
+  // The lab sheets say who tested the samples; otherwise the firm's name is near the top of the cover page.
+  const tested = flat.map((l) => /TESTED\s*BY\s*:\s*(.+)$/i.exec(l)?.[1]).map((x) => clean(x ?? '')).find((x) => /[a-z]{3,}/i.test(x)) ?? '';
+  const cover = (pageLines[0] ?? []).slice(0, 6).find((l) => /\b(soil|geotech\w*|engineering|consult\w*|foundation|laborator\w*)\b/i.test(l)
+    && !/investigation\s+report|report\s+on/i.test(l)) ?? '';
+  const consultant = plainCase(clean(tested || cover)).slice(0, 160);
+  const location = flat.map((l) => /^(?:SITE\s*)?LOCATION\s*:\s*(.+)$/i.exec(l)?.[1]).map((x) => clean(x ?? '')).find((x) => x.length >= 3) ?? '';
+  const whole = flat.join(' ');
+  const lab_status: ReadFacts['lab_status'] = {};
+  for (const [key, rx] of WORK) {
+    const m = rx.exec(whole);
+    if (m) lab_status[key] = /^\d+$/.test(m[1]) && Number(m[1]) > 0 ? 'done' : 'not_done';
+  }
+  return { consultant, site: location.slice(0, 200), lab_status };
+}
+
 /** Reads every page. `pages` holds each page's text items, with y counted up from the bottom of the page. */
 export function readSoilPages(pages: PdfPages): ReadResult {
   const holes = new Map<string, Borehole>();
@@ -267,17 +308,18 @@ export function readSoilPages(pages: PdfPages): ReadResult {
     });
   }
 
+  const facts = readFacts(pages);
   const file: SoilFile = {
     format: 'real-estate-erp/soil-report', version: 1,
     report: {
       title: floors ? `${floors} তলা ভবনের মাটির রিপোর্ট` : 'মাটির রিপোর্ট',
       title_en: floors ? `Soil report for a ${floors}-storey building` : 'Soil report',
-      consultant: '', engineer_name: '', license_no: '', report_date: null,
+      consultant: facts.consultant, engineer_name: '', license_no: '', report_date: null,
       storeys: floors, groundwater_m: water ? feetInches(water[1]) : null,
       fs_used: fsUsed ? num(fsUsed[1]) : null, fs_clay: fsClay ? num(fsClay[1]) : null, fs_sand: fsSand ? num(fsSand[1]) : null,
       boreholes, conclusions,
     },
     questions,
   };
-  return { file, pages: pages.length, textPages: pages.filter((p) => p.some((i) => i.s.trim())).length, skipped };
+  return { file, pages: pages.length, textPages: pages.filter((p) => p.some((i) => i.s.trim())).length, skipped, facts };
 }

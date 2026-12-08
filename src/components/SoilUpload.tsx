@@ -10,7 +10,7 @@ import { useApp } from '../context/App';
 import { checkUpload, uploadFile } from '../lib/files';
 import type { Project } from '../lib/models';
 import { pdfPages } from '../soil/pdfText';
-import { readSoilPages, type ReadResult } from '../soil/readPdf';
+import { readSoilPages, type LabKey, type ReadFacts, type ReadResult } from '../soil/readPdf';
 import { readSoilFile, type SoilFile } from '../soil/transfer';
 import { formatNumber } from '../lib/format';
 import { Dialog, Notice } from './ui';
@@ -20,11 +20,21 @@ async function sha256(file: File) {
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-interface Chosen { file: File | null; data: SoilFile | null; name: string; read?: ReadResult }
+interface Chosen { file: File | null; data: SoilFile | null; name: string; read?: ReadResult; facts?: ReadFacts }
 
-/** With `project`, the report is added to that project. An empty `project` adds it to the user's own site. */
-export default function SoilUpload({ project, projects = [], onDone, onClose }: {
-  project?: string; projects?: Project[]; onDone: (id: string) => void; onClose: () => void;
+const LAB_KEYS: LabKey[] = ['ucs', 'consolidation', 'direct_shear', 'grain_size', 'atterberg', 'specific_gravity'];
+/** A test with results in the report was done. Otherwise the report's summary of work says. */
+function labStatus(data: SoilFile | null, facts: ReadFacts | undefined) {
+  const withResults = new Set<string>(data?.report.boreholes.flatMap((b) => b.labs.map((l) => l.test_type)) ?? []);
+  return Object.fromEntries(LAB_KEYS.flatMap((k) => (withResults.has(k) ? [[k, 'done']] : facts?.lab_status[k] ? [[k, facts.lab_status[k]]] : [])));
+}
+
+/**
+ * With `project`, the report is added to that project. An empty `project` adds it to the user's own site, for one
+ * estimate. With `needProject`, a project must be chosen.
+ */
+export default function SoilUpload({ project, projects = [], needProject = false, onDone, onClose }: {
+  project?: string; projects?: Project[]; needProject?: boolean; onDone: (id: string) => void; onClose: () => void;
 }) {
   const { backend, tr, lang, typed, explain, notify, refresh } = useApp();
   const [chosen, setChosen] = useState<Chosen | null>(null);
@@ -48,18 +58,25 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
         checkUpload(file, 'soil_report');
         const pdf = file.type === 'application/pdf';
         const known = pdf && backend.knownSoilReport ? await backend.knownSoilReport(await sha256(file)) : null;
-        if (known) setChosen({ file, data: readSoilFile(JSON.stringify(known)), name: file.name });
-        else if (pdf) {
-          // Not a report we already have: read every page.
+        let read: ReadResult | undefined;
+        if (pdf) {
+          // Every page is read, also for a report we already have, for the firm, the site and the lab tests.
           setProgress([0, 0]);
-          let read: ReadResult | undefined;
           try {
             read = readSoilPages(await pdfPages(await file.arrayBuffer(), (done, total) => setProgress([done, total])));
           } catch {
             read = undefined;
           }
+        }
+        const facts = read?.facts;
+        if (facts?.site && !project) setSite((old) => old || facts.site);
+        if (known) {
+          const data = readSoilFile(JSON.stringify(known));
+          data.report.consultant ||= facts?.consultant ?? '';
+          setChosen({ file, data, name: file.name, facts });
+        } else if (pdf) {
           const found = read && read.file.report.boreholes.length > 0;
-          setChosen({ file, data: found ? read!.file : null, name: file.name, read });
+          setChosen({ file, data: found ? read!.file : null, name: file.name, read, facts });
         } else setChosen({ file, data: null, name: file.name });
       }
     } catch (e) {
@@ -76,15 +93,26 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
     setError(null);
     try {
       if (!chosen) throw new BackendError('file_missing_choose');
+      if (needProject && !target) throw new BackendError('project_required');
       if (!target && site.trim().length < 3) throw new BackendError('site_required');
       const place = { project_id: target || null, site_name: target ? '' : site.trim() };
-      created.current ??= chosen.data
-        ? await backend.rpc<string>('import_soil_report', {
-          p_project: target || null, p_doc: { ...chosen.data.report, ...place }, p_questions: chosen.data.questions,
-        })
-        : await backend.rpc<string>('save_soil_report_both', {
-          p_id: null, p_revision: null, p_doc: { title: 'মাটির রিপোর্ট', title_en: 'Soil report', ...place, boreholes: [], conclusions: [] },
-        });
+      const consultant = chosen.facts?.consultant ?? '';
+      if (!created.current) {
+        const id = chosen.data
+          ? await backend.rpc<string>('import_soil_report', {
+            p_project: target || null, p_doc: { ...chosen.data.report, ...place }, p_questions: chosen.data.questions,
+          })
+          : await backend.rpc<string>('save_soil_report_both', {
+            p_id: null, p_revision: null, p_doc: { title: 'মাটির রিপোর্ট', title_en: 'Soil report', consultant, ...place, boreholes: [], conclusions: [] },
+          });
+        created.current = id;
+        // Which lab tests were done, from the report itself.
+        const lab = labStatus(chosen.data, chosen.facts);
+        if (Object.keys(lab).length) {
+          const [saved] = await backend.select<{ revision: number }>('soil_reports', { eq: { id } });
+          if (saved) await backend.rpc('save_soil_details', { p_id: id, p_revision: saved.revision, p_details: { lab_status: lab, boreholes: [] } });
+        }
+      }
       if (chosen.file) await uploadFile(backend, chosen.file, 'soil_report', created.current);
       notify(tr('মাটির রিপোর্ট যোগ হয়েছে।', 'The soil report was added.'));
       refresh();
@@ -127,6 +155,7 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
           : <Notice>{read && read.textPages === 0
             ? tr('PDF-টি স্ক্যান করা ছবি, এতে লেখা নেই। ফাইলটি রাখা হবে, সংখ্যাগুলো রিপোর্টের পাতায় বসাতে হবে।', 'The PDF is a scanned image with no text. The file will be kept. Enter its numbers on the report page.')
             : tr('ফাইলটি রাখা হবে। এর টেবিল পড়া যায়নি, তাই সংখ্যাগুলো রিপোর্টের পাতায় বসাতে হবে। আন্দাজ করা হবে না।', 'The file will be kept. Its tables could not be read, so enter its numbers on the report page. They are never guessed.')}</Notice>)}
+        {chosen?.facts?.consultant && !busy && <p className="text-sm">{tr('মাটি পরীক্ষার প্রতিষ্ঠান', 'Soil consultant')}: <b className="font-semibold">{chosen.facts.consultant}</b></p>}
         {read && r && !busy && (
           <div className="space-y-2 text-sm">
             <div className="overflow-x-auto">
@@ -172,16 +201,16 @@ export default function SoilUpload({ project, projects = [], onDone, onClose }: 
             )}
           </div>
         )}
-        {project === undefined && projects.length > 0 && (
+        {project === undefined && (projects.length > 0 || needProject) && (
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{tr('প্রকল্প', 'Project')}</span>
             <select className="input" value={target} disabled={busy} onChange={(e) => { created.current = null; setTarget(e.target.value); }}>
-              <option value="">{tr('কোনো প্রকল্প নয়', 'No project')}</option>
+              <option value="">{needProject ? tr('প্রকল্প বেছে নিন', 'Choose a project') : tr('কোনো প্রকল্প নয়', 'No project')}</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {typed(p.name)}</option>)}
             </select>
           </label>
         )}
-        {target
+        {needProject && !target ? null : target
           ? <p className="text-sm">{tr('প্রকল্প', 'Project')}: <b className="font-semibold">{typed(projects.find((p) => p.id === target)?.name) || '—'}</b></p>
           : (
             <label className="block text-sm">

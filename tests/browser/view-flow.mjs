@@ -64,7 +64,9 @@ await group('an admin uploads the real PDFs on the estimate page, without a proj
   let said = await uploadInEstimate(A, `${R}8b1f94d1.pdf`);
   ok('the 10.4 MB PDF is recognised, with 6 boreholes', said.includes('Found data for 6 boreholes'), said);
   await A.screenshot({ path: 'vf-upload.png' });
-  await btn(A, 'Upload').click(); await A.waitForTimeout(500);
+  ok('the site address is filled in from the report', /Dhaka/.test(await dlg(A).locator('input:not([type=file])').inputValue()));
+  ok('the dialog names the soil consultant from the report', /Soil consultant:\s*[A-Z][a-z]+ Soil [A-Z][a-z]+/.test(said), said.slice(0, 600));
+  await dlg(A).locator('input:not([type=file])').fill(''); await btn(A, 'Upload').click(); await A.waitForTimeout(500);
   ok('the site address is required', (await dlg(A).innerText()).includes('Enter the site address'));
   await dlg(A).locator('input:not([type=file])').fill('Ibrahimpur'); await btn(A, 'Upload').click();
   await A.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 60000 }); await A.waitForTimeout(2500);
@@ -90,6 +92,11 @@ await group('a customer uploads their own report', async () => {
   ok('the 7 MB PDF is recognised, with 5 boreholes', said.includes('Found data for 5 boreholes'), said);
   await btn(U, 'Upload').click(); await U.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 60000 }); await U.waitForTimeout(2500);
   ok('it is selected', (await U.locator('#est-soil').innerText()).includes('East Kafrul'));
+  await U.getByRole('link', { name: 'Open report' }).click(); await U.waitForTimeout(3000); let t = await text(U);
+  ok('the customer sees the values but cannot accept the report', ['567.4', '283.7', '236.4'].every((x) => t.includes(x)) && await btn(U, 'Accept signed report').count() === 0, t.slice(0, 900));
+  ok('the report shows the firm and the lab tests read from the PDF', /Soil consultant\s*[A-Z][a-z]+ Soil [A-Z][a-z]+/.test(t) && /Grain size:\s*Done/.test(t) && /Consolidation:\s*Done/.test(t) && /Report date\s*Not in the report/.test(t), t.slice(0, 1600));
+  ok('it leads back to the estimates', await U.getByRole('link', { name: 'All estimates' }).count() === 1);
+  await go(U, 'estimates/new'); await U.waitForSelector('#est-soil'); await U.waitForTimeout(800);
   // A report the app has not seen (one byte added, so its sha256 differs) is read page by page.
   const fsm = await import('node:fs');
   said = await uploadInEstimate(U, { name: 'new-report.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([fsm.readFileSync(`${R}d4fedb23.pdf`), Buffer.from([10])]) });
@@ -107,11 +114,11 @@ await group('a customer uploads their own report', async () => {
     ['a wrong data file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}') }, 'not a soil report file'],
   ]) { await dlg(U).locator('input[type=file]').setInputFiles(file); await U.waitForTimeout(900); ok(`${name} is refused`, (await dlg(U).innerText()).includes(message), await dlg(U).innerText()); }
   await btn(U, 'Cancel').click();
-  await go(U, 'soil'); await U.waitForTimeout(800); let t = await text(U);
-  ok('the soil page lists only their own reports', t.includes('East Kafrul') && t.includes('Uttara') && !t.includes('Ibrahimpur') && await btn(U, 'Upload report').isVisible(), t.slice(0, 700));
-  await U.getByRole('link', { name: /Report B/ }).first().click(); await U.waitForTimeout(3000); t = await text(U);
-  ok('the customer sees the values but cannot accept the report', ['567.4', '283.7', '236.4'].every((x) => t.includes(x)) && await btn(U, 'Accept signed report').count() === 0, t.slice(0, 900));
-  await go(U, 'soil'); await U.locator('main li', { hasText: 'Uttara' }).getByRole('link').click(); await U.waitForTimeout(1500);
+  // Reports uploaded for an estimate stay with it: the soil page lists only projects' reports.
+  await go(U, 'soil'); await U.waitForTimeout(800); t = await text(U);
+  ok('the soil page lists no estimate’s report, and has no upload button', !t.includes('East Kafrul') && !t.includes('Uttara') && !t.includes('Ibrahimpur') && await btn(U, 'Upload report').count() === 0, t.slice(0, 700));
+  await go(U, 'estimates/new'); await U.waitForSelector('#est-soil'); await U.waitForTimeout(800);
+  await U.getByRole('link', { name: 'Open report' }).click(); await U.waitForTimeout(1500);
   await btn(U, 'Edit details').click(); await dlg(U).getByLabel('Storeys').or(dlg(U).getByLabel('Number of storeys')).first().fill('6'); await dlg(U).getByRole('button', { name: 'Save', exact: true }).click(); await U.waitForFunction(() => !document.querySelector('dialog[open]'));
   await U.waitForTimeout(1500);
   ok('a customer can edit the details of their own report', /Storeys\s*6/.test(await text(U)), (await text(U)).slice(0, 800));

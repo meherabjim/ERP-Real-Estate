@@ -74,23 +74,25 @@ function Report({ data }: { data: Data }) {
   const open = questions.filter((q) => !q.answer).length;
   const both = (bn: string, en: string) => (lang === 'en' ? en || bn : bn);
   const asked = (text: string) => questions.some((q) => q.question === text);
-  const facts: [string, string][] = [
+  // null: the report does not say.
+  const facts: [string, string | null][] = [
     report.project_id
       ? [tr('প্রকল্প', 'Project'), typed(projects.find((p) => p.id === report.project_id)?.name) || '—']
       : [tr('জমির ঠিকানা', 'Site address'), report.site_name],
-    [tr('মাটি পরীক্ষার প্রতিষ্ঠান', 'Soil consultant'), report.consultant || '—'],
-    [tr('প্রকৌশলী', 'Engineer'), report.engineer_name || '—'],
-    [tr('লাইসেন্স নম্বর', 'Licence number'), report.license_no || '—'],
-    [tr('রিপোর্টের তারিখ', 'Report date'), formatDate(report.report_date)],
-    [tr('কত তলার জন্য', 'Storeys'), report.storeys ? String(report.storeys) : '—'],
-    [tr('টেবিলে ধরা নিরাপত্তা গুণক', 'Safety factor in the tables'), report.fs_used === null ? '—' : String(report.fs_used)],
+    [tr('মাটি পরীক্ষার প্রতিষ্ঠান', 'Soil consultant'), report.consultant || null],
+    [tr('প্রকৌশলী', 'Engineer'), report.engineer_name || null],
+    [tr('লাইসেন্স নম্বর', 'Licence number'), report.license_no || null],
+    [tr('রিপোর্টের তারিখ', 'Report date'), report.report_date ? formatDate(report.report_date) : null],
+    [tr('কত তলার জন্য', 'Storeys'), report.storeys ? String(report.storeys) : null],
+    [tr('টেবিলে ধরা নিরাপত্তা গুণক', 'Safety factor in the tables'), report.fs_used === null ? null : String(report.fs_used)],
     [tr('রিপোর্টে লেখা (কাদা / বালি)', 'Stated factor (clay / sand)'), `${report.fs_clay ?? '—'} / ${report.fs_sand ?? '—'}`],
   ];
 
   return (
     <div className="space-y-5">
-      <Link to="/soil" className="no-print inline-flex min-h-9 items-center gap-1.5 text-sm text-accent hover:underline">
-        <ArrowLeft size={16} aria-hidden />{tr('সব মাটির রিপোর্ট', 'All soil reports')}
+      {/* A report without a project belongs to one estimate. */}
+      <Link to={report.project_id ? '/soil' : '/estimates'} className="no-print inline-flex min-h-9 items-center gap-1.5 text-sm text-accent hover:underline">
+        <ArrowLeft size={16} aria-hidden />{report.project_id ? tr('সব মাটির রিপোর্ট', 'All soil reports') : tr('সব এস্টিমেট', 'All estimates')}
       </Link>
       <PageHeader title={both(report.title, report.title_en)} subtitle={report.ref_no}>
         {(staff || own) && (
@@ -107,7 +109,12 @@ function Report({ data }: { data: Data }) {
 
       <Card title={tr('রিপোর্টের তথ্য', 'Report details')} action={<SignatureBadge report={report} />}>
         <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          {facts.map(([name, value]) => <div key={name}><dt className="text-muted">{name}</dt><dd className="font-medium">{value}</dd></div>)}
+          {facts.map(([name, value]) => (
+            <div key={name}>
+              <dt className="text-muted">{name}</dt>
+              <dd className={value === null ? 'text-muted' : 'font-medium'}>{value ?? tr('রিপোর্টে লেখা নেই', 'Not in the report')}</dd>
+            </div>
+          ))}
         </dl>
         {report.signature_status === 'signed' && (
           <p className="mt-3 text-sm">{tr('গ্রহণের তারিখ', 'Accepted on')}: {formatDate(report.checked_at)} · {report.check_note}</p>

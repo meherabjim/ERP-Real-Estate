@@ -41,6 +41,13 @@ describe.skipIf(!DIR || !existsSync(`${DIR}/${REPORTS[0][0]}`))('reading soil re
         expect(order(b.capacities)).toEqual(order(wb.capacities));
         expect(b.layers.map((l) => l.thickness_m)).toEqual(wb.layers.map((l) => l.thickness_m));
       });
+      // The firm, the site and the summary of work. Names are not written here, only their shape.
+      expect(got.facts.consultant).toMatch(/^[A-Z][a-z]+ Soil [A-Z][a-z]+$/);
+      expect(g.consultant).toBe(got.facts.consultant);
+      expect(got.facts.site).toMatch(/Dhaka/);
+      expect(got.facts.lab_status).toEqual({
+        grain_size: 'done', atterberg: 'not_done', specific_gravity: 'done', ucs: 'done', consolidation: 'done', direct_shear: 'done',
+      });
     }, 120000);
   }
 });
