@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
 const [base] = process.argv.slice(2);
-if (!base || /:517[3-6]/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
+if (!base || /:517[3-6]\b/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
 const SHOTS = process.env.SHOTS ?? 'browser-results';
 mkdirSync(SHOTS, { recursive: true });
 const b = await chromium.launch({ channel: 'msedge', headless: true });
@@ -74,9 +74,12 @@ const at = (tab) => `construction/${project}?tab=${tab}`;
 await group('an empty real site shows what to do first', async () => {
   await enter(A, base);
   const t = await main(A);
-  ok('the dashboard lists five first steps, with no staff', t.includes('Get started') && t.includes('0 of 5 done') && !t.includes('Set up staff') && t.includes('Add your first project') && t.includes('Make a building estimate'), t);
-  ok('every step opens its page', await A.locator('main ol a').count() >= 5);
-  await A.screenshot({ path: `${SHOTS}/first-steps.png`, fullPage: true });
+  ok('the dashboard has no first-steps list and no land and shares', !t.includes('Get started') && !/land and shares/i.test(t), t);
+  ok('it asks for the first project', t.includes('There are no records yet') && t.includes('New project'), t);
+  await A.locator('main').getByRole('link', { name: 'New project' }).first().click(); await A.waitForTimeout(1200);
+  ok('"New project" opens the form at once', (await dlg(A).innerText()).includes('Project name in Bangla'));
+  await dlg(A).getByRole('button', { name: /Close|Cancel/ }).first().click();
+  await A.screenshot({ path: `${SHOTS}/empty-dashboard.png`, fullPage: true });
 });
 
 await group('setting up people and a project', async () => {
@@ -312,8 +315,8 @@ await group('Bangla on a phone, in dark mode', async () => {
   };
   await check('home'); await P.screenshot({ path: `${SHOTS}/phone-home.png`, fullPage: true });
   await go(P, 'property'); await check('property'); await P.screenshot({ path: `${SHOTS}/phone-property.png`, fullPage: true });
-  // The project's bills tab, opened from the construction list (no bill may be waiting by now).
-  await go(P, 'construction'); await P.locator('main a.card').first().click(); await P.waitForTimeout(1800);
+  // The project's bills tab, opened from its project (no bill may be waiting by now).
+  await go(P, 'projects'); await P.locator('main a[href*="/construction/"]').first().click(); await P.waitForTimeout(1800);
   await P.evaluate(() => { location.hash = `${location.hash.split('?')[0]}?tab=bills`; }); await P.waitForTimeout(1800);
   await check('bills'); await P.screenshot({ path: `${SHOTS}/phone-bills.png`, fullPage: true });
   for (const tab of ['requests', 'plan']) {

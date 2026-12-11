@@ -2,54 +2,48 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, Banknote, Bell, Building, CheckCircle2, Circle, ClipboardCheck, FilePlus2, FileText, FolderPlus, Gavel, HardHat,
-  MapPin, Receipt, ReceiptText, ShoppingCart, Store, TriangleAlert, Users, Wallet, type LucideIcon,
+  ArrowRight, Banknote, Bell, Building, ClipboardCheck, FilePlus2, FileText, FolderKanban, FolderPlus, Gavel, HardHat,
+  MapPin, Receipt, ReceiptText, ShoppingCart, TriangleAlert, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { ProgressBar } from '../components/build';
 import { Badge, Card, Empty, Loading, Notice, Ready } from '../components/ui';
 import { useApp, useData } from '../context/App';
-import { BUILD_STATUS, GATES, type BuildPlan, type ProjectProgress } from '../lib/build';
-import { useCompany } from '../lib/company';
-import { formatDateTime, formatMoney, formatNumber } from '../lib/format';
-import { QUEUES, type Booking, type Note, type Overview, type Project, type Summary, type Trends } from '../lib/models';
+import { BUILD_STATUS, GATES, PHASES, phaseOf, type BuildPlan, type Phase, type ProjectProgress } from '../lib/build';
+import { formatDateTime, formatMoney, formatNumber, today } from '../lib/format';
+import { QUEUES, type Note, type Overview, type Project, type Summary, type Trends } from '../lib/models';
 
 const MonthChart = lazy(() => import('../components/MonthChart'));
 
-/** `showSteps` is false in the test version, where nobody should enter real information. */
-export default function AdminHome({ showSteps }: { showSteps: boolean }) {
+export default function AdminHome() {
   const { tr, pair } = useApp();
   const result = useData('summary', async (b) => {
-    const [summary, overview, trends, bookings, flats] = await Promise.all([
+    const [summary, overview, trends, flats] = await Promise.all([
       b.rpc<Summary>('admin_summary'), b.rpc<Overview>('admin_overview'), b.rpc<Trends>('admin_trends'),
-      b.select<Booking>('offer_bookings', { eq: { status: 'requested' }, order: 'created_at' }),
       b.select('flat_requests', { eq: { status: 'requested' } }),
     ]);
-    return { summary, overview, trends, bookings, flats: flats.length };
+    return { summary, overview, trends, flats: flats.length };
   });
   return (
     <Ready result={result}>
-      {({ summary: s, overview: o, trends: t, bookings, flats }) => {
+      {({ summary: s, overview: o, trends: t, flats }) => {
         const work: [LucideIcon, string, number, string][] = [
           [FilePlus2, pair(QUEUES.new_applications), s.queues.new_applications, '/applications?show=new_applications'],
           [FileText, pair(QUEUES.document_review), s.queues.document_review, '/applications?show=document_review'],
           [MapPin, pair(QUEUES.site_visit), s.queues.site_visit, '/applications?show=site_visit'],
           [Gavel, tr('চূড়ান্ত সিদ্ধান্ত', 'Final decision'), s.queues.approval, '/applications?show=site_visit'],
-          // Bookings, requests and bills open the place with the oldest one.
+          // Requests and bills open the place with the oldest one.
           [Building, tr('ফ্ল্যাটের আবেদন', 'Flat applications'), flats, '/property'],
-          [Store, tr('বুকিং ও বিনিয়োগের অনুমোদন', 'Booking and investment approval'), bookings.length, bookings.length ? `/market/${bookings[0].offer_id}` : '/market'],
           [ClipboardCheck, tr('পেমেন্ট অনুমোদন', 'Payment approval'), s.queues.payment_approval, '/payments?tab=work'],
           [Banknote, pair(QUEUES.payment_verification), s.queues.payment_verification, '/payments?tab=work'],
-          [ShoppingCart, tr('কেনার অনুমোদন', 'Purchase requests'), o.requests, o.request_project ? `/construction/${o.request_project}?tab=requests` : '/construction'],
-          [Receipt, tr('ঠিকাদারের বিল', 'Contractor bills'), o.bills, o.bill_project ? `/construction/${o.bill_project}?tab=bills` : '/construction'],
+          [ShoppingCart, tr('কেনার অনুমোদন', 'Purchase requests'), o.requests, o.request_project ? `/construction/${o.request_project}?tab=requests` : '/projects'],
+          [Receipt, tr('ঠিকাদারের বিল', 'Contractor bills'), o.bills, o.bill_project ? `/construction/${o.bill_project}?tab=bills` : '/projects'],
         ];
         const waiting = work.reduce((a, w) => a + w[2], 0);
-        const building = o.running + o.finished > 0;
         const hasCollected = t.months.some((m) => m.collected !== 0);
         const hasSpent = t.months.some((m) => m.spent !== 0);
         const now = t.months[t.months.length - 1];
         return (
           <>
-            {showSteps && <FirstSteps projects={s.projects} building={building} units={o.units} />}
             {s.queues.gateway_review > 0 && (
               <Notice tone="bad">
                 {tr(
@@ -68,7 +62,7 @@ export default function AdminHome({ showSteps }: { showSteps: boolean }) {
                 note={t.soon.amount > 0
                   ? tr(`আজ থেকে 30 দিনের মধ্যে জমার কথা ${formatMoney(t.soon.amount)}`, `${formatMoney(t.soon.amount)} due within 30 days`)
                   : tr(`মোট বাকি ${formatMoney(s.outstanding)}`, `${formatMoney(s.outstanding)} outstanding in total`)} />
-              <Figure icon={HardHat} name={tr('এই মাসে নির্মাণের খরচ', 'Construction cost this month')} value={formatMoney(o.spent_month)} to="/construction"
+              <Figure icon={HardHat} name={tr('এই মাসে নির্মাণের খরচ', 'Construction cost this month')} value={formatMoney(o.spent_month)} to="/projects"
                 note={tr(`সাপ্লায়ারের পাওনা ${formatMoney(o.owed)}`, `${formatMoney(o.owed)} owed to suppliers`)} />
               <Figure icon={Users} name={tr('গ্রাহক', 'Customers')} value={formatNumber(t.customers)} to="/customers"
                 note={tr(`এই মাসে নতুন ${formatNumber(t.new_customers)} জন`, `${formatNumber(t.new_customers)} new this month`)} />
@@ -104,9 +98,9 @@ export default function AdminHome({ showSteps }: { showSteps: boolean }) {
                     {hasSpent && <Trend title={tr('মাসে মাসে নির্মাণের খরচ', 'Construction cost by month')} rows={t.months} />}
                   </div>
                 )}
-                {building && <ConstructionWork overview={o} trends={t} />}
+                {s.projects > 0 && <ProjectsAtWork overview={o} trends={t} />}
                 {s.applications > 0 && <Applications summary={s} />}
-                {!building && s.applications === 0 && !hasCollected && <Start />}
+                {s.projects === 0 && s.applications === 0 && !hasCollected && <Start />}
               </div>
 
               <div className="min-w-0 space-y-5 xl:col-start-2">
@@ -154,42 +148,6 @@ function Trend({ title, rows }: { title: string; rows: { month: string; spent: n
   );
 }
 
-/** Short first steps. They disappear once they are all done. */
-function FirstSteps({ projects, building, units }: { projects: number; building: boolean; units: number }) {
-  const { tr } = useApp();
-  const company = useCompany();
-  const estimates = useData('first-steps', (b) => b.select('estimates', { limit: 1 })).data;
-  if (!estimates) return null;
-  const steps: [string, string, boolean][] = [
-    [tr('কোম্পানির তথ্য দিন', 'Add the company details'), '/config?page=company_profile', company.ready],
-    [tr('প্রথম প্রকল্প যোগ করুন', 'Add your first project'), '/projects', projects > 0],
-    [tr('ভবনের এস্টিমেট করুন', 'Make a building estimate'), '/estimates/new', estimates.length > 0],
-    [tr('নির্মাণের হিসাব শুরু করুন', 'Start construction records'), '/construction', building],
-    [tr('ফ্ল্যাট বা দোকান যোগ করুন', 'Add a flat or shop'), '/property', units > 0],
-  ];
-  const done = steps.filter((s) => s[2]).length;
-  if (done === steps.length) return null;
-  return (
-    <Card
-      title={tr('শুরু করুন', 'Get started')} subtitle={tr(`${steps.length}টির মধ্যে ${done}টি হয়েছে`, `${done} of ${steps.length} done`)}
-    >
-      <div className="mb-4 h-2 rounded-full bg-sunken" role="progressbar" aria-label={tr('শুরুর কাজের অগ্রগতি', 'First steps done')} aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}>
-        <div className="h-full rounded-full bg-good" style={{ width: `${(done / steps.length) * 100}%` }} />
-      </div>
-      <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {steps.map(([name, to, ok]) => (
-          <li key={to}>
-            <Link to={to} className={`flex min-h-12 items-center gap-3 rounded-xl border border-line px-3 text-sm font-medium hover:border-accent ${ok ? 'text-muted' : ''}`}>
-              {ok ? <CheckCircle2 size={20} className="shrink-0 text-good" aria-label={tr('হয়েছে', 'Done')} /> : <Circle size={20} className="shrink-0 text-muted" aria-label={tr('বাকি', 'To do')} />}
-              <span className="flex-1">{name}</span>{!ok && <ArrowRight size={16} aria-hidden />}
-            </Link>
-          </li>
-        ))}
-      </ol>
-    </Card>
-  );
-}
-
 /** Shown instead of empty charts. */
 function Start() {
   const { tr } = useApp();
@@ -205,27 +163,43 @@ function Start() {
   );
 }
 
-/** Projects that are not finished: progress, spending against the budget, and the next step to sign. */
-function ConstructionWork({ overview: o, trends }: { overview: Overview; trends: Trends }) {
+/** Every project by where it is, then the ones being built: progress, spending against the budget, and the next step to sign. */
+function ProjectsAtWork({ overview: o, trends }: { overview: Overview; trends: Trends }) {
   const { tr, pair, lang } = useApp();
   const result = useData('home-building', async (b) => {
     const [plans, projects, progress, signs] = await Promise.all([
       b.rpc<BuildPlan[]>('my_builds'), b.select<Project>('projects'), b.rpc<ProjectProgress[]>('project_progress'),
       b.select<{ project_id: string; gate: string }>('build_gate_signs'),
     ]);
-    return plans.filter((p) => p.status !== 'finished').map((p) => ({
+    const phases = projects.map((p) => phaseOf(progress.find((x) => x.project_id === p.id), today()));
+    const count = (x: Phase) => phases.filter((y) => y === x).length;
+    // Only the ones on site now. Work planned to start later is counted as upcoming above.
+    const rows = plans.filter((p) => phaseOf(progress.find((x) => x.project_id === p.project_id), today()) === 'ongoing').map((p) => ({
       ...p, project: projects.find((x) => x.id === p.project_id), done: progress.find((x) => x.project_id === p.project_id)?.progress ?? 0,
       next: Object.keys(GATES).find((g) => !signs.some((s) => s.project_id === p.project_id && s.gate === g)),
     }));
+    return { rows, counts: { ongoing: count('ongoing'), upcoming: count('upcoming'), finished: count('finished') } };
   });
   return (
     <Card
-      title={tr('নির্মাণের কাজ', 'Construction')}
-      subtitle={[tr(`${o.running}টি চলছে, ${o.finished}টি শেষ`, `${o.running} running, ${o.finished} finished`), tr(`সব প্রকল্পের মোট খরচ ${formatMoney(o.spent)}`, `Total cost, all projects: ${formatMoney(o.spent)}`)].join(' · ')}
-      action={<Link to="/construction" className="btn"><HardHat size={16} aria-hidden />{tr('সব দেখুন', 'View all')}</Link>}
+      title={tr('প্রকল্প ও নির্মাণ', 'Projects and construction')}
+      subtitle={tr(`সব প্রকল্পের মোট খরচ ${formatMoney(o.spent)}`, `Total cost, all projects: ${formatMoney(o.spent)}`)}
+      action={<Link to="/projects" className="btn"><FolderKanban size={16} aria-hidden />{tr('সব দেখুন', 'View all')}</Link>}
     >
       <Ready result={result}>
-        {(rows) => (rows.length === 0 ? <Empty>{tr('এখন কোনো প্রকল্পের কাজ চলছে না।', 'No projects are being built now.')}</Empty> : (
+        {({ rows, counts }) => (
+          <>
+          <ul className="mb-4 grid grid-cols-3 gap-3" aria-label={tr('প্রকল্প কোন অবস্থায়', 'Projects by stage')}>
+            {(['ongoing', 'upcoming', 'finished'] as const).map((x) => (
+              <li key={x}>
+                <Link to={`/projects?show=${x}`} className="block rounded-xl bg-sunken p-3 hover:bg-accent-soft">
+                  <span className="block text-sm text-muted">{pair(PHASES[x])}</span>
+                  <b className="text-xl font-bold">{formatNumber(counts[x])}</b>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {rows.length === 0 ? <Empty>{tr('এখন কোনো প্রকল্পের কাজ চলছে না।', 'No projects are being built now.')}</Empty> : (
           <ul className="grid gap-4 lg:grid-cols-2">
             {rows.map((p) => {
               const money = trends.projects.find((x) => x.project_id === p.project_id) ?? { budget: 0, spent: 0 };
@@ -251,7 +225,9 @@ function ConstructionWork({ overview: o, trends }: { overview: Overview; trends:
               );
             })}
           </ul>
-        ))}
+          )}
+          </>
+        )}
       </Ready>
     </Card>
   );

@@ -60,7 +60,7 @@ await group('a customer in another browser', async () => {
   await U.locator('form input[type=checkbox]').check(); await U.locator('form button[type=submit]').click();
   await agree(U); await U.waitForSelector('[data-app=site]'); await U.waitForTimeout(1500);
   const t = await text(U);
-  ok('the customer page has everything a customer can do, all in English', ['Apply to sell land', 'Buy a flat', 'Rent a flat', 'Invest in a project', 'Building estimate', 'Make a payment', 'All my applications', 'My estimates', 'How to buy', 'Common questions'].every((x) => t.includes(x)) && !bangla(t) && !DEMO.test(t), bangla(t) || t.match(DEMO)?.[0] || t);
+  ok('the customer page has everything a customer can do, all in English', ['Apply to sell land', 'Buy a flat', 'Rent a flat', 'Building estimate', 'Make a payment', 'All my applications', 'My estimates', 'How to buy', 'Common questions'].every((x) => t.includes(x)) && !bangla(t) && !DEMO.test(t), bangla(t) || t.match(DEMO)?.[0] || t);
   ok('it has a navbar, a footer and a clear log out button', await U.locator('header nav').count() > 0 && await U.locator('footer').count() === 1 && await btn(U, 'Log out').first().isVisible());
   await U.screenshot({ path: 'sf-user.png', fullPage: true });
   for (const r of ['users', 'config', 'audit', 'messages']) { await go(U, r); ok(`a customer cannot open ${r}`, (await text(U)).includes('do not have access')); }
@@ -69,7 +69,7 @@ await group('a customer in another browser', async () => {
 });
 await group('one database, and the admin can change the site', async () => {
   await go(A, 'users'); ok('the admin sees the customer from the other browser', (await A.locator('main').innerText()).includes('Karim Uddin'), await A.locator('main').innerText());
-  await go(A, 'config?page=site_content'); await A.getByRole('button', { name: /Buy land and project shares.*: edit/ }).click();
+  await go(A, 'config?page=site_content'); await A.getByRole('button', { name: /From land to building, every project in one place.*: edit/ }).click();
   await dlg(A).getByLabel('Title (English)').fill('বাংলা লেখা'); await dlg(A).getByRole('button', { name: 'Save', exact: true }).click(); await A.waitForTimeout(400);
   ok('Bangla in an English box is refused', (await dlg(A).innerText()).includes('Use English letters in the English boxes'));
   await dlg(A).getByLabel('Title (English)').fill('Homes and land you can check'); await save(A);
@@ -140,7 +140,7 @@ await group('the admin sets a password, and the button stops opening the account
   await A.fill('#auth-user', 'owner@example.com'); await A.fill('#auth-password', 'owner-pass-123'); await A.locator('form button[type=submit]').click(); await A.waitForSelector('[data-app=office]');
   ok('the admin can log in with the new details', true);
   let dirty = '';
-  for (const r of ['', 'market', 'applications', 'customers', 'projects', 'soil', 'estimates', 'estimates/new', 'payments', 'reports', 'users', 'config', 'config?page=site_content', 'config?page=site_images', 'config?page=legal_documents', 'config?page=rates', 'config?page=payment_items', 'config?page=app_settings', 'audit', 'profile', 'messages', 'notifications']) {
+  for (const r of ['', 'applications', 'customers', 'projects', 'soil', 'estimates', 'estimates/new', 'payments', 'reports', 'users', 'config', 'config?page=site_content', 'config?page=site_images', 'config?page=legal_documents', 'config?page=rates', 'config?page=payment_items', 'config?page=app_settings', 'audit', 'profile', 'messages', 'notifications']) {
     await go(A, r); await A.waitForTimeout(700); const t = await text(A);
     if (DEMO.test(t)) dirty += ` ${r}: "${t.match(DEMO)[0]}"`;
     if (bangla(t)) dirty += ` ${r}: ${bangla(t).slice(0, 120)}`;

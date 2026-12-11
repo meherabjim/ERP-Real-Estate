@@ -1,0 +1,140 @@
+/**
+ * An estimate of only what the user wants (switches for the lift, generator, electrical work, water and sanitary work,
+ * finishes and the boundary wall), and footings for a small building without a soil report.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { openDatabase, setUpDatabase } from '../src/backend/localDb';
+import { calculateEstimate, type Inputs } from '../src/estimator/calc';
+import { assumedPileChoices, frameOnly, planFromReport } from '../src/estimator/design';
+import { FIELDS } from '../src/estimator/fields';
+import { footingDetail, footingSize } from '../src/estimator/piling';
+import { costName, notIncluded } from '../src/estimator/tables';
+import { sqlFiles } from './helpers';
+
+let base: Inputs;
+beforeAll(() => {
+  base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true }; // everything ticked, as these checks were written
+});
+
+const noReport = (extra: Inputs): Inputs => {
+  const i = { ...base, ...extra };
+  return { ...i, ...frameOnly(i) };
+};
+const rows = (i: Inputs) => calculateEstimate(i).cost.works.rows.map((r) => r.id);
+
+describe('what to include', () => {
+  it('starts a new estimate with electrical, water, finishes and the boundary wall left out', () => {
+    for (const k of ['withElectrical', 'withWater', 'withFinishes', 'withBoundary']) expect(FIELDS.find((f) => f.key === k)!.value, k).toBe(false);
+    expect(FIELDS.find((f) => f.key === 'pileWithoutTest')!.value).toBe(false);
+  });
+
+  it('with everything ticked, has a lift and generator from 6 floors', () => {
+    const six = { ...base, floors: 6, units: 2, pileCount: 0, capConcrete: 0 };
+    expect(rows(six)).toEqual(expect.arrayContaining(['electrical', 'plumbing', 'water', 'septic', 'paint', 'doors', 'lift', 'generator']));
+    expect(rows({ ...six, floors: 5 })).not.toContain('lift');
+    expect(calculateEstimate(six).volumes.concrete.liftWall).toBeGreaterThan(0);
+  });
+
+  it('turns each item off, and lists it as not included', () => {
+    const six = { ...base, floors: 6, units: 2, pileCount: 0, capConcrete: 0, plotKatha: 5 };
+    const all = calculateEstimate(six);
+    const none = calculateEstimate({ ...six, withLift: 'no', withGenerator: 'no', withElectrical: false, withWater: false, withFinishes: false, withBoundary: false, withSubstation: 'no', withFire: 'no' });
+    expect(none.cost.works.rows.map((r) => r.id).sort()).toEqual(['carting', 'earthwork', 'filling', 'roof', 'shuttering']);
+    expect(none.volumes.concrete.liftWall).toBe(0);
+    expect(none.quantities.total.tiles).toBe(0);
+    expect(none.cost.total).toBeLessThan(all.cost.total * 0.8);
+    const text = notIncluded(none, 'en');
+    for (const x of ['lift', 'generator', 'electrical work', 'water and sanitary work', 'finishes', 'boundary wall', 'substation', 'fire system']) expect(text).toContain(x);
+    expect(notIncluded(all, 'en')).not.toContain('Electrical work');
+  });
+
+  it('adds a lift to a small building when asked, and a generator alone', () => {
+    const three = { ...base, floors: 3, pileCount: 0, capConcrete: 0 };
+    expect(rows({ ...three, withLift: 'yes' })).toEqual(expect.arrayContaining(['lift', 'generator']));
+    expect(calculateEstimate({ ...three, withLift: 'yes' }).volumes.concrete.liftWall).toBeGreaterThan(0);
+    expect(rows({ ...three, withGenerator: 'yes' })).toContain('generator');
+    expect(rows({ ...three, withGenerator: 'yes' })).not.toContain('lift');
+  });
+
+  it('opens older estimates, which have no switches, with everything in', () => {
+    const old: Inputs = { ...base, floors: 6, pileCount: 0, capConcrete: 0 };
+    for (const k of ['withLift', 'withGenerator', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary']) delete old[k];
+    expect(calculateEstimate(old).cost.total).toBe(calculateEstimate({ ...base, floors: 6, pileCount: 0, capConcrete: 0 }).cost.total);
+  });
+});
+
+describe('footings without a soil report', () => {
+  it('sizes a footing on the assumed bearing capacity', () => {
+    // 400 kN × 1.1 / 100 kN/m² = 4.4 m², so 2.1 m square (2.098 rounded up to 50 mm); 0.15 + 2.1 / 5 = 0.57, so 0.6 m deep.
+    expect(footingSize(400, 100)).toEqual({ b: 2.1, h: 0.6 });
+    // A small load still gets 1 m and 300 mm.
+    expect(footingSize(20, 100)).toEqual({ b: 1, h: 0.35 });
+  });
+
+  it('puts a one-floor village house on footings, priced in full', () => {
+    const i = noReport({ floors: 1, units: 1, unitArea: 1200 });
+    const r = calculateEstimate(i);
+    const f = footingDetail(i)!;
+    expect(f.footing).toBe(true);
+    expect(f.caps).toBe(i.columnCount);
+    expect(i.capConcrete).toBeCloseTo(Math.ceil(f.m3 * 10) / 10, 6);
+    expect(r.volumes.concrete.cap).toBeGreaterThan(5);
+    expect(r.quantities.foundation.capSteelKg).toBeGreaterThan(0);
+    expect(costName(r, 'en')).toBe('Estimated building cost, on footings without a soil test');
+    expect(notIncluded(r, 'en')).not.toContain('Piles and pile caps');
+    // Bigger footings with weaker ground.
+    expect(noReport({ floors: 1, units: 1, unitArea: 1200, soilBearing: 50 }).capConcrete).toBeGreaterThan(i.capConcrete);
+  });
+
+  it('gives no footings above 5 floors, or when they would not fit between the columns', () => {
+    expect(noReport({ floors: 6 }).capConcrete).toBe(0);
+    expect(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 100 }).capConcrete).toBe(0);
+    expect(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 300 }).capConcrete).toBeGreaterThan(0);
+    const tall = calculateEstimate(noReport({ floors: 6 }));
+    expect(costName(tall, 'en')).toBe('Estimated building cost, without piles');
+    expect(notIncluded(tall, 'en')).toContain('Piles and pile caps (added once there is a soil report)');
+  });
+
+  it('gives no footings when a soil report is attached but has no pile capacity', () => {
+    const i: Inputs = { ...base, floors: 2 };
+    expect({ ...i, ...frameOnly(i, false) }.capConcrete).toBe(0);
+  });
+});
+
+describe('updating saved estimates', () => {
+  it('adds the switches with everything on, and the assumed bearing capacity', async () => {
+    const names = readdirSync(new URL('../supabase/migrations', import.meta.url)).sort();
+    const split = names.findIndex((n) => n.includes('003600'));
+    const pg = await openDatabase();
+    await setUpDatabase(pg, { ...sqlFiles, migrations: sqlFiles.migrations.slice(0, split) }, false);
+    await pg.exec(`insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-4000-8000-000000000001', 'old@x.local', '{}')`);
+    await pg.exec(`insert into public.estimates (name, inputs, created_by)
+      select 'Old', jsonb_object_agg(i.key, coalesce(to_jsonb(r.value), i.default_value)), '00000000-0000-4000-8000-000000000001'
+      from public.estimator_inputs i left join public.rates r on r.key = i.rate_key`);
+    const before = (await pg.query<{ inputs: Inputs }>('select inputs from public.estimates')).rows[0].inputs;
+    await pg.exec(readFileSync(new URL(`../supabase/migrations/${names[split]}`, import.meta.url), 'utf8'));
+    const { rows: [e] } = await pg.query<{ inputs: Inputs; missing: number }>(`select inputs,
+      (select count(*)::int from public.estimator_inputs i where not e.inputs ? i.key) as missing from public.estimates e`);
+    expect(e.missing).toBe(0);
+    expect(e.inputs).toMatchObject({ withLift: 'auto', withGenerator: 'auto', withElectrical: true, withWater: true, withFinishes: true, withBoundary: true, soilBearing: 100, footingLoad: null });
+    expect(calculateEstimate(e.inputs).cost.total).toBe(calculateEstimate(before).cost.total);
+    await pg.close();
+  }, 60000);
+});
+
+describe('piles without a soil report', () => {
+  it('sizes piles on the assumed friction only when asked, even for 1 floor', () => {
+    const one = { ...base, floors: 1, pileWithoutTest: true };
+    // 15 kN/m² × π × 0.508 m × 18.3 m = 438 kN, nothing for the tip.
+    expect(assumedPileChoices(one).find((c) => c.pileDia === 0.508 && c.pileLength === 18.3)!.capacity!.strict_kn).toBe(438);
+    const plan = planFromReport(one, assumedPileChoices(one))!;
+    expect(plan.patch.pileCount).toBeGreaterThan(0);
+    const piled = calculateEstimate({ ...one, ...plan.patch });
+    expect(piled.quantities.foundation.pile).toBeTruthy();
+    // A higher friction gives fewer or the same piles, and is not doubled by a load test.
+    const firm = planFromReport({ ...one, pileFriction: 40 }, assumedPileChoices({ ...one, pileFriction: 40 }))!;
+    expect(firm.perPileKn).toBeGreaterThanOrEqual(plan.perPileKn);
+    expect(planFromReport({ ...one, pileLoadTest: true }, assumedPileChoices(one))!.perPileKn).toBe(plan.perPileKn);
+  });
+});

@@ -172,9 +172,8 @@ await step('config', async () => {
   await btn('Plot area: edit').click(); await dlg().getByLabel('Plot area').fill('5'); await saveDlg(); await btn('Plot area: edit').click(); await dlg().getByLabel('Plot area').fill(''); await saveDlg();
   ok('a default can be cleared', (await main()).includes('Empty'));
 
-  await go('config?page=app_settings'); await p.getByRole('switch', { name: 'Online payments by investors' }).click(); await wait(800);
-  ok('rule switched on', await p.getByRole('switch', { name: 'Online payments by investors' }).getAttribute('aria-checked') === 'true');
-  await p.getByRole('switch', { name: 'Online payments by investors' }).click(); await wait(800);
+  await go('config?page=app_settings');
+  ok('the payment rule for investors is gone with land and shares', await p.getByRole('switch', { name: /investors/i }).count() === 0);
   ok('the phone rule is gone, since a phone number is always needed', await p.getByRole('switch', { name: /Landowners must verify/ }).count() === 0);
   await p.getByLabel('Payment approved: Email').check(); await btn('Save').click(); await wait(800); await go(''); await go('config?page=app_settings');
   ok('message choice saved', await p.getByLabel('Payment approved: Email').isChecked() && await p.getByLabel('Application returned: SMS').isChecked());
@@ -200,8 +199,8 @@ await step('estimate', async () => {
   // The columns, piles and caps are worked out by the app, so they are not asked for.
   ok('the foundation is worked out, not asked for', await p.locator('#est-pileCount').count() === 0 && await p.locator('#est-columnCount').count() === 0 && (await main()).includes('Foundation and frame'));
   const one = await total();
-  // Without a soil report there are no piles or pile caps in the cost.
-  ok('without a soil report, no piles are worked out or costed', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('Worked out once there is a soil report') && one.includes('without piling'), one);
+  // Without a soil report there are no piles; a small building is costed on footings sized on an assumed bearing.
+  ok('without a soil report, no piles are worked out, and a small building is costed on footings', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('one under each column') && one.includes('on footings without a soil test'), one);
   await btn('Save').click(); await wait(700); ok('name is needed', (await toast()).includes('Enter a name'));
   await p.fill('#est-name', 'My house'); await p.fill('#est-slabThickness', '0.9'); await btn('Save').click(); await wait(500);
   ok('wrong value is named and focused', (await toast()).includes('Must be between 0.1 and 0.2') && await p.evaluate(() => document.activeElement.id) === 'est-slabThickness');

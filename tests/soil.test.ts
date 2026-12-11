@@ -373,13 +373,14 @@ describe('load and brick checks', () => {
   it('16 piles cannot carry even the concrete and walls of 10 floors', async () => {
     const cap = await capacity(sampleId);
     const sixteen = { pileCount: 16 };
-    const ten = { ...base, ...sixteen, floors: 10, openingArea: 0 }; // solid walls, as in the hand calculation
+    const ten = { ...base, ...sixteen, floors: 10, openingArea: 0, noGround: true, stairCount: 0 }; // solid walls and no stairs, as in the hand calculation
     const r = calculateEstimate(ten);
-    expect(ownWeight(r)).toBeCloseTo(23586, 0); // hand calculation
-    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 91 });
+    // Hand calculation, 23,586 kN, with the lift walls a 10-floor building has: 8.7 m x 0.2 m x (3 m + 0.15 m of the pit) a floor.
+    expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24, 0);
+    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 96 }); // 91 without the lift walls
     // 3,000 sq ft x 10 floors is 2,787.09 m2. With 2 kN/m2 for people and 1 for finishes, that adds 8,361 kN.
     expect(floorLoad(ten, r)).toBeCloseTo(8361.27, 1);
-    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 123 }); // 31,947 / 261.5
+    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 128 }); // 33,263 / 261.5
     // A larger load from the engineer is used instead, and one below the building's own weight is pointed out.
     expect(pileCheck({ ...ten, buildingLoad: 1e6 }, r, cap).load).toBe(1e6);
     expect(pileCheck({ ...ten, buildingLoad: 100 }, r, cap).loadTooLow).toBe(true);

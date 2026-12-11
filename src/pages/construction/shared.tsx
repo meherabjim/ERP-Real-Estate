@@ -19,6 +19,8 @@ export type Dialog =
   | { kind: 'cost' | 'usage' | 'diary' | 'payment'; key: string }
   | { kind: 'supplier'; supplier: Supplier | null }
   | { kind: 'reverse'; entry: 'cost' | 'usage' | 'payment' | 'diary'; id: string; name: string }
+  | { kind: 'test'; key: string }
+  | { kind: 'cancel_test'; id: string; name: string }
   | { kind: 'gate'; gate: string }
   | { kind: 'stage'; stage: BuildStage | null }
   | { kind: 'plan' | 'planned' | 'team' | 'limit' | 'close' };

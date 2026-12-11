@@ -25,11 +25,8 @@ const SoilReportPage = lazy(() => import('./pages/SoilReportPage'));
 const Construction = lazy(() => import('./pages/Construction'));
 const ConstructionPage = lazy(() => import('./pages/ConstructionPage'));
 const Setup = lazy(() => import('./pages/Setup'));
-const Market = lazy(() => import('./pages/Market'));
-const OfferPage = lazy(() => import('./pages/OfferPage'));
 const Flats = lazy(() => import('./pages/Flats'));
 const Property = lazy(() => import('./pages/Property'));
-const Portfolio = lazy(() => import('./pages/Portfolio'));
 const UsersPage = lazy(() => import('./pages/Users'));
 const Customers = lazy(() => import('./pages/UserDashboards'));
 const Config = lazy(() => import('./pages/Config'));
@@ -97,11 +94,11 @@ export default function App() {
           <Suspense fallback={<Loading />}>
             <Routes>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/market" element={<Market />} />
-              <Route path="/market/:id" element={<OfferPage />} />
               <Route path="/flats" element={<Flats />} />
+              {/* Land and shares were removed. Old links open the projects and the dashboard instead. */}
+              <Route path="/market/*" element={<Navigate to="/projects" replace />} />
+              <Route path="/portfolio" element={<Navigate to="/" replace />} />
               {(admin || !staff) && <Route path="/property" element={<Property />} />}
-              {!staff && <Route path="/portfolio" element={<Portfolio />} />}
               {land && <Route path="/applications" element={<Applications />} />}
               {land && <Route path="/applications/:id" element={<ApplicationPage />} />}
 
@@ -109,7 +106,8 @@ export default function App() {
               {estimates && <Route path="/estimates/:id" element={<EstimatePage />} />}
               {estimates && <Route path="/soil" element={<SoilReports />} />}
               {estimates && <Route path="/soil/:id" element={<SoilReportPage />} />}
-              {staff && estimates && <Route path="/construction" element={<Construction />} />}
+              {/* The admin sees every project and its construction on one page. Staff see only the projects they work on. */}
+              {staff && estimates && <Route path="/construction" element={admin ? <Navigate to="/projects" replace /> : <Construction />} />}
               {staff && estimates && <Route path="/construction/:id" element={<ConstructionPage />} />}
               <Route path="/projects" element={<Projects />} />
               <Route path="/payments" element={<Payments />} />

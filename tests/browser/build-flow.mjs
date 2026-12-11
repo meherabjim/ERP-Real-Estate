@@ -7,7 +7,7 @@ for (const u of process.argv.slice(2)) if (/:517[3-5]\b/.test(u)) throw new Erro
 makeFolder(process.env.SHOTS ?? 'browser-results', { recursive: true });
 chdir(process.env.SHOTS ?? 'browser-results'); // screenshots and PDFs are saved here
 const [base] = process.argv.slice(2);
-if (!base || /:517[3-6]/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
+if (!base || /:517[3-6]\b/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
 const b = await chromium.launch({ channel: 'msedge', headless: true });
 let fails = 0; const problems = [];
 const ok = (n, c, x = '') => { if (!c) fails += 1; console.log(`${c ? 'PASS' : 'FAIL'} ${n} ${c ? '' : String(x).replace(/\s+/g, ' ').slice(0, 600)}`); };
@@ -46,8 +46,11 @@ await group('starting a project', async () => {
   ok('the real site does not show the showcase notice', !/Showcase:|made-up/i.test(await text(A)));
   await go(A, 'projects'); await btn(A, 'New project').click();
   await field(A, 'Project name in Bangla').fill('পরীক্ষা ভবন'); await field(A, 'Project name in English').fill('Trial building'); await save(A);
-  await A.locator('aside').getByRole('link', { name: 'Construction', exact: true }).click(); await A.waitForTimeout(1200);
-  await btn(A, 'Trial building: start').click(); await field(A, 'Start date').fill(day(-60)); await field(A, 'Planned end date').fill(day(1400)); await save(A);
+  ok('the menu has one place for projects and construction', await A.locator('aside').getByRole('link', { name: 'Projects and construction' }).count() === 1
+    && await A.locator('aside').getByRole('link', { name: 'Construction', exact: true }).count() === 0);
+  ok('a new project is upcoming until construction starts', (await main(A)).includes('Upcoming (1)'));
+  await A.screenshot({ path: 'bf-projects.png', fullPage: true });
+  await btn(A, 'Start construction').click(); await field(A, 'Start date').fill(day(-60)); await field(A, 'Planned end date').fill(day(1400)); await save(A);
   const t = await main(A);
   ok('the plan has ten steps and eight stages', GATES.every((g) => t.includes(g)) && t.includes('Foundation and ground floor') && t.includes('Final checks and handover'), t);
   ok('only the first step can be signed', await btn(A, 'Record sign-off').count() === 1);
@@ -139,6 +142,19 @@ await group('reports', async () => {
   await btn(A, 'Add an entry').click(); await dlg(A).getByRole('button', { name: /^A purchase or cost/ }).click(); await field(A, 'Date').fill(end); await field(A, 'Category').selectOption('material'); await field(A, 'What it was for').selectOption('cement');
   await field(A, 'Quantity').fill('1'); await field(A, 'Price for each unit').fill('1'); await refused(A, 'This date is closed', 'nothing can be added to a closed month'); await A.keyboard.press('Escape'); await closed(A);
 });
+await group('the dashboard and the projects page show the project', async () => {
+  await go(A, ''); await A.waitForTimeout(1500);
+  let t = await main(A);
+  ok('the dashboard has a "New project" button and no first steps or land and shares', t.includes('New project') && !t.includes('Get started') && !/land and shares/i.test(t), t.slice(0, 600));
+  ok('it counts the projects by stage', t.includes('Projects and construction') && t.includes('Ongoing') && t.includes('Upcoming') && t.includes('Finished') && t.includes('Trial building'), t);
+  await A.screenshot({ path: 'bf-dashboard.png', fullPage: true });
+  await A.locator('main').getByRole('link', { name: /^Ongoing/ }).first().click(); await A.waitForTimeout(1500);
+  t = await main(A);
+  ok('"Ongoing" opens the projects page with that tab', A.url().includes('show=ongoing') && t.includes('Ongoing (1)') && t.includes('Construction records'), t.slice(0, 600));
+  await go(A, 'market'); ok('an old land and shares link opens the projects', A.url().endsWith('/projects'), A.url());
+  await go(A, 'construction'); ok('the old construction list opens the projects', A.url().endsWith('/projects'), A.url());
+  await A.screenshot({ path: 'bf-projects-ongoing.png', fullPage: true });
+});
 await group('a customer sees progress but no money', async () => {
   const U = await open('en'); await U.goto(base); await U.getByText('New account', { exact: true }).click();
   await U.fill('#auth-name', 'গ্রাহক'); await U.fill('#auth-name_en', 'Customer'); await U.fill('#auth-email', 'c@example.com'); await U.fill('#auth-password', 'customer-pass-1');
@@ -153,7 +169,7 @@ await group('Bangla on a phone, in dark mode', async () => {
   const P = await open('bn', { width: 390, height: 844 });
   await P.addInitScript(() => { try { localStorage.setItem('erp:theme', 'dark'); } catch { /* no storage */ } });
   await P.goto(`${base}/admin`); await P.waitForTimeout(900); await btn(P, 'অ্যাডমিন হিসেবে ঢুকুন').click(); await P.waitForSelector('[data-app=office]');
-  await go(P, 'construction'); await P.locator('main a.card').first().click(); await P.waitForTimeout(1800);
+  await go(P, 'projects'); await P.locator('main a[href*="/construction/"]').first().click(); await P.waitForTimeout(1800);
   let bad = '';
   for (const tab of ['overview', 'costs', 'stock', 'diary', 'suppliers', 'plan', 'report']) {
     await P.evaluate((x) => { location.hash = `${location.hash.split('?')[0]}?tab=${x}`; }, tab); await P.waitForTimeout(1800);

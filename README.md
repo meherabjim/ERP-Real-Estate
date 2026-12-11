@@ -92,10 +92,10 @@ The browser tests make their own build and empty data in a temporary folder, on 
 |---|---|
 | `estimate` | Estimates, the part costs, room limits, percentages and the PDF |
 | `user` | The user dashboard and login |
-| `approvals` | Purchase requests, bills and the first steps on the admin page |
+| `approvals` | Purchase requests, bills and the empty admin dashboard |
 | `build` | Construction records, corrections, closed months and reports |
 | `server` | Logging in, sessions and security |
-| `erp`, `market` | Land applications, payments and offers, in the browser-only test version |
+| `erp` | Land applications and payments, in the browser-only test version |
 | `view` | The two soil report PDFs. Needs `SOIL_PDFS` set to their folder (the unit test `tests/soil-pdf.test.ts` uses it too) |
 
 ## Project structure

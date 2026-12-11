@@ -1,0 +1,161 @@
+/**
+ * Work that is priced as finished work, not as cement, sand and steel: earthwork, shuttering, paint, doors and
+ * windows, plumbing, electrical work, the lift, water tanks and the boundary wall. Each has its own rate, which
+ * includes the labour, so the labour percentage is not added to it. A rate of 0 leaves the work out.
+ *
+ * Quantities [VERIFY with the engineer and the contractor]:
+ * - excavation over the footprint, as deep as the pile caps plus 150 mm (1 m without caps); sand filling under the
+ *   ground floor as deep as entered
+ * - shuttering on every concrete face that is cast against a form
+ * - paint on every plastered wall face and every ceiling
+ * - a lift from 6 floors (BNBC asks for one in taller buildings), a second when there are more than 40 flats,
+ *   and a generator with the lift; the user can ask for them in a smaller building, or leave them out
+ * - switches leave out electrical work, water and sanitary work, finishes (paint, doors, windows and tiles) and the
+ *   boundary wall, for an estimate of only what the user wants
+ * - water: 5 people a flat, 135 litres a person a day, tanks for 2 days in all (underground and on the roof)
+ * - septic tank by the number of people
+ * - boundary wall round the plot, less 4 m for the gate, only when the plot size is known
+ * - with piles: breaking every pile head down to the cap, an integrity test on every pile, and a load test (when the
+ *   user plans one) on 1 pile in 100, at least 1
+ * - all the dug soil carted away (the ground floor is filled with sand)
+ * - a substation and a fire fighting system from 6 floors (Bangladesh fire rules and the power companies ask for them
+ *   in taller buildings), or as the user chooses
+ * - RAJUK, design and other fees as one amount the user enters
+ */
+import type { Inputs, Volumes } from './calc';
+import type { Text } from './fields';
+
+export type WorkId = 'earthwork' | 'filling' | 'shuttering' | 'roof' | 'paint' | 'doors' | 'plumbing' | 'electrical'
+  | 'lift' | 'generator' | 'water' | 'septic' | 'boundary' | 'pileHead' | 'integrity' | 'loadTest' | 'carting'
+  | 'substation' | 'fire' | 'fees';
+
+export interface WorkRow { id: WorkId; name: Text; quantity: number; unit: string; rate: number; cost: number; interior: boolean }
+
+const t = (bn: string, en: string): Text => ({ bn, en });
+export const WORKS: Record<WorkId, { name: Text; unit: string; rate: string; interior: boolean }> = {
+  earthwork: { name: t('মাটি কাটা', 'Excavation'), unit: 'm³', rate: 'rateEarthwork', interior: false },
+  filling: { name: t('বালি ভরাট (নিচতলার মেঝের নিচে)', 'Sand filling under the ground floor'), unit: 'm³', rate: 'rateFilling', interior: false },
+  shuttering: { name: t('শাটারিং', 'Shuttering'), unit: 'm²', rate: 'rateShuttering', interior: false },
+  roof: { name: t('ছাদের পানিরোধী কাজ', 'Roof waterproofing'), unit: 'm²', rate: 'rateRoof', interior: false },
+  paint: { name: t('রং (ভেতরে ও বাইরে)', 'Paint (inside and outside)'), unit: 'm²', rate: 'ratePaint', interior: true },
+  doors: { name: t('দরজা ও জানালা', 'Doors and windows'), unit: 'm²', rate: 'rateDoors', interior: true },
+  plumbing: { name: t('স্যানিটারি ও পানির লাইন', 'Sanitary fittings and plumbing'), unit: 'rooms', rate: 'ratePlumbing', interior: true },
+  electrical: { name: t('বিদ্যুতের কাজ', 'Electrical work'), unit: 'sq ft', rate: 'rateElectrical', interior: true },
+  lift: { name: t('লিফট', 'Lift'), unit: 'pcs', rate: 'rateLift', interior: false },
+  generator: { name: t('জেনারেটর', 'Generator'), unit: 'pcs', rate: 'rateGenerator', interior: false },
+  water: { name: t('পানির ট্যাংক (মাটির নিচে ও ছাদে)', 'Water tanks (underground and roof)'), unit: 'm³', rate: 'rateWaterTank', interior: false },
+  septic: { name: t('সেপটিক ট্যাংক', 'Septic tank'), unit: 'people', rate: 'rateSeptic', interior: false },
+  boundary: { name: t('সীমানা দেয়াল ও গেট', 'Boundary wall and gate'), unit: 'm', rate: 'rateBoundary', interior: false },
+  pileHead: { name: t('পাইলের মাথা ভাঙা', 'Breaking pile heads'), unit: 'pcs', rate: 'ratePileHead', interior: false },
+  integrity: { name: t('পাইল ইন্টিগ্রিটি টেস্ট', 'Pile integrity tests'), unit: 'pcs', rate: 'rateIntegrity', interior: false },
+  loadTest: { name: t('পাইল লোড টেস্ট', 'Pile load tests'), unit: 'pcs', rate: 'rateLoadTest', interior: false },
+  carting: { name: t('কাটা মাটি সরানো', 'Carting away dug soil'), unit: 'm³', rate: 'rateCarting', interior: false },
+  substation: { name: t('বিদ্যুৎ সাবস্টেশন', 'Electric substation'), unit: 'pcs', rate: 'rateSubstation', interior: false },
+  fire: { name: t('অগ্নিনির্বাপণ ব্যবস্থা', 'Fire fighting system'), unit: 'sq ft', rate: 'rateFire', interior: false },
+  fees: { name: t('রাজউক, নকশা ও অন্যান্য ফি', 'RAJUK, design and other fees'), unit: 'lump', rate: 'feesAmount', interior: false },
+};
+export const workIds = Object.keys(WORKS) as WorkId[];
+
+/** Floors from which the building gets a lift. [VERIFY] with BNBC 2020 and RAJUK. */
+export const LIFT_FLOORS = 6;
+export const PEOPLE_PER_FLAT = 5;
+export const LITRES_PER_PERSON = 135;
+export const WATER_DAYS = 2;
+const GATE = 4;
+const FT = 0.3048;
+
+/** A switch that is on unless it was turned off. Older estimates have no switch, so everything stays in. */
+export const isOn = (i: Inputs, key: string) => i[key] !== false;
+
+/**
+ * Whether the building has a lift. "auto" follows the rule (from 6 floors of the whole building); the user can also
+ * ask for one in a smaller building, or leave it out.
+ */
+export function hasLift(i: Inputs) {
+  const c = i.withLift ?? 'auto';
+  return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= LIFT_FLOORS);
+}
+
+/** Floors from which a substation and a fire fighting system are counted on "auto". [VERIFY] with the fire service and the power company. */
+export const SERVICES_FLOORS = 6;
+const auto = (i: Inputs, key: string) => { const c = i[key] ?? 'auto'; return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= SERVICES_FLOORS); };
+export const hasSubstation = (i: Inputs) => auto(i, 'withSubstation');
+export const hasFire = (i: Inputs) => auto(i, 'withFire');
+/** Load tests when the user plans them: 1 in 100 piles, at least 1 [VERIFY with BNBC and the engineer]. */
+export const loadTests = (i: Inputs) => (i.pileLoadTest === true && i.pileCount > 0 ? Math.max(1, Math.ceil(i.pileCount / 100)) : 0);
+
+/** Whether there is a generator: with a lift on "auto", or as the user asked. */
+export function hasGenerator(i: Inputs) {
+  const c = i.withGenerator ?? 'auto';
+  return c === 'yes' || (c === 'auto' && hasLift(i));
+}
+
+/**
+ * Warnings when a building of 6 floors or more leaves out what the rules ask for: a lift (BNBC) and a fire fighting
+ * system (the fire service). The cost can still leave them out, for an estimate of only part of the work.
+ */
+export function serviceWarnings(i: Inputs): Text[] {
+  if ((i.buildingFloors ?? i.floors) < LIFT_FLOORS || i.noGround) return [];
+  return [
+    ...(!hasLift(i) ? [t(`${LIFT_FLOORS} তলা বা বেশি ভবনে লিফট রাখতে হয় (জাতীয় ইমারত নির্মাণ বিধিমালা)। এই এস্টিমেটে লিফটের খরচ ধরা হয়নি।`, `A building of ${LIFT_FLOORS} floors or more must have a lift (BNBC). This estimate leaves the lift out.`)] : []),
+    ...(!hasFire(i) ? [t(`${SERVICES_FLOORS} তলা বা বেশি ভবনে ফায়ার সার্ভিসের ছাড়পত্র ও অগ্নিনির্বাপণ ব্যবস্থা লাগে। এই এস্টিমেটে সেটি ধরা হয়নি।`, `A building of ${SERVICES_FLOORS} floors or more needs a fire service clearance and a fire fighting system. This estimate leaves it out.`)] : []),
+  ];
+}
+
+/** The quantity of each work. Zero when it is not needed, or when its switch is off. */
+export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
+  const ground = !i.noGround;
+  const flats = i.units * i.floors;
+  const people = flats * PEOPLE_PER_FLAT;
+  const lifts = hasLift(i) ? (flats > 40 ? 2 : 1) : 0;
+  const water = isOn(i, 'withWater');
+  const finishes = isOn(i, 'withFinishes');
+  const plot = i.plotKatha ? 4 * Math.sqrt(i.plotKatha * 720) * FT - GATE : 0;
+  return {
+    earthwork: ground ? v.excavation : 0,
+    filling: ground ? v.footprint * (i.fillDepth ?? 0) : 0,
+    shuttering: v.formwork,
+    roof: ground ? v.footprint : 0,
+    paint: finishes ? v.plasterArea + v.ceilingArea : 0,
+    doors: finishes ? Math.min(v.openings, v.wallGross) * i.floors : 0,
+    plumbing: water ? flats * ((i.washrooms ?? 0) + (i.kitchens ?? 0)) : 0,
+    electrical: isOn(i, 'withElectrical') ? v.area.sqft : 0,
+    lift: ground ? lifts : 0,
+    generator: ground && hasGenerator(i) ? 1 : 0,
+    water: ground && water ? (people * LITRES_PER_PERSON * WATER_DAYS) / 1000 : 0,
+    septic: ground && water ? people : 0,
+    boundary: ground && isOn(i, 'withBoundary') ? Math.max(0, plot) : 0,
+    pileHead: ground ? i.pileCount : 0,
+    integrity: ground ? i.pileCount : 0,
+    loadTest: ground ? loadTests(i) : 0,
+    carting: ground ? v.excavation : 0,
+    substation: ground && hasSubstation(i) ? 1 : 0,
+    fire: ground && hasFire(i) ? v.area.sqft : 0,
+    fees: ground ? 1 : 0,
+  };
+}
+
+export function otherWorks(i: Inputs, v: Volumes) {
+  const q = workQuantities(i, v);
+  const rows: WorkRow[] = workIds.map((id) => {
+    const w = WORKS[id];
+    const rate = Number(i[w.rate] ?? 0) || 0;
+    return { id, name: w.name, quantity: q[id], unit: w.unit, rate, cost: q[id] * rate, interior: w.interior };
+  }).filter((r) => r.quantity > 0 && r.rate > 0);
+  const total = rows.reduce((a, r) => a + r.cost, 0);
+  // What the user switched off, for the list of what the cost leaves out.
+  const off: Text[] = [
+    ...(i.withLift === 'no' ? [t('লিফট', 'Lift')] : []),
+    ...(i.withGenerator === 'no' ? [t('জেনারেটর', 'Generator')] : []),
+    ...(!isOn(i, 'withElectrical') ? [t('বিদ্যুতের কাজ', 'Electrical work')] : []),
+    ...(!isOn(i, 'withWater') ? [t('পানি ও স্যানিটারি (পাইপ, ফিটিংস, ট্যাংক, সেপটিক)', 'Water and sanitary work (pipes, fittings, tanks, septic tank)')] : []),
+    ...(!isOn(i, 'withFinishes') ? [t('ফিনিশিং (রং, দরজা-জানালা, টাইলস)', 'Finishes (paint, doors, windows and tiles)')] : []),
+    ...(!isOn(i, 'withBoundary') ? [t('সীমানা দেয়াল', 'Boundary wall')] : []),
+  ];
+  const has = (id: WorkId) => rows.some((r) => r.id === id);
+  return { rows, total, off, interior: rows.filter((r) => r.interior).reduce((a, r) => a + r.cost, 0),
+    /** Boundary wall is left out because the plot size is not known. */
+    noPlot: !i.noGround && !i.plotKatha && isOn(i, 'withBoundary') && (Number(i.rateBoundary) || 0) > 0,
+    /** Which of the usual left-out items are priced here, so the list of what is not included can drop them. */
+    has: { substation: has('substation'), fire: has('fire'), fees: has('fees') } };
+}

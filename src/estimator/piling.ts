@@ -173,7 +173,13 @@ export function pileGroups(i: Inputs): CapGroup[] | null {
   return left > 0 ? null : groups;
 }
 export interface CapLine extends CapGroup { a: number; b: number; h: number; m3: number; bars: BarLine[]; steelKg: number }
-export interface CapDetail { groups: CapLine[]; m3: number; steelKg: number; leanM3: number; caps: number }
+export interface CapDetail {
+  groups: CapLine[]; m3: number; steelKg: number; leanM3: number; caps: number;
+  /** Footings on the ground, not pile caps: without a soil report, for a small building. */
+  footing?: boolean;
+  /** Footings only: the concrete of the short columns from the footing up to the ground floor. */
+  neckM3?: number;
+}
 
 /**
  * Pile caps, one under each column. The piles are shared as in the preliminary design (pileGroups), or, when the
@@ -211,18 +217,103 @@ export function capDetail(i: Inputs, groups?: CapGroup[]): CapDetail | null {
   };
 }
 
-export interface ColumnDetail {
-  width: number; depth: number; height: number; floors: number; count: number;
-  bars: BarLine[];
-  ties: { mm: number; closeAt: number; closeLength: number; at: number; perFloor: number };
-  /** Steel in one column for one floor, and in every column on every floor with the starter bars. */
-  kgPerFloor: number; steelKg: number;
+/**
+ * Footings without a soil report, for a small building [VERIFY with a soil test and the engineer]:
+ * - one square footing under each column, sized for its share of the building's weight (corner 1 part, edge 2,
+ *   inner 4) on the assumed bearing capacity, plus 10% for the footing and the soil on it; at least 1 m wide
+ * - depth 0.15 m + a fifth of the width, at least 300 mm; bottom 1.5 m below the ground
+ * - 12 mm bars 150 mm apart both ways at the bottom (16 mm from 2.5 m wide), 75 mm cover, on 75 mm lean concrete
+ * - the column carries on from the footing up to the ground floor (its neck)
+ */
+export const FOOTING = { depth: 1.5, min: 1, extra: 0.1, maxFloors: 5, gap: 1.2, at: 0.15, cover: 0.075 };
+
+export function footingSize(load: number, bearing: number) {
+  const b = Math.round(Math.max(FOOTING.min, Math.ceil(Math.sqrt((load * (1 + FOOTING.extra)) / bearing) / 0.05 - 1e-9) * 0.05) * 100) / 100;
+  const h = Math.round(Math.max(0.3, Math.ceil((0.15 + b / 5) / 0.05 - 1e-9) * 0.05) * 100) / 100;
+  return { b, h };
 }
 
-/** The bars of one column, the same size on every floor (on the safe side: upper floors are often smaller). */
-export function columnDetail(i: Inputs, capDepth: number | null): ColumnDetail | null {
-  const b = i.columnWidth as number; const d = i.columnDepth as number; const h = i.columnHeight as number;
-  if (!(b > 0) || !(d > 0) || !(h > 0) || !(i.columnCount > 0)) return null;
+/** Null with piles, without a worked-out load, or when a footing would leave less than 1.2 m to the next column's. */
+export function footingDetail(i: Inputs): CapDetail | null {
+  const part = Number(i.footingLoad) || 0;
+  const bearing = Number(i.soilBearing) || 0;
+  if ((i.pileCount as number) > 0 || !(part > 0) || !(bearing > 0)) return null;
+  const g = columnGrid(i);
+  const kinds: [CapGroup['kind'], number, number][] = [['corner', g.corners, 1], ['edge', g.edges, 2], ['inner', g.inner, 4]];
+  const c = FOOTING;
+  const lines: CapLine[] = [];
+  for (const [kind, caps, parts] of kinds) {
+    if (!caps) continue;
+    const { b, h } = footingSize(part * parts, bearing);
+    if (b > GRID.span - c.gap) return null;
+    const mm = b >= 2.5 ? 16 : 12;
+    const count = Math.floor((b - 2 * c.cover) / c.at + 1e-9) + 1;
+    const length = b - 2 * c.cover + 0.2; // with short bends at the ends
+    const bars = [line('bottom', mm, count, length, c.at), line('bottom', mm, count, length, c.at)];
+    lines.push({ piles: 0, caps, kind, a: b, b, h, m3: b * b * h, bars, steelKg: bars.reduce((x, y) => x + y.kg, 0) });
+  }
+  const columns = lines.reduce((s, x) => s + x.caps, 0);
+  const neckM3 = columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, c.depth - Math.max(...lines.map((x) => x.h)));
+  const lean = DETAIL.cap.lean;
+  return {
+    groups: lines, caps: columns, footing: true, neckM3,
+    m3: lines.reduce((s, x) => s + x.caps * x.m3, 0) + neckM3,
+    steelKg: lines.reduce((s, x) => s + x.caps * x.steelKg, 0),
+    leanM3: lines.reduce((s, x) => s + x.caps * (x.a + 2 * lean) * (x.b + 2 * lean) * lean, 0),
+  };
+}
+
+/**
+ * Smaller columns higher up: every 3 floors the column carries the floors above it only, so its area can shrink with
+ * that load (each side by the square root), rounded up to 50 mm, never below 300 mm or the entered size
+ * [VERIFY with the engineer]. Off (columnTaper false), or up to 3 floors, every floor has the ground-floor size.
+ */
+export const TAPER = { every: 3, min: 0.3, step: 0.05 };
+
+export interface ColumnStage { first: number; floors: number; width: number; depth: number }
+
+/**
+ * The column size floor by floor, in runs of the same size. `firstFloor` (0 = ground) and `buildingFloors` let a
+ * part of the building (the upper floors, or one floor) take the sizes of its own floors.
+ */
+export function columnStages(i: Inputs): ColumnStage[] {
+  const w = i.columnWidth as number; const d = i.columnDepth as number; const floors = i.floors as number;
+  const total = (i.buildingFloors ?? floors) as number;
+  const first = (i.firstFloor ?? Math.max(0, total - floors)) as number;
+  if (!(floors > 0)) return [];
+  if (i.columnTaper === false || total <= TAPER.every) return [{ first, floors, width: w, depth: d }];
+  const size = (x: number, share: number) => Math.min(x, Math.max(Math.min(x, TAPER.min),
+    Math.round(Math.ceil((x * Math.sqrt(share)) / TAPER.step - 1e-9) * TAPER.step * 100) / 100));
+  const out: ColumnStage[] = [];
+  for (let f = first; f < first + floors; f += 1) {
+    const share = (total - Math.floor(f / TAPER.every) * TAPER.every) / total;
+    const width = size(w, share); const depth = size(d, share);
+    const last = out.at(-1);
+    if (last && last.width === width && last.depth === depth) last.floors += 1;
+    else out.push({ first: f, floors: 1, width, depth });
+  }
+  return out;
+}
+
+export interface ColumnSize {
+  width: number; depth: number; first: number; floors: number;
+  bars: BarLine[];
+  ties: { mm: number; closeAt: number; closeLength: number; at: number; perFloor: number };
+  /** Steel in one column for one floor. */
+  kgPerFloor: number;
+}
+
+export interface ColumnDetail extends ColumnSize {
+  height: number; count: number;
+  /** Every size from the ground up; the first is the one above (the lowest floor). */
+  stages: ColumnSize[];
+  /** Steel in every column on every floor, with the starter bars. */
+  steelKg: number;
+}
+
+/** The bars of one column size for one floor. */
+function columnSize(i: Inputs, s: ColumnStage): ColumnSize {
+  const b = s.width; const d = s.depth; const h = i.columnHeight as number;
   const c = DETAIL.column;
   const mm: number = i.columnBarMm ?? (Math.min(b, d) >= 0.4 ? 20 : 16);
   let n = Math.max(4, Math.ceil((c.steel * b * d * 1e6) / area(mm) - 1e-9));
@@ -237,14 +328,23 @@ export function columnDetail(i: Inputs, capDepth: number | null): ColumnDetail |
     line('main', mm, n, h + (DETAIL.lap * mm) / 1000),
     line('ties', c.tie, perFloor, tieLength),
   ];
-  const kgPerFloor = bars.reduce((s, x) => s + x.kg, 0);
+  return { width: b, depth: d, first: s.first, floors: s.floors, bars, ties: { mm: c.tie, closeAt: c.endAt, closeLength: close, at, perFloor },
+    kgPerFloor: bars.reduce((x, y) => x + y.kg, 0) };
+}
+
+/** The bars of the columns, size by size (see columnStages), with the starter bars in the caps or footings. */
+export function columnDetail(i: Inputs, capDepth: number | null): ColumnDetail | null {
+  const h = i.columnHeight as number;
+  if (!((i.columnWidth as number) > 0) || !((i.columnDepth as number) > 0) || !(h > 0) || !(i.columnCount > 0) || !(i.floors > 0)) return null;
+  const stages = columnStages(i).map((s) => columnSize(i, s));
+  const ground = stages[0];
+  const mm = ground.bars[0].mm; const n = ground.bars[0].count;
   const starter = capDepth ? line('starter', mm, n, capDepth - DETAIL.cap.cover + (12 * mm) / 1000) : null;
-  if (starter) bars.push(starter);
-  const floors = i.floors as number; const count = i.columnCount as number;
+  const count = i.columnCount as number;
+  const floors = i.floors as number;
   return {
-    width: b, depth: d, height: h, floors, count, bars,
-    ties: { mm: c.tie, closeAt: c.endAt, closeLength: close, at, perFloor },
-    kgPerFloor, steelKg: count * (kgPerFloor * floors + (starter?.kg ?? 0)),
+    ...ground, floors, height: h, count, stages, bars: starter ? [...ground.bars, starter] : ground.bars,
+    steelKg: count * (stages.reduce((a, s) => a + s.kgPerFloor * s.floors, 0) + (starter?.kg ?? 0)),
   };
 }
 
@@ -257,9 +357,10 @@ export interface Foundation {
 /** Everything above for the estimate's inputs. */
 export function foundation(i: Inputs): Foundation {
   const pile = pileDetail(i);
-  const caps = capDetail(i);
+  const caps = capDetail(i) ?? footingDetail(i);
   const scale = caps && caps.m3 > 0 ? (i.capConcrete as number) / caps.m3 : 0;
-  const column = columnDetail(i, caps ? Math.max(...caps.groups.map((g) => g.h)) : null);
+  // On footings the column bars start in the footing, 1.5 m below the ground.
+  const column = columnDetail(i, caps ? (caps.footing ? FOOTING.depth : Math.max(...caps.groups.map((g) => g.h))) : null);
   return { pile, caps, column, capSteelKg: caps ? caps.steelKg * scale : 0, capLeanM3: caps ? caps.leanM3 * scale : 0 };
 }
 
@@ -271,25 +372,29 @@ export function foundationCost(i: Inputs, r: Result) {
   const q = r.quantities;
   const f = q.foundation;
   const w = 1 + i.waste / 100;
+  // Steel has its own, smaller waste, the same as in the whole estimate.
+  const sw = 1 + (i.wasteSteel ?? i.waste) / 100;
   const rates = r.cost.rates;
   const mix = (m3: number) => ({ m3, cement: m3 * i.cementPerM3 * w, sand: m3 * i.sandPerM3 * w, stone: m3 * i.stonePerM3 * w });
   const mixCost = (m: ReturnType<typeof mix>) => m.cement * rates.cement + m.sand * rates.sand + m.stone * rates.stone;
   const pileConcrete = mix(q.pileMix);
-  const pileSteel = q.pileSteel * w;
+  const pileSteel = q.pileSteel * sw;
   const pileMaterials = mixCost(pileConcrete) + pileSteel * rates.steel;
-  const pileLabour = r.cost.piles - pileMaterials - r.cost.pilingWork;
+  // Breaking the pile heads and testing the piles, priced as finished work (works.ts).
+  const extra = r.cost.works.rows.filter((x) => x.id === 'pileHead' || x.id === 'integrity' || x.id === 'loadTest');
+  const pileLabour = r.cost.piles - pileMaterials - r.cost.pilingWork - r.cost.pileWork;
   const byBar = new Map<number, number>();
-  for (const b of f.pile?.bars ?? []) byBar.set(b.mm, (byBar.get(b.mm) ?? 0) + b.kg * (f.pile?.count ?? 0) * w);
+  for (const b of f.pile?.bars ?? []) byBar.set(b.mm, (byBar.get(b.mm) ?? 0) + b.kg * (f.pile?.count ?? 0) * sw);
   const capM3 = i.capConcrete as number;
   const capConcrete = mix(capM3 + f.capLeanM3);
-  const capSteel = (f.caps ? f.capSteelKg : capM3 * i.steelPerM3) * w;
+  const capSteel = (f.caps ? f.capSteelKg : capM3 * i.steelPerM3) * sw;
   const capMaterials = mixCost(capConcrete) + capSteel * rates.steel;
   const capLabour = capMaterials * ((i.labourConcrete ?? i.labourPct) / 100);
   const piles = r.cost.piles;
   const caps = capMaterials + capLabour;
   return {
     pile: { concrete: pileConcrete, steel: pileSteel, byBar: [...byBar].sort((a, b) => b[0] - a[0]), materials: pileMaterials,
-      labour: Math.max(0, pileLabour), work: r.cost.pilingWork, rateMissing: r.cost.pileRateMissing, total: piles },
+      labour: Math.max(0, pileLabour), work: r.cost.pilingWork, extra, rateMissing: r.cost.pileRateMissing, total: piles },
     cap: { concrete: capConcrete, lean: f.capLeanM3, steel: capSteel, materials: capMaterials, labour: capLabour, total: caps },
     total: piles + caps,
   };

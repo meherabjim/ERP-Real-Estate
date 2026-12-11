@@ -189,12 +189,6 @@ describe('file sizes', () => {
     for (let n = 0; n < 10; n += 1) await upload(other, id, 10);
     await expect(upload(other, id, 10)).rejects.toThrow('row-level security');
   });
-
-  it('offer photos still follow their own rules', async () => {
-    const [offer] = await db.sql<{ id: string }>(`select gen_random_uuid() as id`);
-    await expect(upload(admin, offer.id, 10, 'offer_photo')).rejects.toThrow('row-level security');
-    await expect(upload(owner, offer.id, 10, 'offer_legal')).rejects.toThrow('row-level security');
-  });
 });
 
 describe('one report for one estimate', () => {

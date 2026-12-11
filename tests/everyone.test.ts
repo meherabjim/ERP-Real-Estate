@@ -109,7 +109,7 @@ describe('the website’s words', () => {
 
   it('start complete in both languages, with known icons and pages', async () => {
     const rows = await db.sql('select * from public.site_content');
-    expect(rows.length).toBeGreaterThan(25);
+    expect(rows.length).toBeGreaterThan(20);
     for (const r of rows) {
       expect(r.title_bn, r.key).toMatch(/[ঀ-৿]/);
       if (r.icon) expect(Object.keys(ICONS), r.key).toContain(r.icon);
@@ -118,9 +118,7 @@ describe('the website’s words', () => {
     // Every heading the pages ask for exists, so no page can show an empty heading.
     const code = ['pages/CustomerHome.tsx', 'components/AuthFrame.tsx'].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('');
     const used = new Set([...code.matchAll(/\.text\('([a-z_]+)'\)/g)].map((m) => m[1]));
-    // The land and shares offers are not on the user dashboard now (the owner's decision, 2026-12-03). Their headings stay, unused, for later.
-    const notShownNow = ['no_offers', 'offers'];
-    expect([...used, ...notShownNow].sort()).toEqual(rows.filter((r) => r.section === 'page_text').map((r) => r.key).sort());
+    expect([...used].sort()).toEqual(rows.filter((r) => r.section === 'page_text').map((r) => r.key).sort());
   });
 
   it('only admins can change them, and every change is logged', async () => {

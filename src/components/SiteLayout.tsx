@@ -138,7 +138,7 @@ function Footer({ links, mine }: { links: [string, string][] | string[][]; mine:
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-[1.4fr_1fr_1fr_1.3fr]">
         <div>
           <Brand light />
-          <p className="mt-4 max-w-sm text-sm text-white/85">{company.about || tr('জমি ও শেয়ার কেনা, জমির আবেদন, পেমেন্ট আর নিজের রেকর্ড, সব এক জায়গায়।', 'Buy land and shares, apply with your land, pay and see your records, all in one place.')}</p>
+          <p className="mt-4 max-w-sm text-sm text-white/85">{company.about || tr('প্রকল্প, ফ্ল্যাট কেনা বা ভাড়া, জমির আবেদন, পেমেন্ট আর নিজের রেকর্ড, সব এক জায়গায়।', 'Projects, buying or renting a flat, land applications, payments and your records, all in one place.')}</p>
           {company.facebook_url && <a href={company.facebook_url} target="_blank" rel="noreferrer noopener" className={`${item} mt-3`}>{tr('আমাদের ফেসবুক পেজ', 'Our Facebook page')}</a>}
         </div>
         <nav aria-label={tr('পাতার লিংক', 'Page links')}>
@@ -168,8 +168,8 @@ function Footer({ links, mine }: { links: [string, string][] | string[][]; mine:
       <div className="border-t border-white/15">
         <div className="mx-auto max-w-7xl space-y-2 px-4 py-5 text-xs text-white/75 sm:px-6">
           <p>{tr(
-            'লাভের কোনো নিশ্চয়তা নেই। অ্যাপের মালিকানার রেকর্ড নিবন্ধিত দলিলের বিকল্প নয়। সব এস্টিমেট আনুমানিক; লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করতে হবে, আর নির্মাণের আগে রাজউকের অনুমোদন লাগবে। কেনার আগে নিজের আইনজীবীর পরামর্শ নিন।',
-            'No profit is guaranteed. The ownership record in this app does not replace a registered deed. Estimates are approximate and must be verified by a licensed structural engineer, and RAJUK approval is required before construction. Ask your own lawyer before buying.',
+            'অ্যাপের রেকর্ড নিবন্ধিত দলিলের বিকল্প নয়। সব এস্টিমেট আনুমানিক; লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করতে হবে, আর নির্মাণের আগে রাজউকের অনুমোদন লাগবে। কেনার আগে নিজের আইনজীবীর পরামর্শ নিন।',
+            'The records in this app do not replace a registered deed. Estimates are approximate and must be verified by a licensed structural engineer, and RAJUK approval is required before construction. Ask your own lawyer before buying.',
           )}</p>
           <p>© {new Date().getFullYear()} {company.name}</p>
         </div>

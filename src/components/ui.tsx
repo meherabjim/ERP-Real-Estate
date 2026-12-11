@@ -458,8 +458,8 @@ export function Disclaimer() {
   return (
     <footer className="mt-8 space-y-1 border-t border-line pt-4 text-xs text-muted">
       <p>{tr(
-        'সব এস্টিমেট আনুমানিক; লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করতে হবে। নির্মাণের আগে রাজউকের অনুমোদন লাগবে। বিনিয়োগের কাগজপত্র যোগ্য আইনজীবীকে দেখাতে হবে। এই অ্যাপ পেশাদার পরামর্শের বিকল্প নয়।',
-        'Estimates are approximate and must be verified by a licensed structural engineer. RAJUK approval is required before construction. Investor documents must be reviewed by a qualified lawyer. This app does not replace professional advice.',
+        'সব এস্টিমেট আনুমানিক; লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করতে হবে। নির্মাণের আগে রাজউকের অনুমোদন লাগবে। ফ্ল্যাট বা জমি কেনার আগে কাগজপত্র যোগ্য আইনজীবীকে দেখিয়ে নিন। এই অ্যাপ পেশাদার পরামর্শের বিকল্প নয়।',
+        'Estimates are approximate and must be verified by a licensed structural engineer. RAJUK approval is required before construction. Have a qualified lawyer check the papers before buying a flat or land. This app does not replace professional advice.',
       )}</p>
     </footer>
   );

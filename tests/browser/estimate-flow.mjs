@@ -72,7 +72,7 @@ try {
   }
   ok('without a report, no boreholes are made up', t.includes('No soil report selected') && await p.locator('#est-boreholes, #est-buildingSize').count() === 0 && !t.includes('Depth of each borehole'));
   ok('until there is a report, the piles are not worked out', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('Worked out once there is a soil report'));
-  ok('the cost says it has no piling', (await total(p)).includes('Partial cost (materials + labour), without piling') && !/Estimated total cost|Total cost/.test(t), await total(p));
+  ok('the cost says it has no piling', (await total(p)).includes('Estimated building cost, without piles') && !/Estimated total cost|Total cost/.test(t), await total(p));
   ok('built-up and carpet areas are separate', (await total(p)).includes('built-up area') && (await total(p)).includes('carpet area: not entered'));
   ok('the rates are folded away for the admin', t.includes('Where the rates come from') && t.includes('Only the admin sees this') && !t.includes('No date'));
   await p.locator('main details', { hasText: 'Where the rates come from' }).locator('summary').click();
@@ -89,7 +89,7 @@ try {
   ok('overlap is explained', t.includes('Each task can overlap the next by up to 50%') && t.includes('very long'));
   ok('carpet area is shown once entered', !(await total(p)).includes('not entered'));
   await p.fill('#est-rateBoredPile', '1000'); await p.waitForTimeout(400);
-  ok('a piling rate adds no piles without a report', (await total(p)).includes('Partial cost (materials + labour), without piling'), await total(p));
+  ok('a piling rate adds no piles without a report', (await total(p)).includes('Estimated building cost, without piles'), await total(p));
   await p.fill('#est-rateBoredPile', ''); await p.waitForTimeout(400);
 
   // The printed report
@@ -99,8 +99,8 @@ try {
   ok('the print has its own layout, with no buttons or closed boxes', await p.locator('main button:visible, main details:visible, main input:visible').count() === 0 && !/Details|Go there/.test(paper), paper.slice(0, 300));
   ok('the print has no lists of things to sort out', !/Needed before construction|To get from the engineer/.test(paper) && paper.includes('Not saved'), paper.slice(0, 600));
   const money = (label) => Number(paper.match(new RegExp(`${label}[^\\n]*?৳([\\d,]+)`))?.[1].replace(/,/g, ''));
-  ok('the printed total is exactly the sum of its lines', money('Total materials') > 1e6 && money('Total materials') + money('Labour and other') === Number(paper.match(/৳([\d,]+)/)[1].replace(/,/g, '')), [money('Total materials'), money('Labour and other'), paper.match(/৳([\d,]+)/)[1]].join());
-  ok('the print keeps what the cost leaves out', ['without piling', 'Not included in this cost', 'Piles and pile caps (added once there is a soil report)'].every((x) => paper.includes(x)));
+  ok('the printed total is exactly the sum of its lines', money('Total materials') > 1e6 && money('Total materials') + money('Labour and other') + money('Other work and finishes') === Number(paper.match(/৳([\d,]+)/)[1].replace(/,/g, '')), [money('Total materials'), money('Labour and other'), money('Other work and finishes'), paper.match(/৳([\d,]+)/)[1]].join());
+  ok('the print keeps what the cost leaves out', ['without piles', 'Not included in this cost', 'Piles and pile caps (added once there is a soil report)'].every((x) => paper.includes(x)));
   const pdf = await p.pdf({ path: `${SHOTS}/estimate.pdf`, preferCSSPageSize: true, printBackground: true });
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
   ok('the PDF is short, with the guide for the site', pages > 0 && pages <= 7, pages);
@@ -161,7 +161,7 @@ try {
   const pd = p.locator('dialog[open]');
   await pd.getByLabel('Waste on materials (%)').fill('8'); await pd.getByLabel('Labour and other costs (%)').fill('20');
   await pd.getByRole('button', { name: 'Save', exact: true }).click(); await p.waitForTimeout(600);
-  ok('one estimate can change its waste and labour', (await main(p)).includes('Waste on materials 8% · Labour and other 20%') && (await main(p)).includes('Labour and other (20%)'));
+  ok('one estimate can change its waste and labour', (await main(p)).includes('Waste on materials 8% (steel 3%) · Labour and other 20%') && (await main(p)).includes('Labour and other (20%)'));
   await p.emulateMedia({ media: 'print' });
   const paper2 = await p.locator('.estimate-report').innerText();
   ok('the print shows where the money goes', paper2.includes('Where the money goes') && paper2.includes('Labour and other (20%)') && paper2.includes('Includes 8% waste on materials'), paper2.slice(0, 200));
@@ -175,12 +175,44 @@ try {
   const saved = Object.fromEntries((await rpc(p, 'estimate_defaults', {})).map((d) => [d.key, Number(d.value)]));
   ok('new estimates start with the new defaults', saved.waste === 6 && saved.labourPct === 17, JSON.stringify({ waste: saved.waste, labour: saved.labourPct }));
 
+  // New estimates start with the extra work left out. Switches changed stay changed after a reload, until changed again.
+  await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
+  const SWITCHES = ['#est-withElectrical', '#est-withWater', '#est-withFinishes', '#est-withBoundary'];
+  const states = async () => Promise.all(SWITCHES.map((s) => p.locator(s).isChecked()));
+  ok('a new estimate starts with the extra work switched off', (await states()).every((x) => !x), JSON.stringify(await states()));
+  for (const s of SWITCHES) await p.locator(s).check();
+  await p.locator('#est-withLift').selectOption('no'); await p.waitForTimeout(600);
+  p.once('dialog', (d) => d.accept());
+  await p.reload(); await p.waitForSelector('[data-app=office]'); await p.getByTestId('total').waitFor(); await p.waitForTimeout(800);
+  ok('switches turned on stay on after a reload', (await states()).every(Boolean) && await p.locator('#est-withLift').inputValue() === 'no', JSON.stringify(await states()));
+  await p.locator('#est-withElectrical').uncheck(); await p.waitForTimeout(600);
+  p.once('dialog', (d) => d.accept());
+  await p.reload(); await p.waitForSelector('[data-app=office]'); await p.getByTestId('total').waitFor(); await p.waitForTimeout(800);
+  ok('a switch turned off again stays off after a second reload', !(await p.locator('#est-withElectrical').isChecked()) && await p.locator('#est-withWater').isChecked() && (await main(p)).includes('electrical work'));
+  await p.getByRole('button', { name: 'Discard', exact: true }).click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click(); await p.waitForTimeout(600);
+  ok('discarding brings back the starting switches', !(await p.locator('#est-withWater').isChecked()));
+
+  // Without a soil report there are no piles, unless asked for: then a rough estimate on an assumed friction.
+  await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
+  await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
+  await p.locator('#est-floors').fill('1'); await p.waitForTimeout(800);
+  ok('no piling estimate without a soil report', await p.locator('section.card', { hasText: 'Piling estimate' }).count() === 0);
+  await p.locator('#est-pileWithoutTest').check(); await p.waitForTimeout(1500);
+  {
+    const text = (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).replace(/\s+/g, ' ');
+    ok('piles without a soil test, when ticked, even for 1 floor', /Piles \d+, \d+ mm/.test(text) && text.includes('no soil test') && await p.locator('section.card', { hasText: 'Piling estimate' }).count() === 1, text);
+    ok('the assumed friction is shown under its switch', await p.locator('#est-pileFriction').count() === 1);
+  }
+  await p.getByRole('button', { name: 'Discard', exact: true }).click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click(); await p.waitForTimeout(600);
+
   // Which cost: one floor, one flat, or floors added on a built building
   await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
   const wholeTotal = await p.getByTestId('total').innerText();
   await p.getByRole('button', { name: 'One floor', exact: true }).click();
   let part = await p.getByTestId('part-cost').innerText();
-  ok('one floor shows its own cost and materials', part.includes('Cost of one floor') && part.includes('Steel') && part.includes('Without the piles'), part.slice(0, 200));
+  ok('one floor shows its own cost and materials', part.includes('Cost of one floor') && part.includes('Steel') && (part.includes('shared equally between its') || part.includes('costs the same as the whole building')), part.slice(0, 200));
   await p.getByRole('button', { name: 'One flat', exact: true }).click();
   part = await p.getByTestId('part-cost').innerText();
   ok('one flat shows its share', part.includes('Cost of one flat') && part.includes('shared equally'), part.slice(0, 200));
@@ -200,7 +232,7 @@ try {
   ok('with 1 floor it asks for at least 2', part.includes('at least 2') && !part.includes('new floor on'), part.slice(0, 200));
   await p.fill('#est-floors', floorsBefore); await p.getByLabel('Floors already built').selectOption('1'); await p.getByLabel('New floors to build').selectOption('1'); await p.waitForTimeout(600);
   await p.getByRole('button', { name: 'One floor', exact: true }).click();
-  ok('one new floor costs the same as one floor', (await p.getByTestId('part-cost').innerText()).includes(oneFloor ?? 'x'), oneFloor);
+  ok('one new floor costs the same as building one floor alone', (await p.getByTestId('part-cost').innerText()).includes(oneFloor ?? 'x'), oneFloor);
   await p.emulateMedia({ media: 'print' });
   const partPaper = await p.locator('.estimate-report').innerText();
   ok('the print starts with the cost of one floor', partPaper.indexOf('Cost of one floor') >= 0 && partPaper.indexOf('Cost of one floor') < partPaper.indexOf('Materials and cost')

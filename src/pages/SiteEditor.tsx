@@ -23,7 +23,6 @@ const ORDER: SiteSection[] = ['page_text', 'service', 'step', 'rule', 'faq', 'lo
 /** Where each heading appears, so admins know what they are changing. */
 const PLACES: Record<string, Name> = {
   hero: ['হোমপেজের একেবারে ওপরে', 'Top of the home page'], login: ['লগইন পেজের ছবির ওপর', 'Over the login page photo'],
-  offers: ['হোমপেজ: জমি ও শেয়ার', 'Home page: land and shares'], no_offers: ['হোমপেজ: বিক্রির জন্য কিছু না থাকলে', 'Home page: when nothing is for sale'],
   services: ['হোমপেজ: সেবা', 'Home page: services'], steps: ['হোমপেজ: কেনার ধাপ', 'Home page: buying steps'],
   projects: ['হোমপেজ: প্রকল্প', 'Home page: projects'], rules: ['হোমপেজ: নিয়ম', 'Home page: rules'],
   faq: ['হোমপেজ: সাধারণ প্রশ্ন', 'Home page: common questions'], contact: ['হোমপেজ: যোগাযোগ', 'Home page: contact'],
@@ -83,7 +82,7 @@ function Section({ section, rows }: { section: SiteSection; rows: SiteItem[] }) 
   return (
     <Card
       title={pair(spec.name)} subtitle={pair(spec.about)}
-      action={list && <AddButton onClick={() => setEditing({ icon: 'star', link: spec.link ? '/market' : '' })}>{tr('নতুন যোগ করুন', 'Add new')}</AddButton>}
+      action={list && <AddButton onClick={() => setEditing({ icon: 'star', link: spec.link ? '/projects' : '' })}>{tr('নতুন যোগ করুন', 'Add new')}</AddButton>}
     >
       {rows.length === 0 && <Empty>{tr('এখানে কিছু নেই।', 'There is nothing here.')}</Empty>}
       <ul className="divide-y divide-line">

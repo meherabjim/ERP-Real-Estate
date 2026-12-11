@@ -153,24 +153,3 @@ export interface Estimate {
   soil_report_id: string | null;
 }
 
-/** An offer as everyone sees it, from list_offers(). */
-export interface Offer {
-  id: string; ref_no: string; kind: 'share' | 'land' | 'invest'; status: 'draft' | 'upcoming' | 'open' | 'closed';
-  project_id: string | null; project_name: string | null; title_bn: string; title_en: string;
-  description_bn: string; description_en: string; address_bn: string; address_en: string;
-  latitude: number; longitude: number; land_katha: number | null; unit_price: number; total_units: number;
-  min_units: number; max_units: number; pay_days: number; opens_on: string | null; closes_on: string | null;
-  revision: number; available: number; can_book: boolean; photo_id: string | null; reviewed: boolean;
-}
-/** The full record. Only admins can read it. */
-export interface OfferRecord extends Omit<Offer, 'project_name' | 'available' | 'can_book' | 'photo_id' | 'reviewed'> {
-  lawyer_name: string; lawyer_no: string; legal_date: string | null; legal_note: string; legal_at: string | null;
-}
-export interface Booking {
-  id: string; ref_no: string; offer_id: string; user_id: string; units: number; unit_price: number; amount: number;
-  status: 'requested' | 'approved' | 'completed' | 'rejected' | 'cancelled' | 'expired'; reason: string;
-  due_id: string | null; created_at: string; note: string;
-}
-export interface OwnershipEntry {
-  id: number; at: string; booking_id: string; offer_id: string; user_id: string; units: number; entry: 'issued' | 'reversed';
-}

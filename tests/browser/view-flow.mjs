@@ -106,7 +106,7 @@ await group('a customer uploads their own report', async () => {
   said = await uploadInEstimate(U, { name: 'other.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj\n%%EOF') }, 'Uttara');
   ok('an unknown PDF is kept without guessing any numbers', said.includes('will be kept') && said.includes('never guessed'), said);
   await btn(U, 'Upload').click(); await U.waitForFunction(() => !document.querySelector('dialog[open]')); await U.waitForTimeout(2000);
-  ok('then the estimate says the report gives no pile capacity, and leaves the piles out', (await U.locator('body').textContent()).includes('the soil report gives no pile capacity'), (await text(U)).slice(0, 1800));
+  ok('then the estimate says the report gives no pile capacity, and keeps the footings for now', /the soil report gives no pile capacity/i.test(await U.locator('body').textContent()), (await text(U)).slice(0, 1800));
   await U.getByRole('button', { name: /^(Upload soil report|Upload a new report)$/ }).first().click();
   for (const [name, file, message] of [
     ['a program', { name: 'x.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') }, 'Use a JPG, PNG, WebP or PDF'],
@@ -135,10 +135,10 @@ await group('the admin sees how the user dashboard looks, and nobody’s own', a
     watch(v); await v.waitForSelector('[data-app=site]'); await v.waitForTimeout(2500);
     const t = await text(v); const staff = role === 'Staff';
     const right = staff ? t.includes('My work') && t.includes('New applications') && !t.includes('How to buy')
-      : ['Apply to sell land', 'Invest in a project', 'New estimate', 'My estimates', 'How to buy'].every((x) => t.includes(x));
+      : ['Apply to sell land', 'New estimate', 'My estimates', 'How to buy'].every((x) => t.includes(x));
     ok(`${role}: the right page, in one language, with no extra text`, right && t.includes('View only') && !EXTRA.test(t) && !bangla(t) && !t.includes('Users & permissions'), t.match(EXTRA)?.[0] || bangla(t) || t.slice(0, 500));
     let bad = '';
-    for (const r of ['market', 'projects', 'applications', 'estimates', 'estimates/new', 'soil', 'payments', 'notifications', 'profile', ...(staff ? ['people'] : ['portfolio'])]) {
+    for (const r of ['projects', 'flats', 'applications', 'estimates', 'estimates/new', 'soil', 'payments', 'notifications', 'profile', ...(staff ? ['people'] : [])]) {
       await go(v, r); const x = await text(v);
       if (/could not be shown|do not have access|Something went wrong|had a problem|no longer open/.test(x)) bad += ` ${r}`;
       if (bangla(x)) bad += ` ${r}: ${bangla(x).slice(0, 100)}`;

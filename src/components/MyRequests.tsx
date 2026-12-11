@@ -1,13 +1,12 @@
-/** Every application in one list: selling land, buying land or shares, investing, and flats. Each shows its next step. */
+/** Every application in one list: selling land, and buying or renting flats. Each shows its next step. */
 import { Link } from 'react-router-dom';
-import { ArrowRight, Building, FileText, HandCoins, LandPlot, PieChart, type LucideIcon } from 'lucide-react';
-import { useApp, useData, sharedRead } from '../context/App';
+import { ArrowRight, Building, FileText, LandPlot, type LucideIcon } from 'lucide-react';
+import { useApp, useData } from '../context/App';
 import { formatDate, formatMoney } from '../lib/format';
-import type { Application, Booking, Offer, Stage } from '../lib/models';
+import type { Application, Stage } from '../lib/models';
 import { findValue } from '../lib/names';
 import type { FlatRequest } from '../lib/property';
 import { StageBadge } from './land';
-import { BookingBadge } from './market';
 import { Badge, Card, Empty, Ready, type Tone } from './ui';
 import type { ReactNode } from 'react';
 
@@ -16,20 +15,20 @@ export const FLAT_TONES: Record<FlatRequest['status'], Tone> = { requested: 'war
 interface Row { key: string; at: string; icon: LucideIcon; kind: string; title: string; text: string; badge: ReactNode; next: string; to: string }
 
 export default function MyRequests() {
-  const { me, tr, pair, lang } = useApp();
+  const { me, tr, pair } = useApp();
   const result = useData('my-requests', async (b) => {
     const eq = { user_id: me!.id };
-    const [apps, stages, bookings, offers, flats] = await Promise.all([
+    const [apps, stages, flats] = await Promise.all([
       me!.modules.includes('land') ? b.select<Application>('land_applications', { eq: { owner_id: me!.id } }) : [],
-      b.select<Stage>('workflow_stages'), b.select<Booking>('offer_bookings', { eq }), sharedRead(b, 'list_offers', () => b.rpc<Offer[]>('list_offers')),
+      b.select<Stage>('workflow_stages'),
       b.select<FlatRequest>('flat_requests', { eq }),
     ]);
-    return { apps, stages, bookings, offers, flats };
+    return { apps, stages, flats };
   });
   return (
     <Card title={tr('আমার সব আবেদন', 'All my applications')} subtitle={tr('কোনটি কোন ধাপে, আর এখন কী করতে হবে', 'Where each one is, and what to do next')}>
       <Ready result={result}>
-        {({ apps, stages, bookings, offers, flats }) => {
+        {({ apps, stages, flats }) => {
           const rows: Row[] = [
             ...apps.map((a): Row => {
               const stage = stages.find((s) => s.code === a.stage);
@@ -38,16 +37,6 @@ export default function MyRequests() {
                 title: String(a.form_data.area_name ?? '') || a.ref_no, text: a.ref_no, badge: <StageBadge stage={stage} />, to: `/applications/${a.id}`,
                 next: stage?.owner_can_edit ? (a.submitted_at ? tr('সংশোধন করে আবার জমা দিন', 'Correct it and submit it again') : tr('তথ্য ও কাগজ দিয়ে জমা দিন', 'Add the details and papers, then submit'))
                   : ['approved', 'rejected'].includes(stage?.kind ?? '') ? '' : tr('আমাদের টিম দেখছে', 'Our team is checking it'),
-              };
-            }),
-            ...bookings.map((x): Row => {
-              const o = offers.find((y) => y.id === x.offer_id);
-              return {
-                key: x.id, at: x.created_at, icon: o?.kind === 'invest' ? HandCoins : o?.kind === 'land' ? LandPlot : PieChart,
-                kind: o ? pair(findValue('offers', 'kind', o.kind)) : '', title: o ? (lang === 'bn' ? o.title_bn : o.title_en) : x.ref_no,
-                text: `${x.ref_no} · ${formatMoney(x.amount)}`, badge: <BookingBadge status={x.status} />, to: x.status === 'approved' ? '/payments?tab=dues' : '/portfolio',
-                next: x.status === 'requested' ? tr('অনুমোদনের অপেক্ষায়, এখন টাকা দেবেন না', 'Waiting for approval. Do not pay yet')
-                  : x.status === 'approved' ? tr('এখন টাকা জমা দিন', 'Pay now') : x.status === 'completed' ? tr('রেকর্ড দেখুন', 'See the record') : '',
               };
             }),
             ...flats.map((x): Row => ({

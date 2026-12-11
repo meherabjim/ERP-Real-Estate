@@ -1,30 +1,29 @@
 /** The newest project at the top of the user dashboard, and what people can do with each project. */
 import { Link } from 'react-router-dom';
-import { Building, CalendarDays, HandCoins, KeyRound, MapPin, type LucideIcon } from 'lucide-react';
+import { Building, CalendarDays, KeyRound, MapPin, type LucideIcon } from 'lucide-react';
 import { useApp, useData, sharedRead } from '../context/App';
 import type { ProjectProgress } from '../lib/build';
 import { formatDate, today } from '../lib/format';
-import type { FileRow, Offer, Project } from '../lib/models';
+import type { FileRow, Project } from '../lib/models';
 import type { Flat } from '../lib/property';
 import { ProgressBar } from './build';
-import { OfferPhoto } from './market';
+import { Photo } from './photo';
 // Photo of Dhaka by fsaleheen, CC0. See the README.
 import city from '../assets/dhaka-city.webp';
 
-export interface ProjectInfo { project: Project; photo: string | null; progress: ProjectProgress | undefined; offers: Offer[]; flats: Flat[] }
+export interface ProjectInfo { project: Project; photo: string | null; progress: ProjectProgress | undefined; flats: Flat[] }
 
 /** Published projects. The ones being built come first, starting with the newest. */
 export function useProjects() {
   return useData('user-projects', async (b): Promise<ProjectInfo[]> => {
-    const [projects, photos, progress, offers, flats] = await Promise.all([
+    const [projects, photos, progress, flats] = await Promise.all([
       b.select<Project>('projects', { eq: { published: true }, order: 'code', desc: true }),
       b.select<FileRow>('files', { eq: { kind: 'project_photo' }, order: 'created_at' }),
-      sharedRead(b, 'project_progress', () => b.rpc<ProjectProgress[]>('project_progress')), sharedRead(b, 'list_offers', () => b.rpc<Offer[]>('list_offers')), sharedRead(b, 'list_flats', () => b.rpc<Flat[]>('list_flats')),
+      sharedRead(b, 'project_progress', () => b.rpc<ProjectProgress[]>('project_progress')), sharedRead(b, 'list_flats', () => b.rpc<Flat[]>('list_flats')),
     ]);
     const started = (x: ProjectInfo) => (x.progress?.status === 'running' && x.progress.starts_on <= today() ? x.progress.starts_on : '');
     return projects.map((project) => ({
       project, photo: photos.find((f) => f.ref_id === project.id)?.id ?? null, progress: progress.find((x) => x.project_id === project.id),
-      offers: offers.filter((o) => o.project_id === project.id && ['open', 'upcoming'].includes(o.status)),
       flats: flats.filter((f) => f.project_id === project.id),
     })).sort((a, b2) => started(b2).localeCompare(started(a)));
   });
@@ -34,13 +33,7 @@ export const isStarted = (x: ProjectInfo | undefined) => x?.progress?.status ===
 /** Only what can really be done with this project now, or is coming soon. */
 export function ProjectActions({ info, light = false }: { info: ProjectInfo; light?: boolean }) {
   const { tr } = useApp();
-  const of = (kind: Offer['kind']) => info.offers.filter((o) => o.kind === kind);
-  const link = (list: Offer[], show: string) => (list.length === 1 ? `/market/${list[0].id}` : `/market?show=${show}&project=${info.project.id}`);
-  const soon = (list: Offer[]) => (list.some((o) => o.can_book) ? '' : tr(' (সামনে আসছে)', ' (coming soon)'));
   const actions: [LucideIcon, string, string][] = [];
-  if (of('invest').length) actions.push([HandCoins, tr('বিনিয়োগের আবেদন', 'Apply to invest') + soon(of('invest')), link(of('invest'), 'invest')]);
-  // Buying shares is not offered to users now.
-  // Buying or renting a flat never depends on investing.
   const sale = info.flats.filter((f) => f.can_buy).length;
   const rent = info.flats.filter((f) => f.can_rent).length;
   if (sale) actions.push([Building, tr(`ফ্ল্যাট বা দোকান কিনুন (${sale}টি)`, `Buy a flat or shop (${sale})`), `/flats?show=sale&project=${info.project.id}`]);
@@ -65,7 +58,7 @@ export function NewProject({ info }: { info: ProjectInfo }) {
     <section aria-labelledby="new-project" className="on-night relative isolate overflow-hidden bg-night text-white">
       {/* The city photo is part of the site, so it shows at once. The project's photo covers it when it has loaded. */}
       <img src={city} alt="" className="absolute inset-0 -z-30 size-full object-cover" />
-      <OfferPhoto id={info.photo} alt="" quiet className="absolute! inset-0 -z-20 size-full" />
+      <Photo id={info.photo} alt="" quiet className="absolute! inset-0 -z-20 size-full" />
       <div className="absolute inset-0 -z-10 bg-linear-to-r from-night via-night/85 to-night/35" />
       <div className="mx-auto grid w-full max-w-7xl items-end gap-8 px-4 pt-8 pb-20 sm:px-6 sm:pt-12 sm:pb-24 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="min-w-0">

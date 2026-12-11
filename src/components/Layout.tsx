@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, HardHat, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, PieChart, Store, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
+  BarChart3, Bell, Building, Calculator, Eye, FileText, FolderKanban, History, Settings2, LayoutDashboard, LogOut, Menu, MessageSquare, ShieldCheck, UserRound, Users, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { viewLink } from '../backend/view';
@@ -34,24 +34,25 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const admin = user.role === 'super_admin';
   const land = user.modules.includes('land');
+  const building = user.modules.includes('construction');
   const groups: [string, [string, LucideIcon, string, boolean][]][] = [
     ['', [
       ['/', LayoutDashboard, tr('ড্যাশবোর্ড', 'Dashboard'), true],
       // How a user's dashboard looks, with no one's data. Nobody's own dashboard can be opened.
       ['view:landowner', Eye, tr('ব্যবহারকারীর ড্যাশবোর্ড', 'User dashboard'), admin && Boolean(backend.viewAs)],
-      ['/market', Store, tr('জমি ও শেয়ার', 'Land and shares'), true],
-      ['/portfolio', PieChart, tr('আমার জমি ও শেয়ার', 'My land and shares'), !admin && user.role !== 'staff'],
     ]],
-    [tr('জমি ও প্রকল্প', 'Land and projects'), [
+    [tr('প্রকল্প', 'Projects'), [
+      // Construction opens from each project, so the two share one page.
+      ['/projects', FolderKanban, tr('প্রকল্প ও নির্মাণ', 'Projects and construction'), true],
+      // Soil reports have no list of their own here: each one belongs to one project or site, and is opened from its estimate.
+      ['/estimates', Calculator, tr('ভবনের এস্টিমেট', 'Building estimates'), building],
+      ['/property', Building, tr('ফ্ল্যাট ও ভাড়া', 'Flats and rent'), admin],
+    ]],
+    [tr('জমি ও গ্রাহক', 'Land and customers'), [
       ['/applications', FileText, tr('জমির আবেদন', 'Land applications'), land],
       ['/customers', Users, tr('গ্রাহক', 'Customers'), admin],
-      ['/projects', FolderKanban, tr('প্রকল্প', 'Projects'), true],
     ]],
-    [tr('নির্মাণ ও টাকা', 'Building and money'), [
-      ['/construction', HardHat, tr('নির্মাণ ব্যবস্থাপনা', 'Construction'), user.modules.includes('construction')],
-      // Soil reports have no list of their own here: each one belongs to one project or site, and is opened from its estimate.
-      ['/estimates', Calculator, tr('ভবনের এস্টিমেট', 'Building estimates'), user.modules.includes('construction')],
-      ['/property', Building, tr('ফ্ল্যাট ও ভাড়া', 'Flats and rent'), admin],
+    [tr('টাকা', 'Money'), [
       ['/payments', Wallet, tr('পেমেন্ট', 'Payments'), true],
       ['/reports', BarChart3, tr('রিপোর্ট', 'Reports'), admin],
     ]],

@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MapPin } from 'lucide-react';
 import { BackendError } from '../backend/types';
-import { OfferPhoto } from '../components/market';
+import { Photo } from '../components/photo';
+import { LoanCalculator } from '../components/LoanCalculator';
 import { FLAT_TONES } from '../components/MyRequests';
 import { ActionButton, Badge, Card, Empty, FormDialog, Notice, PageHeader, Ready, Tabs } from '../components/ui';
 import { useApp, useData } from '../context/App';
@@ -41,7 +42,7 @@ export default function Flats() {
   return (
     <div className="space-y-5">
       <PageHeader title={tr('ফ্ল্যাট ও দোকান', 'Flats and shops')} subtitle={tr('কিনতে বা ভাড়া নিতে আবেদন করুন', 'Apply to buy or rent one')} />
-      <Notice tone="warn">{tr('বিনিয়োগ না করেও ফ্ল্যাট কিনতে বা ভাড়া নিতে পারেন। আবেদন করতে টাকা লাগে না, তবে আবেদন করলেই ফ্ল্যাটটি আপনার জন্য রাখা হয় না। আইনি লেখা চূড়ান্ত না হলে কেনার আবেদন অনুমোদন করা যাবে না। চুক্তি সই ও চালু হওয়ার আগে কাউকে টাকা দেবেন না। কেনার আগে নিজের আইনজীবীকে দিয়ে কাগজ যাচাই করান।', 'You can buy or rent a flat without investing. Applying costs nothing, but does not hold the flat. An application to buy cannot be approved until the legal text is final. Do not pay anyone before the agreement is signed and active. Have your own lawyer check the papers before you buy.')}</Notice>
+      <Notice tone="warn">{tr('আবেদন করতে টাকা লাগে না, তবে আবেদন করলেই ফ্ল্যাটটি আপনার জন্য রাখা হয় না। আইনি লেখা চূড়ান্ত না হলে কেনার আবেদন অনুমোদন করা যাবে না। চুক্তি সই ও চালু হওয়ার আগে কাউকে টাকা দেবেন না। কেনার আগে নিজের আইনজীবীকে দিয়ে কাগজ যাচাই করান।', 'Applying costs nothing, but does not hold the flat. An application to buy cannot be approved until the legal text is final. Do not pay anyone before the agreement is signed and active. Have your own lawyer check the papers before you buy.')}</Notice>
       <Tabs value={tab} onChange={(v) => set('show', v === 'all' ? '' : v)} tabs={[['all', tr('সব', 'All')], ['sale', tr('কেনার জন্য', 'To buy')], ['rent', tr('ভাড়ার জন্য', 'To rent')]]} />
       {project && <button type="button" className="btn" onClick={() => set('project', '')}>{tr('সব প্রকল্পের ফ্ল্যাট দেখুন', 'Show every project')}</button>}
       <Ready result={result}>
@@ -55,7 +56,7 @@ export default function Flats() {
                   const name = lang === 'bn' ? f.name_bn : f.name_en;
                   return (
                     <li key={f.id} className="card flex flex-col overflow-hidden p-0!">
-                      <OfferPhoto id={f.photo_id} alt={name} className="aspect-16/10 w-full" />
+                      <Photo id={f.photo_id} alt={name} className="aspect-16/10 w-full" />
                       <div className="flex flex-1 flex-col gap-2 p-4 text-sm">
                         <h2 className="text-base font-semibold">{name}</h2>
                         {f.project_name && <p className="flex gap-1.5 text-muted"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden />{[lang === 'en' ? f.project_name_en || f.project_name : f.project_name, lang === 'en' ? f.location_en || f.location : f.location].filter(Boolean).join(' · ')}</p>}
@@ -76,6 +77,7 @@ export default function Flats() {
                   );
                 })}
               </ul>
+              {tab !== 'rent' && shown.some((f) => f.sale_price !== null) && <LoanCalculator prices={shown.flatMap((f) => (f.sale_price !== null ? [f.sale_price] : []))} />}
               {requests.length > 0 && (
                 <Card title={tr('আমার আবেদন', 'My applications')}>
                   <ul className="divide-y divide-line text-sm">

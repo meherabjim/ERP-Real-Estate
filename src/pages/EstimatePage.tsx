@@ -1,5 +1,5 @@
 import { BackendError } from '../backend/types';
-import { onUserChange } from '../lib/memory';
+import { onUserChange, STORED_DRAFT } from '../lib/memory';
 import SoilUpload from '../components/SoilUpload';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -9,7 +9,7 @@ import {
   bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, syncDepths, wallFromRooms, type CostPart, type Inputs,
 } from '../estimator/calc';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
-import { FIELD_BY_KEY, FIELDS, SECTIONS, unitName } from '../estimator/fields';
+import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, unitName, type InputField } from '../estimator/fields';
 import { checkInputs, parseInputs, same, type DefaultRow } from '../estimator/inputs';
 import { loadCapacities, loadCapacity, type Capacity } from '../estimator/strict';
 import { resultRows } from '../estimator/tables';
@@ -25,16 +25,29 @@ import PreliminaryDesign from '../components/PreliminaryDesign';
 import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
-import { AUTO_KEYS, frameOnly, PILE_CHOICES, planFromReport } from '../estimator/design';
+import { assumedPileChoices, AUTO_KEYS, frameOnly, PILE_CHOICES, planFromReport } from '../estimator/design';
+import { serviceWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, fitSpace, roomPlanText } from '../estimator/space';
 import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
 import { InputBox, Part, SoilHelp } from './estimate/Inputs';
 import { Results } from './estimate/Results';
 
-/** Unsaved work, kept while the app is open so that visiting another page does not lose it. */
+/**
+ * Unsaved work. It is kept while the app is open, so visiting another page does not lose it, and in the browser, so
+ * a reload does not lose it either (such as switches turned off). It is cleared when the estimate is saved or
+ * discarded, and when the person logs out.
+ */
 interface Draft { raw: Inputs; confirmed: Inputs; name: string; project: string; soil: string }
 
 const drafts = new Map<string, Partial<Draft>>();
+const STORED = STORED_DRAFT;
+const storedDraft = (key: string): Partial<Draft> | undefined => {
+  try { const text = localStorage.getItem(STORED + key); return text ? JSON.parse(text) as Partial<Draft> : undefined; } catch { return undefined; }
+};
+const keepDraft = (key: string, draft: Partial<Draft> | null) => {
+  try { if (draft) localStorage.setItem(STORED + key, JSON.stringify(draft)); else localStorage.removeItem(STORED + key); } catch { /* still kept until the page is closed */ }
+};
+// The drafts kept in the browser carry the user's id in their key, and are removed when the person logs out.
 onUserChange(() => drafts.clear());
 
 export default function EstimatePage() {
@@ -73,7 +86,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const navigate = useNavigate();
   // The editor keeps its own copy of the saved version, so a reload cannot change the numbers while you type.
   const [saved, setSaved] = useState(loaded);
-  const [draft, setDraft] = useState<Partial<Draft>>(() => drafts.get(draftKey) ?? {});
+  const [draft, setDraft] = useState<Partial<Draft>>(() => drafts.get(draftKey) ?? storedDraft(draftKey) ?? {});
   const [copyFallback, setCopyFallback] = useState<string | null>(null);
   const [asking, setAsking] = useState<'discard' | 'rates' | 'soil' | 'prices' | 'percents' | null>(null);
 
@@ -118,10 +131,21 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The rooms that fit in the area given, and wall and beam lengths for that size (space.ts).
   const fitted = useMemo(() => fitSpace(entered, Boolean(design)), [entered, design]);
   // While a value is wrong the result stays on the last correct one, but a mistyped carpet area is still pointed out.
+  // The fields shown in a part. Each switch is followed by its price, so the price is easy to find and change.
+  const shownFields = (fields: InputField[]): InputField[] => fields
+    .filter((f) => !f.hidden && !auto.includes(f.key) && !(soil && (f.key === 'soilBearing' || f.key === 'pileWithoutTest')) && !NEAR_SWITCH.has(f.key))
+    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).map((k) => FIELD_BY_KEY[k])]);
   const roomPlan = useMemo(() => (valid ? roomPlanText(fitRooms(entered), entered) : carpetWarning(parsed)), [valid, entered, parsed]);
-  const planned = useMemo(() => (soil && plan.data ? planFromReport(fitted, plan.data) : null), [soil, plan.data, fitted]);
+  // Without a report there are no piles, unless the user asks for a rough pile estimate on an assumed soil friction.
+  const guessPiles = !soil && !design && fitted.pileWithoutTest === true;
+  const planned = useMemo(
+    () => (soil ? (plan.data ? planFromReport(fitted, plan.data) : null) : guessPiles ? planFromReport(fitted, assumedPileChoices(fitted)) : null),
+    [soil, plan.data, fitted, guessPiles],
+  );
   const perPileKn = planned?.perPileKn ?? null;
   const inputs = useMemo(
+    // A report that gives no pile capacity (or is still loading) keeps the footings of a small building, so linking a
+    // report never makes the total drop because the foundation went missing. The report is pointed out below.
     () => (design ? fitted : { ...fitted, ...(planned ? planned.patch : frameOnly(fitted)) }),
     [design, fitted, planned],
   );
@@ -153,6 +177,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   useEffect(() => {
     if (dirty) drafts.set(draftKey, draft);
     else drafts.delete(draftKey);
+    keepDraft(draftKey, dirty ? draft : null);
   }, [dirty, draft, draftKey]);
   useEffect(() => {
     if (!dirty) return undefined;
@@ -207,6 +232,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         p_inputs: { ...inputs, bedrooms: entered.bedrooms, washrooms: entered.washrooms, kitchens: entered.kitchens, balconies: entered.balconies }, p_confirmed: confirmed, p_soil_report: soil || null,
       });
       drafts.delete(draftKey);
+      keepDraft(draftKey, null);
       notify(tr('এস্টিমেট সেভ হয়েছে।', 'Estimate saved.'));
       if (!saved) {
         setDraft({});
@@ -258,7 +284,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <EstimateReport
       title={printedPart === 'building' ? shownTitle : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} saved={Boolean(saved) && !dirty} valid={valid} inputs={inputs} result={result}
       capacity={capacity} part={printedPart} built={built} roomPlan={roomPlan}
-      guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(planned), soil: soilFacts }}
+      guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(soil && planned), soil: soilFacts }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
     />
@@ -316,9 +342,9 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
             <button type="button" className="btn" onClick={() => setAsking('rates')}><RefreshCw size={16} aria-hidden />{tr('এখনকার দর বসান', 'Use current rates')}</button>
           </div>
           {SECTIONS.map((s, n) => (
-            <Part key={s.id} id={s.id} title={s.name[lang]} note={s.note?.[lang]} open={n === 0} problems={s.fields.filter((f) => errors[f.key]).length}>
+            <Part key={s.id} id={s.id} title={s.name[lang]} note={s.note?.[lang]} open={n === 0} problems={shownFields(s.fields).filter((f) => errors[f.key]).length}>
               <div className="grid gap-4 sm:grid-cols-2">
-                {s.fields.filter((f) => !f.hidden && !auto.includes(f.key)).map((f) => (
+                {shownFields(s.fields).map((f) => (
                   <InputBox
                     key={f.key} field={f} value={raw[f.key]} error={errors[f.key]} source={defaults[f.key]} isDefault={same(parsed[f.key], defaults[f.key]?.value)} onChange={(v) => changeInput(f.key, v)}
                     placeholder={f.key === 'openingArea' ? tr(`অটো: ${formatNumber(openingsFromRooms(inputs))}`, `Auto: ${formatNumber(openingsFromRooms(inputs))}`) : undefined}
@@ -344,6 +370,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                 </>
               )}
               {s.id === 'layout' && roomPlan && <Notice tone="warn" className="mt-4">{tr(roomPlan[0], roomPlan[1])}</Notice>}
+              {s.id === 'layout' && serviceWarnings(parsed).map((w) => <Notice key={w.en} tone="warn" className="mt-4">{w[lang]}</Notice>)}
               {s.id === 'walls' && (
                 <Notice className="mt-4">
                   {design ? (inputs.autoWall
@@ -373,11 +400,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         </section>
       </div>
 
-      <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} />
+      <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} guessed={guessPiles && Boolean(planned)} />
 
       <PilingEstimate inputs={inputs} result={result} />
 
-      <SiteGuide inputs={inputs} result={result} perPileKn={design ? null : perPileKn} fromReport={Boolean(planned)} soil={soilFacts} />
+      <SiteGuide inputs={inputs} result={result} perPileKn={design ? null : perPileKn} fromReport={Boolean(soil && planned)} soil={soilFacts} />
 
       <MaterialsByPart inputs={inputs} result={result} />
 

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Building2, Moon, Sun } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { useCompany } from '../lib/company';
+import { forgetStoredDrafts } from '../lib/memory';
 import type { Note } from '../lib/models';
 import { useSiteImage } from '../lib/site';
 import { IconButton } from './ui';
@@ -33,6 +34,7 @@ export function useLogOut() {
     setBusy(true);
     try {
       await backend.signOut();
+      forgetStoredDrafts(); // unsaved estimates kept in this browser
       navigate('/', { replace: true }); // the next person should not start on this person's page
     } catch (e) {
       notify(explain(e), 'bad');

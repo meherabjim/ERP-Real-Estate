@@ -1,7 +1,8 @@
 import { SoilDetailsCard, detailFindings, type Details, type HoleRow } from '../components/SoilDetails';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, Download, MessageSquarePlus, Pencil } from 'lucide-react';
+import { Archive, ArrowLeft, Download, MessageSquarePlus, Pencil, Printer } from 'lucide-react';
+import { ReadingSteps, SoilSummary } from '../components/SoilSummary';
 import { useApp, useData } from '../context/App';
 import type { FileRow, Project } from '../lib/models';
 import { formatDate, formatNumber, saveBlob } from '../lib/format';
@@ -68,15 +69,21 @@ function Report({ data }: { data: Data }) {
   ];
 
   return (
-    <div className="space-y-5">
+    <>
+    <SoilSummary report={report} doc={doc} title={both(report.title, report.title_en)} sizes={sizes} tests={tests} questions={questions} findings={findings} />
+    <div className="no-print space-y-5">
       {/* A report without a project belongs to one estimate. */}
       <Link to={report.project_id ? '/soil' : '/estimates'} className="no-print inline-flex min-h-9 items-center gap-1.5 text-sm text-accent hover:underline">
         <ArrowLeft size={16} aria-hidden />{report.project_id ? tr('সব মাটির রিপোর্ট', 'All soil reports') : tr('সব এস্টিমেট', 'All estimates')}
       </Link>
       <PageHeader title={both(report.title, report.title_en)} subtitle={report.ref_no}>
+        <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+          <Printer size={16} aria-hidden />{tr('সারসংক্ষেপ PDF / প্রিন্ট', 'Summary PDF / print')}
+        </button>
         {(staff || own) && (
-          <button type="button" className="btn" onClick={() => saveBlob(new Blob([JSON.stringify(toSoilFile(doc, report.title_en, questions), null, 1)], { type: 'application/json' }), `${report.ref_no}.json`)}>
-            <Download size={16} aria-hidden />{tr('ফাইলে রাখুন', 'Save to a file')}
+          <button type="button" className="btn" title={tr('এই অ্যাপে আবার আপলোড করার জন্য রিপোর্টের সব তথ্য একটি ফাইলে। পড়ার জন্য নয়।', 'All the report’s data in one file, to upload into this app again. Not for reading.')}
+            onClick={() => saveBlob(new Blob([JSON.stringify(toSoilFile(doc, report.title_en, questions), null, 1)], { type: 'application/json' }), `${report.ref_no}.json`)}>
+            <Download size={16} aria-hidden />{tr('তথ্যের ফাইল (আবার আপলোডের জন্য)', 'Data file (to upload again)')}
           </button>
         )}
         {canEdit && <button type="button" className="btn" onClick={() => setDialog({ kind: 'details' })}><Pencil size={16} aria-hidden />{tr('তথ্য বদলান', 'Edit details')}</button>}
@@ -179,7 +186,12 @@ function Report({ data }: { data: Data }) {
         {doc.boreholes.map((h) => <HoleCard key={h.code} hole={h} canEdit={canEdit} open={setDialog} />)}
       </section>
 
+      <Card title={tr('মাটির রিপোর্ট কীভাবে পড়বেন', 'How to read a soil report')} subtitle={tr('যেকোনো মাটির রিপোর্টে এই ৮টি জিনিস দেখুন। সারসংক্ষেপ PDF-এও এটি থাকে।', 'Look for these 8 things in any soil report. The summary PDF has them too.')}>
+        <ReadingSteps />
+      </Card>
+
       {dialog && <Dialogs dialog={dialog} data={data} onClose={() => setDialog(null)} />}
     </div>
+    </>
   );
 }

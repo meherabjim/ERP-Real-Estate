@@ -1,10 +1,10 @@
-// The one user dashboard: the newest project, investing, flats, all applications, and masked personal details.
+// The one user dashboard: the newest project, flats, all applications, and masked personal details.
 // node user-flow.mjs <address of an empty trial site>. Fake data only.
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
 const [base] = process.argv.slice(2);
-if (!base || /:517[3-6]/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
+if (!base || /:517[3-6]\b/.test(base)) throw new Error('Give a trial address. Never test on the real website.');
 const SHOTS = process.env.SHOTS ?? 'browser-results';
 mkdirSync(SHOTS, { recursive: true });
 const b = await chromium.launch({ channel: 'msedge', headless: true });
@@ -78,7 +78,6 @@ const full = (t) => [FAKE.nid, FAKE.phone, FAKE.email].filter((x) => t.includes(
 const A = await open();
 const U = await open();
 let user = '';
-let offer = '';
 
 await group('setting up', async () => {
   await enter(A, base);
@@ -122,15 +121,6 @@ await group('setting up', async () => {
     await api(A, 'insert', { table: 'legal_documents', row: { kind: d.kind, version: d.version + 1, title_bn: d.title_bn, title_en: d.title_en, body_bn: 'পরীক্ষার চূড়ান্ত লেখা', body_en: 'Final test text', is_placeholder: false, published: true } });
   }
   await rpc(A, 'accept_legal');
-  offer = await rpc(A, 'save_offer', { p_id: null, p_revision: null, p_doc: {
-    kind: 'invest', project_id: newest, title_bn: 'নতুন ভবনে বিনিয়োগ', title_en: 'Invest in Newest building', description_bn: 'পরীক্ষার বিনিয়োগের বিবরণ', description_en: 'A test investment',
-    address_bn: 'উত্তরা, ঢাকা', address_en: 'Uttara, Dhaka', latitude: 23.87, longitude: 90.38, unit_price: 50000, total_units: 100, min_units: 1, max_units: 10, pay_days: 15,
-  } });
-  await upload(A, 'offer_photo', offer, false);
-  await upload(A, 'offer_legal', offer, true);
-  const rev = async () => (await api(A, 'select', { table: 'offers', query: { eq: { id: offer } } }))[0].revision;
-  await rpc(A, 'record_offer_review', { p_id: offer, p_revision: await rev(), p_lawyer: 'Test Lawyer', p_lawyer_no: 'BC-1', p_date: day(0), p_note: 'Checked' });
-  await rpc(A, 'set_offer_status', { p_id: offer, p_revision: await rev(), p_status: 'open' });
   for (const [code2, bn, en] of [['5A', 'ফ্ল্যাট ৫এ', 'Flat 5A'], ['6B', 'ফ্ল্যাট ৬বি', 'Flat 6B']]) {
     await rpc(A, 'save_property_unit', { p_id: null, p_code: code2, p_project: newest, p_kind: 'flat', p_name_bn: bn, p_name_en: en, p_floor: 5, p_area: 1400 });
   }
@@ -143,9 +133,10 @@ await group('the dashboard starts with the newest project', async () => {
   const first = await U.locator('main section').first().innerText();
   ok('the project that started most recently comes first', first.includes('Newly started project') && first.includes('Newest building') && first.includes('Uttara, Dhaka') && first.includes('Work progress'), first);
   ok('one that has not started yet is never first', !first.includes('Future building'));
-  ok('its investment is one press away', first.includes('Apply to invest') && first.includes('Welcome, Test Owner 02'), first);
-  ok('everything can be started from here', ['Apply to sell land', 'Buy a flat', 'Rent a flat', 'Invest in a project', 'Building estimate', 'Make a payment', 'All my applications', 'Older building'].every((x) => t.includes(x)), t.slice(0, 1200));
-  ok('the user dashboard has no land and shares', !/Buy land or shares|My land and shares|Land and shares|Buy project shares|Buy shares|Buy land/.test(t), t.match(/.{0,60}(land|Land) and shares.{0,60}/)?.[0]);
+  ok('a project that has not started is shown as upcoming, not running', /Future building[\s\S]{0,200}Upcoming/.test(t), t.match(/Future building[\s\S]{0,200}/)?.[0]);
+  ok('it welcomes the user', first.includes('Welcome, Test Owner 02'), first);
+  ok('everything can be started from here', ['Apply to sell land', 'Buy a flat', 'Rent a flat', 'Building estimate', 'Make a payment', 'All my applications', 'Older building'].every((x) => t.includes(x)), t.slice(0, 1200));
+  ok('the user dashboard has no land and shares, and no investing', !/Buy land or shares|My land and shares|Land and shares|Buy project shares|Buy shares|\bBuy land\b|\binvest/i.test(t), t.match(/.{0,60}(land|Land) and shares.{0,60}/)?.[0]);
   ok('the dashboard is all in English', !bangla(t), bangla(t));
   await U.screenshot({ path: `${SHOTS}/dashboard-top.png` });
   await U.screenshot({ path: `${SHOTS}/dashboard.png`, fullPage: true });
@@ -160,28 +151,6 @@ await group('applying to sell land', async () => {
   await dlg(U).locator('button[type=submit]').click(); await U.waitForTimeout(2000);
   await go(U, '');
   ok('it is in the list with its next step', (await main(U)).includes('My test plot') && (await main(U)).includes('Sell or develop land') && (await main(U)).includes('Add the details and papers, then submit'));
-});
-
-await group('investing: apply, approval, then pay by shares', async () => {
-  await U.locator('main section').first().getByRole('link', { name: 'Apply to invest' }).click(); await U.waitForTimeout(1800);
-  let t = await main(U);
-  ok('the page explains the payment and the risk', t.includes('the number of shares × ৳50,000') && t.includes('You could lose money'), t.slice(0, 1500));
-  await U.fill('#book-units', '৩'); await U.fill('#book-note', `My NID is ${FAKE.nid}`);
-  ok('3 shares cost ৳1,50,000', (await main(U)).includes('৳1,50,000'));
-  ok('they must agree first', await btn(U, 'Send investment application').isDisabled());
-  await U.locator('main input[type=checkbox]').last().check();
-  await btn(U, 'Send investment application').dblclick(); await U.waitForTimeout(2500);
-  await go(U, ''); t = await main(U);
-  ok('pressing twice sends one application, and nothing is due yet', (t.match(/BK-\d+/g) ?? []).length === 1 && t.includes('Waiting for approval. Do not pay yet'), t.match(/All my applications[\s\S]{0,500}/)?.[0]);
-
-  await go(A, 'profile'); await go(A, ''); await A.locator('main li a', { hasText: 'Booking and investment approval' }).click(); await A.waitForTimeout(2000);
-  t = await main(A);
-  ok('the admin sees the application, with the NID in its note masked', t.includes('Test Owner 02') && t.includes('My NID is ****7890') && full(t) === 0);
-  await btn(A, 'Approve').click(); await A.waitForTimeout(1800);
-  await go(U, 'profile'); await go(U, ''); t = await main(U);
-  ok('after approval, the user is told to pay the exact amount', t.includes('Pay now') && t.includes('৳1,50,000'), t.match(/All my applications[\s\S]{0,400}/)?.[0]);
-  await go(U, 'payments?tab=dues');
-  ok('the payment page has the same amount', (await main(U)).includes('1,50,000'), (await main(U)).slice(0, 600));
 });
 
 await group('asking for a flat', async () => {
@@ -199,7 +168,7 @@ await group('asking for a flat', async () => {
   ok('the flat appears on the project', (await U.locator('main section').first().innerText()).includes('Buy a flat or shop (1)'), await U.locator('main section').first().innerText());
   await U.locator('main section').first().getByRole('link', { name: 'Buy a flat or shop (1)' }).click(); await U.waitForTimeout(1800);
   await go(U, ''); await U.waitForTimeout(800);
-  ok('buying a flat is its own choice, without investing', (await main(U)).includes('No investment needed') && (await main(U)).includes('You can buy one without investing'));
+  ok('flats for sale are on the dashboard', (await main(U)).includes('Apply to buy the flat you like') && (await main(U)).includes('Flats and shops for sale'));
   await U.screenshot({ path: `${SHOTS}/user-dashboard.png`, fullPage: true });
   await U.getByRole('link', { name: 'Flat 5A: apply to buy' }).click(); await U.waitForTimeout(1800);
   ok('"Apply to buy" on the dashboard opens that flat\'s form', (await dlg(U).innerText()).includes('Flat 5A') && (await dlg(U).innerText()).includes('৳95,00,000'));
@@ -249,7 +218,7 @@ await group('the admin sees who opened an account, and how a user’s dashboard 
   ok('the side menu has a user dashboard button', await A.getByRole('link', { name: 'User dashboard', exact: true }).count() === 1);
   await go(A, 'customers');
   const t = await main(A);
-  ok('the customers list shows everyone who opened an account, in short', t.includes('Customers') && t.includes('Test Owner 02') && t.includes('****7890') && full(t) === 0 && !t.includes('dashboard') && !/Investor(?! documents)|Contractor|Tenant/.test(t), t)
+  ok('the customers list shows everyone who opened an account, in short', t.includes('Customers') && t.includes('Test Owner 02') && t.includes('****7890') && full(t) === 0 && !t.includes('dashboard') && !/Investor\b(?! documents)|Contractor|Tenant/.test(t), t)
   await A.screenshot({ path: `${SHOTS}/dashboards.png`, fullPage: true });
   await go(A, 'users'); await A.waitForTimeout(800);
   ok('nobody’s own dashboard can be opened', await A.getByRole('link', { name: /view dashboard/ }).count() === 0);
@@ -273,12 +242,12 @@ await group('the user dashboard, in Bangla on a phone in dark mode', async () =>
   const P = watch(await c.newPage());
   await P.goto(`${base}/?view=landowner`); await P.waitForSelector('[data-app=site]'); await P.waitForTimeout(3500);
   let bad = '';
-  for (const r of ['', 'flats', 'market?show=invest', 'projects', 'portfolio', 'property']) {
+  for (const r of ['', 'flats', 'projects', 'property']) {
     await go(P, r); await P.waitForTimeout(800);
     const t = await main(P);
     if (r === '') {
       const first = await P.locator('main section').first().innerText();
-      ok('the newest project comes first', first.includes('নতুন শুরু হওয়া প্রকল্প') && first.includes('বিনিয়োগের আবেদন'), first);
+      ok('the newest project comes first', first.includes('নতুন শুরু হওয়া প্রকল্প'), first);
       await P.screenshot({ path: `${SHOTS}/phone-dashboard.png` });
     }
     const latin = t.split('\n').filter((l) => /[A-Za-z]{3,}/.test(l.replace(/NID|PDF|RAJUK|English|SHOW[-\w]*|(PRJ|OFR|BK|FLT|AGR|LA)-\d+/g, '')));

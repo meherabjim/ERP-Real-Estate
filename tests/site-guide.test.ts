@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculateEstimate, type Inputs } from '../src/estimator/calc';
 import { frameOnly, PILE_CHOICES, planFromReport } from '../src/estimator/design';
-import { beamBars, mixRatio, siteGuide, slabBars } from '../src/estimator/siteGuide';
+import { beamDetail, slabDetail, spanOf } from '../src/estimator/bars';
+import { beamBars, beamNeed, mixRatio, siteGuide, slabBars, slabNeed } from '../src/estimator/siteGuide';
 import { TestDb } from './helpers';
 
 let base: Inputs;
@@ -19,27 +20,44 @@ const auto = (floors: number): Inputs => {
   const plan = planFromReport(i, PILE_CHOICES.map((c) => ({ ...c, capacity: { complete: true, boreholes: 1, missing: [], strict_kn: 300 } })));
   return { ...i, ...plan!.patch };
 };
-/** No soil report: only the columns, no piles or pile caps. */
-const bare = (floors: number): Inputs => {
+/** No soil report: no piles or pile caps; footings up to 5 floors. `footings` false is a report with no pile capacity. */
+const bare = (floors: number, footings = true): Inputs => {
   const i = { ...base, floors };
-  return { ...i, ...frameOnly(i) };
+  return { ...i, ...frameOnly(i, footings) };
 };
 
 describe('the guide for the site', () => {
-  it('works out slab bars a mason can use', () => {
-    const s = slabBars({ ...base, slabThickness: 0.125 });
-    // 0.05 × (1.2 × (3 + 1.5 + 1) + 3.2) × 25 = 12.25 kN·m a metre needs 10 mm bars about 250 mm apart, limited to 2 × 125 mm.
+  it('works out slab bars a mason can use, the same ones the steel is counted with', () => {
+    const i = { ...base, slabThickness: 0.125 };
+    const s = slabBars(i);
     expect(s.mm).toBe(10);
-    expect(s.at).toBe(0.25);
+    expect(s.at).toBe(slabDetail(i, 1, 0.125)!.at);
+    expect(s.at).toBe(0.15);
+    expect(s.longAt).toBe(0.2);
+    expect(s.enough).toBe(true);
+    expect((Math.PI * 25 * 1000) / (s.at * 1000)).toBeGreaterThanOrEqual(slabNeed(i));
   });
 
-  it('works out beam bars and stirrups, closer near the columns', () => {
-    const b = beamBars({ ...base, beamWidth: 0.25, beamDepth: 0.45 });
+  it('works out beam bars and stirrups, closer near the columns, the same ones the steel is counted with', () => {
+    const i = { ...base, beamWidth: 0.25, beamDepth: 0.45 };
+    const b = beamBars(i);
+    const d = beamDetail(i, 0.25, 0.45, spanOf(i))!;
+    expect([b.bar, b.bottom, b.top, b.topExtra, b.stirrup, b.close, b.at]).toEqual([d.main, d.bottom, d.top, d.topExtra, d.rings.mm, d.rings.closeAt, d.rings.at]);
     expect([16, 20]).toContain(b.bar);
     expect(b.bottom).toBeGreaterThanOrEqual(2);
     expect(b.close).toBeLessThan(b.at);
     expect(b.close).toBeLessThanOrEqual(0.15);
     expect(b.at).toBeLessThanOrEqual(0.3);
+    expect(b.enough).toBe(true);
+  });
+
+  it('carries the load with the default sizes, from 1 to 15 floors', () => {
+    for (const floors of [1, 6, 10, 15]) {
+      const i = bare(floors);
+      expect(beamBars(i).enough, `${floors} floors beam`).toBe(true);
+      expect(slabBars(i).enough, `${floors} floors slab`).toBe(true);
+      expect(beamBars(i).bottom * Math.PI * (beamBars(i).bar / 2) ** 2).toBeGreaterThanOrEqual(beamNeed(i));
+    }
   });
 
   it('reads the mix from the cement, sand and stone in a cubic metre', () => {
@@ -53,13 +71,24 @@ describe('the guide for the site', () => {
     expect(text(ten)).toMatch(/Main bars: \d+ of \d+ mm/);
   });
 
-  it('leaves the piles and pile caps out without a soil report', () => {
+  it('puts a small building on footings without a soil report, and says to test the soil', () => {
     const i = bare(1);
     expect(i.pileCount).toBe(0);
-    expect(i.capConcrete).toBe(0);
+    expect(i.capConcrete).toBeGreaterThan(0);
+    const r = calculateEstimate(i);
+    expect(r.quantities.foundation.caps?.footing).toBe(true);
+    const parts = siteGuide(i, r, null, false, null);
+    expect(parts[0].lines[0][1]).toContain('There is no soil report, so for a small building each column gets a footing');
+    expect(parts[0].lines[1][1]).toContain('soil test');
+    expect(parts.map((p) => p.id)).not.toContain('piles');
+    expect(parts.find((p) => p.id === 'caps')?.title[1]).toBe('Footings');
+  });
+
+  it('leaves the foundation out of a tall building without a soil report', () => {
+    const i = bare(10);
+    expect([i.pileCount, i.capConcrete, i.footingLoad]).toEqual([0, 0, null]);
     const parts = siteGuide(i, calculateEstimate(i), null, false, null);
     expect(parts[0].lines[0][1]).toContain('There is no soil report, so the piles and pile caps are not in this estimate');
-    expect(parts.map((p) => p.id)).not.toContain('piles');
     expect(parts.map((p) => p.id)).not.toContain('caps');
   });
 
@@ -79,7 +108,8 @@ describe('the guide for the site', () => {
   });
 
   it('says so when the report gives no pile capacity', () => {
-    const i = bare(2);
+    const i = bare(2, false);
+    expect(i.capConcrete).toBe(0);
     const parts = siteGuide(i, calculateEstimate(i), null, false, { boreholes: [], groundwater: null });
     expect(parts[0].lines[0][1]).toContain('The soil report gives no pile capacity');
   });

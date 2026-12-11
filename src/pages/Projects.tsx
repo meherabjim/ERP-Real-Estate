@@ -1,26 +1,34 @@
+/** Every project and where it is: upcoming, ongoing or finished. For the admin this is also where construction starts and opens. */
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { HardHat, Layers, Pencil } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { HardHat, Layers, Pencil, Play } from 'lucide-react';
 import { useApp, useData } from '../context/App';
+import { PHASES, phaseOf, type Phase } from '../lib/build';
 import type { FileRow, Project } from '../lib/models';
-import { parseNumber } from '../lib/format';
-import { PublicProgress, usePublicProgress } from '../components/build';
+import { parseNumber, today } from '../lib/format';
+import { PublicProgress, StartBuild, usePublicProgress } from '../components/build';
 import { ProjectActions, useProjects } from '../components/projects';
 import { MapLink } from '../components/land';
 import SoilUpload from '../components/SoilUpload';
 import type { SoilReport } from '../soil/model';
-import { OfferPhoto } from '../components/market';
-import { ActionButton, AddButton, Badge, Card, Empty, FileButton, FormDialog, Notice, PageHeader, Ready, UploadButton } from '../components/ui';
+import { Photo } from '../components/photo';
+import { ActionButton, AddButton, Badge, Card, Empty, FileButton, FormDialog, PageHeader, Ready, Tabs, UploadButton } from '../components/ui';
 
 export default function Projects() {
-  const { backend, me, run, tr, lang } = useApp();
+  const { backend, me, run, tr, pair, lang } = useApp();
   // Text without an English version stays as it was entered. A published project always has both.
   const both = (bn: string, en: string) => (lang === 'en' ? en || bn : bn);
   const admin = me!.role === 'super_admin';
   const progress = usePublicProgress();
   const info = useProjects().data;
-  const [editing, setEditing] = useState<Partial<Project> | null>(null);
+  const [params, setParams] = useSearchParams();
+  // The dashboard's "New project" button opens the form straight away.
+  const [editing, setEditing] = useState<Partial<Project> | null>(() => (admin && params.get('new') ? {} : null));
   const [soilFor, setSoilFor] = useState<string | null>(null);
+  const [starting, setStarting] = useState<Project | null>(null);
+  const shown = (['ongoing', 'upcoming', 'finished'] as const).find((x) => x === params.get('show')) ?? 'all';
+  const phase = (p: Project) => phaseOf(progress.find((x) => x.project_id === p.id), today());
+  const ORDER: Record<Phase, number> = { ongoing: 0, upcoming: 1, finished: 2 };
   const result = useData('projects', async (b) => {
     const [projects, photos, soil, soilFiles] = await Promise.all([
       b.select<Project>('projects', { order: 'code' }),
@@ -34,29 +42,43 @@ export default function Projects() {
 
   return (
     <div>
-      <PageHeader title={tr('প্রকল্প', 'Projects')} subtitle={admin ? tr('প্রকাশ করলে লগইন করা সব ব্যবহারকারী দেখতে পাবেন', 'All signed-in users can see a published project') : undefined}>
+      <PageHeader
+        title={admin ? tr('প্রকল্প ও নির্মাণ', 'Projects and construction') : tr('প্রকল্প', 'Projects')}
+        subtitle={admin ? tr('প্রকল্পের তথ্য, ছবি আর মাটির রিপোর্ট এখানে। নির্মাণের হিসাব প্রতিটি প্রকল্প থেকে খুলুন।', 'Project details, photos and soil reports are here. Open the construction records from each project.') : undefined}
+      >
         {admin && <AddButton onClick={() => setEditing({})}>{tr('নতুন প্রকল্প', 'New project')}</AddButton>}
       </PageHeader>
-      <Notice tone="warn" className="mb-4">
-        {tr(
-          'প্রকল্প প্রকাশ মানে বিনিয়োগের প্রস্তাব নয়। শেয়ার বিক্রির জন্য "জমি ও শেয়ার" পাতায় আলাদা অফার লাগে, যা আগে যোগ্য আইনজীবীকে দিয়ে যাচাই করাতে হয়।',
-          'A published project is not an investment offer. Shares need their own offer under "Land and shares", and a qualified lawyer must review it first.',
-        )}
-      </Notice>
       <Ready result={result}>
-        {({ projects, photos, soil, soilFiles }) => (
+        {({ projects, photos, soil, soilFiles }) => {
+          const count = (x: Phase) => projects.filter((p) => phase(p) === x).length;
+          const list = projects.filter((p) => shown === 'all' || phase(p) === shown).sort((a, b) => ORDER[phase(a)] - ORDER[phase(b)]);
+          return (
           <>
-            {projects.length === 0 && <Empty>{tr('দেখার মতো কোনো প্রকল্প নেই।', 'There are no projects to show.')}</Empty>}
+            {projects.length > 0 && (
+              <Tabs
+                value={shown} onChange={(v) => setParams(v === 'all' ? {} : { show: v }, { replace: true })}
+                tabs={[['all', tr(`সব (${projects.length})`, `All (${projects.length})`)],
+                  ...(['ongoing', 'upcoming', 'finished'] as const).map((x): [string, string] => [x, `${pair(PHASES[x])} (${count(x)})`])]}
+              />
+            )}
+            {list.length === 0 && <Empty>{projects.length ? tr('এই ভাগে কোনো প্রকল্প নেই।', 'No projects here.') : tr('দেখার মতো কোনো প্রকল্প নেই।', 'There are no projects to show.')}</Empty>}
             <div className="grid items-start gap-5 lg:grid-cols-2">
-              {projects.map((p) => {
+              {list.map((p) => {
                 const mine = photos.filter((f) => f.ref_id === p.id);
+                const now = phase(p);
+                const built = progress.some((x) => x.project_id === p.id);
                 return (
                   <Card
                     key={p.id} title={both(p.name, p.name_en)} subtitle={[p.code, both(p.location, p.location_en)].filter(Boolean).join(' · ')}
-                    action={admin && <Badge tone={p.published ? 'good' : 'neutral'}>{p.published ? tr('প্রকাশিত', 'Published') : tr('প্রকাশিত নয়', 'Not published')}</Badge>}
+                    action={(
+                      <span className="flex flex-wrap justify-end gap-1.5">
+                        <Badge tone={now === 'ongoing' ? 'accent' : now === 'finished' ? 'good' : 'warn'}>{pair(PHASES[now])}</Badge>
+                        {admin && <Badge tone={p.published ? 'good' : 'neutral'}>{p.published ? tr('প্রকাশিত', 'Published') : tr('প্রকাশিত নয়', 'Not published')}</Badge>}
+                      </span>
+                    )}
                   >
                     <div className="space-y-3 text-sm">
-                      <OfferPhoto id={mine[0]?.id ?? null} alt={both(p.name, p.name_en)} className="aspect-16/9 w-full rounded-xl" />
+                      <Photo id={mine[0]?.id ?? null} alt={both(p.name, p.name_en)} className="aspect-16/9 w-full rounded-xl" />
                       <p className="whitespace-pre-line">{both(p.description, p.description_en) || '—'}</p>
                       <PublicProgress progress={progress.find((x) => x.project_id === p.id)} />
                       {info?.filter((x) => x.project.id === p.id).map((x) => <ProjectActions key={p.id} info={x} />)}
@@ -100,12 +122,14 @@ export default function Projects() {
                       )}
                       {admin && (
                         <div className="flex flex-wrap gap-2 pt-1">
-                          <Link to={progress.some((x) => x.project_id === p.id) ? `/construction/${p.id}` : '/construction'} className="btn"><HardHat size={16} aria-hidden />{tr('নির্মাণ', 'Construction')}</Link>
+                          {built
+                            ? <Link to={`/construction/${p.id}`} className="btn btn-primary"><HardHat size={16} aria-hidden />{tr('নির্মাণের হিসাব', 'Construction records')}</Link>
+                            : <button type="button" className="btn btn-primary" onClick={() => setStarting(p)}><Play size={16} aria-hidden />{tr('নির্মাণ শুরু করুন', 'Start construction')}</button>}
                           <button type="button" className="btn" onClick={() => setEditing(p)}><Pencil size={16} aria-hidden />{tr('পরিবর্তন', 'Edit')}</button>
                           <UploadButton kind="project_photo" refId={p.id} label={tr('ছবি যোগ করুন', 'Add photo')} imagesOnly />
                           <button type="button" className="btn" onClick={() => setSoilFor(p.id)}><Layers size={16} aria-hidden />{tr('মাটির রিপোর্ট যোগ করুন', 'Add soil report')}</button>
                           <ActionButton
-                            className={`btn ${p.published ? '' : 'btn-primary'}`}
+                            className="btn"
                             onClick={() => run(
                               () => backend.rpc('set_project_published', { p_id: p.id, p_published: !p.published }),
                               p.published ? tr('প্রকাশ বন্ধ করা হয়েছে।', 'Project unpublished.') : tr('প্রকল্প প্রকাশিত হয়েছে।', 'Project published.'),
@@ -121,12 +145,15 @@ export default function Projects() {
               })}
             </div>
           </>
-        )}
+          );
+        }}
       </Ready>
+      {starting && <StartBuild project={starting.id} name={both(starting.name, starting.name_en)} onClose={() => setStarting(null)} />}
       {soilFor && <SoilUpload project={soilFor} onClose={() => setSoilFor(null)} onDone={() => setSoilFor(null)} />}
       {editing && (
         <FormDialog
-          title={editing.id ? tr('প্রকল্প পরিবর্তন', 'Edit project') : tr('নতুন প্রকল্প', 'New project')} initial={editing} onClose={() => setEditing(null)}
+          title={editing.id ? tr('প্রকল্প পরিবর্তন', 'Edit project') : tr('নতুন প্রকল্প', 'New project')} initial={editing}
+          onClose={() => { setEditing(null); if (params.has('new')) setParams({}, { replace: true }); }}
           fields={[
             { name: 'name', label: tr('প্রকল্পের নাম (বাংলায়)', 'Project name in Bangla'), required: true },
             { name: 'name_en', label: tr('প্রকল্পের নাম (ইংরেজিতে)', 'Project name in English') },

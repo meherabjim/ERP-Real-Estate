@@ -15,7 +15,6 @@ declare
   v_today date := (now() at time zone 'Asia/Dhaka')::date;
   v_ids uuid[] := '{}';
   v_soil uuid;
-  v_offer uuid;
   v_site uuid;
 begin
   if exists (select 1 from public.land_applications) then
@@ -187,29 +186,6 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', v_contractor)::text, true);
   perform public.save_estimate(null, null, 'ঠিকাদারের হিসাব (নমুনা)', v_project,
     (select jsonb_object_agg(key, case when key = 'bedrooms' then '2'::jsonb else value end) from public.estimate_defaults()), '{}');
-
-  -- Two sample offers. Their legal reviews are placeholders, so they are only shown as coming soon.
-  perform set_config('request.jwt.claims', json_build_object('sub', v_admin)::text, true);
-  for v_n in 1..2 loop
-    v_offer := public.save_offer(null, null, case v_n when 1 then jsonb_build_object(
-      'kind', 'share', 'project_id', v_project, 'title_bn', 'উত্তরা প্রকল্পের শেয়ার (নমুনা)', 'title_en', 'Uttara project shares (sample)',
-      'description_bn', 'এটি নমুনা। আসল কোনো শেয়ার বিক্রি হচ্ছে না। লাভের কোনো নিশ্চয়তা নেই।',
-      'description_en', 'This is a sample. No real shares are for sale, and no profit is guaranteed.',
-      'address_bn', 'উত্তরা, ঢাকা (নমুনা)', 'address_en', 'Uttara, Dhaka (sample)', 'latitude', 23.8759, 'longitude', 90.3795,
-      'land_katha', 5, 'unit_price', 100000, 'total_units', 100, 'min_units', 1, 'max_units', 10, 'pay_days', 7, 'opens_on', v_today + 30)
-    else jsonb_build_object(
-      'kind', 'land', 'title_bn', '5 কাঠার প্লট (নমুনা)', 'title_en', '5 katha plot (sample)',
-      'description_bn', 'এটি নমুনা। আসল কোনো জমি বিক্রি হচ্ছে না।', 'description_en', 'This is a sample. No real land is for sale.',
-      'address_bn', 'বাড্ডা, ঢাকা (নমুনা)', 'address_en', 'Badda, Dhaka (sample)', 'latitude', 23.7805, 'longitude', 90.4267,
-      'land_katha', 5, 'unit_price', 5000000, 'total_units', 1, 'min_units', 1, 'max_units', 1, 'pay_days', 14, 'opens_on', v_today + 45) end);
-    insert into public.files (path, kind, ref_id, name, mime, size, uploaded_by) values
-      ('offer_photo/' || v_offer || '/' || gen_random_uuid() || '.png', 'offer_photo', v_offer, 'অফারের ছবি (নমুনা).png', 'image/png', 68, v_admin);
-    insert into public.files (path, kind, ref_id, name, mime, size, uploaded_by, created_at) values
-      ('offer_legal/' || v_offer || '/' || gen_random_uuid() || '.png', 'offer_legal', v_offer, 'যাচাইপত্র (নমুনা, আসল নয়).png', 'image/png', 68, v_admin, clock_timestamp());
-    perform public.record_offer_review(v_offer, (select revision from public.offers where id = v_offer),
-      'নমুনা আইনজীবী (আসল নয়)', 'DEMO-0000', v_today, 'শুধু ডেমোর জন্য, আসল আইনি যাচাই নয়।');
-    perform public.set_offer_status(v_offer, (select revision from public.offers where id = v_offer), 'upcoming');
-  end loop;
 
   perform set_config('request.jwt.claims', '', true);
 end $demo$;

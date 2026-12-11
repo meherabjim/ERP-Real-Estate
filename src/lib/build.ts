@@ -9,6 +9,11 @@ export const CATEGORIES: Record<Category, Name> = {
 export const BUILD_STATUS: Record<string, Name> = {
   running: ['চলছে', 'Running'], paused: ['থামানো আছে', 'Paused'], finished: ['শেষ হয়েছে', 'Finished'],
 };
+/** Where a project is, the way buyers know it: building has not started, is going on, or is done. */
+export type Phase = 'ongoing' | 'upcoming' | 'finished';
+export const PHASES: Record<Phase, Name> = { ongoing: ['চলমান', 'Ongoing'], upcoming: ['সামনে আসছে', 'Upcoming'], finished: ['শেষ হয়েছে', 'Finished'] };
+export const phaseOf = (progress: { status: string; starts_on: string } | undefined, today: string): Phase => (
+  !progress || progress.starts_on > today ? 'upcoming' : progress.status === 'finished' ? 'finished' : 'ongoing');
 export type Duty = 'manager' | 'engineer' | 'accountant' | 'site';
 /** The rules are in the database (app.build_can in migration 1300). */
 export const DUTIES: Record<Duty, Name> = {
@@ -34,10 +39,22 @@ export const GATES: Record<string, Name> = {
   rajuk: ['রাজউকের অনুমোদন', 'RAJUK approval'], site_ready: ['সাইট প্রস্তুতি', 'Site preparation'],
   piling: ['পাইলিং', 'Piling'], ground_floor: ['নিচতলা', 'Ground floor'],
 };
+/** Quality tests on site, with the unit of the result. This must match build_tests.kind in the database. */
+export const TEST_KINDS: Record<string, Name> = {
+  concrete: ['কংক্রিটের শক্তি (কিউব বা সিলিন্ডার)', 'Concrete strength (cube or cylinder)'], slump: ['স্লাম্প টেস্ট', 'Slump test'],
+  rebar: ['রডের টেনসাইল টেস্ট', 'Rebar tensile test'], pile_load: ['পাইল লোড টেস্ট', 'Pile load test'], brick: ['ইটের শক্তি', 'Brick strength'],
+};
+export const TEST_UNITS: Record<string, Name> = {
+  concrete: ['মেগাপ্যাসকেল', 'MPa'], slump: ['মিমি', 'mm'], rebar: ['মেগাপ্যাসকেল', 'MPa'], pile_load: ['মিমি বসে যাওয়া', 'mm settlement'], brick: ['মেগাপ্যাসকেল', 'MPa'],
+};
+export interface BuildTest {
+  id: string; day: string; kind: string; part: string; age_days: number | null; lowest: number | null; highest: number | null; result: number;
+  lab: string; note: string; passed: boolean; cancelled_at: string | null; cancel_note: string;
+}
 /** The steps that a stage of work can wait for. */
 export const WORK_GATES = ['rajuk', 'site_ready', 'piling', 'ground_floor'];
 /** Items that have the same key and unit in the building estimate. */
-export const ESTIMATE_ITEMS = ['cement', 'sand', 'stone', 'steel', 'bricks', 'tiles'] as const;
+export const ESTIMATE_ITEMS = ['cement', 'sand', 'local_sand', 'stone', 'brick_chips', 'steel', 'bricks', 'tiles'] as const;
 
 export interface BuildItem {
   key: string; category: Category; label_bn: string; label_en: string; unit_bn: string; unit_en: string; sort: number; active: boolean;

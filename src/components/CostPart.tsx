@@ -2,7 +2,7 @@
 import { useApp } from '../context/App';
 import { partEstimate, type CostPart, type Inputs } from '../estimator/calc';
 import { FIELD_BY_KEY, unitName } from '../estimator/fields';
-import { materialIds, MATERIALS, wholeMoney } from '../estimator/tables';
+import { boughtAmount, materialIds, MATERIALS, wholeMoney } from '../estimator/tables';
 import { formatNumber } from '../lib/format';
 import { Card, Notice } from './ui';
 
@@ -28,16 +28,19 @@ export function partTitle(part: Exclude<CostPart, 'building'>, inputs: Inputs, b
 
 /** What the cost of a part includes. */
 export function partNote(part: Exclude<CostPart, 'building'>, inputs: Inputs, tr: Tr): string {
-  const note = part === 'floor' ? tr('পাইল ও পাইল ক্যাপ ছাড়া। এখানে সব তলা একই রকম ধরা হয়, তাই 5 তলা বা যেকোনো এক তলার খরচ একই।',
-    'Without the piles and pile caps. Every floor is the same here, so the 5th floor or any one floor costs the same.')
+  const bare = part === 'floor' ? partEstimate(inputs, 'floor').bare ?? 0 : 0;
+  const note = part === 'floor' && inputs.floors === 1 ? tr(`ভবনটি ১ তলা, তাই এক তলার খরচ পুরো ভবনের সমান। পাইল বা ভিত, নিচতলার মেঝে ও সাধারণ কাজ বাদ দিয়ে শুধু তলাটি বানাতে লাগে প্রায় ${wholeMoney(bare)}।`,
+    `The building has 1 floor, so one floor costs the same as the whole building. Without the piles or foundation, the ground floor and shared work, the floor itself takes about ${wholeMoney(bare)}.`)
+    : part === 'floor' ? tr(`পুরো ভবনের খরচ ${inputs.floors} তলায় সমান ভাগ করা হয়েছে, পাইল ও ভিতের ভাগসহ; তাই এক তলা = সেই তলার ${inputs.units}টি ফ্ল্যাট মিলে। পাইল, ভিত, নিচতলার মেঝে ও সাধারণ কাজ ছাড়া শুধু একটি তলা বানাতে লাগে প্রায় ${wholeMoney(bare)}।`,
+    `The whole building shared equally between its ${inputs.floors} floor${inputs.floors === 1 ? '' : 's'}, with its share of the piles and foundation, so one floor costs the same as its ${inputs.units} flats together. Building just one floor, without the piles, foundation, ground floor and shared work, takes about ${wholeMoney(bare)}.`)
     : part === 'flat' ? tr(`পুরো ভবনের খরচ ${inputs.units * inputs.floors}টি ফ্ল্যাটে সমান ভাগ করা হয়েছে (প্রতি তলায় ${inputs.units}টি, ${inputs.floors} তলা)। পাইল ও ভিতের ভাগও এর মধ্যে আছে।`,
       `The whole building shared equally between ${inputs.units * inputs.floors} flats (${inputs.units} a floor, ${inputs.floors} floors). Its share of the piles and foundation is included.`)
-    : tr('পাইল ও পাইল ক্যাপ আগেই করা আছে, তাই এই খরচে ধরা হয়নি।', 'The piles and pile caps are already built, so they are not in this cost.');
+    : tr('পাইল, পাইল ক্যাপ, গ্রেড বিম, নিচতলার মেঝে, লিফট ও ট্যাংক আগেই করা আছে, তাই এই খরচে ধরা হয়নি।', 'The piles, pile caps, grade beams, ground floor, lift and tanks are already built, so they are not in this cost.');
   return `${note} ${tr(`মালামালে ${inputs.waste}% অপচয় ধরা আছে।`, `Includes ${inputs.waste}% waste on materials.`)}`;
 }
 
 /** A material quantity as it is bought: whole bags of cement and whole bricks. */
-export const boughtAmount = (id: string, q: number) => (id === 'cement' || id === 'bricks' ? Math.ceil(q) : Number(q.toFixed(2)));
+export { amountStep, boughtAmount } from '../estimator/tables';
 
 export function PartPicker({ part, onPart }: { part: CostPart; onPart: (p: CostPart) => void }) {
   const { tr, lang } = useApp();
@@ -115,7 +118,7 @@ export function PartCost({ inputs, part, built, onBuilt, onNewFloors }: {
         <table className="table">
           <thead><tr><th>{tr('মালামাল', 'Material')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
           <tbody>
-            {materialIds.map((id) => (
+            {materialIds.filter((id) => p.quantities[id] > 0).map((id) => (
               <tr key={id}>
                 <td>{MATERIALS[id].name[lang]}</td>
                 <td className="num">{formatNumber(boughtAmount(id, p.quantities[id]))} {unitName(MATERIALS[id].unit, lang)}</td>
@@ -124,6 +127,7 @@ export function PartCost({ inputs, part, built, onBuilt, onNewFloors }: {
             ))}
             <tr><td colSpan={2}>{tr('শ্রমিক ও অন্যান্য', 'Labour and other')} ({inputs.labourPct}%)</td><td className="num">{wholeMoney(p.labour)}</td></tr>
             {p.pilingWork > 0 && <tr><td colSpan={2}>{tr('পাইলিং কাজের ভাগ', 'Share of the piling work')}</td><td className="num">{wholeMoney(p.pilingWork)}</td></tr>}
+            {p.works > 0 && <tr><td colSpan={2}>{tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')}</td><td className="num">{wholeMoney(p.works)}</td></tr>}
           </tbody>
           <tfoot><tr><td colSpan={2}>{tr('মোট', 'Total')}</td><td className="num">{wholeMoney(p.total)}</td></tr></tfoot>
         </table>

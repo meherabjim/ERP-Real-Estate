@@ -19,6 +19,7 @@ import { Costs, DiaryList, Stock, Suppliers } from './construction/Ledgers';
 import { Overview, PeriodPicker } from './construction/Overview';
 import { Plan } from './construction/Plan';
 import { Report } from './construction/Report';
+import { Tests } from './construction/Tests';
 import type { Data, Dialog, TabProps } from './construction/shared';
 
 export default function ConstructionPage() {
@@ -50,19 +51,19 @@ function Manager({ data }: { data: Data }) {
   const canEdit = !backend.viewing;
   const [params, setParams] = useSearchParams();
   const { money, work } = plan;
-  // Seven tabs, the way a site office keeps its books: the daily record, money (purchases and supplier accounts together),
-  // approvals (purchase requests and contractor bills together), stock, the plan and the reports.
+  // Eight tabs, the way a site office keeps its books: the daily record, money (purchases and supplier accounts together),
+  // approvals (purchase requests and contractor bills together), stock, quality tests, the plan and the reports.
   const tabs: [string, string][] = [
     ['overview', tr('সারসংক্ষেপ', 'Overview')], ['diary', tr('দৈনিক হিসাব', 'Daily record')],
     ...(money ? [['money', tr('খরচ ও সাপ্লায়ার', 'Costs and suppliers')] as [string, string]] : []),
     ['approvals', tr('অনুমোদন ও বিল', 'Approvals and bills')], ['stock', tr('মালের স্টক', 'Stock')],
-    ['plan', tr('পরিকল্পনা ও ধাপ', 'Plan and steps')], ['report', tr('রিপোর্ট', 'Reports')],
+    ['tests', tr('মান পরীক্ষা', 'Quality tests')], ['plan', tr('পরিকল্পনা ও ধাপ', 'Plan and steps')], ['report', tr('রিপোর্ট', 'Reports')],
   ];
   // Older links and notifications still name the tabs that were merged.
   const merged: Record<string, string> = { costs: 'money', suppliers: 'money', requests: 'approvals', bills: 'approvals' };
   const asked = merged[params.get('tab') ?? ''] ?? params.get('tab');
   const tab = tabs.some(([t]) => t === asked) ? asked! : 'overview';
-  const withPeriod = !['plan', 'approvals'].includes(tab);
+  const withPeriod = !['plan', 'approvals', 'tests'].includes(tab);
   const [period, setPeriod] = useState<Period>(() => (plan.status === 'finished' ? allPeriod(today()) : monthPeriod(today().slice(0, 7))));
   const [dialog, setDialog] = useState<Dialog | null>(null);
   // The same key is used until the form closes, so trying again cannot save the entry twice.
@@ -119,6 +120,7 @@ function Manager({ data }: { data: Data }) {
       />
       {withPeriod && <PeriodPicker period={period} plan={plan} onChange={setPeriod} />}
       {tab === 'plan' && <Plan {...props} />}
+      {tab === 'tests' && <Tests {...props} />}
       {tab === 'approvals' && <><Requests {...approvals} /><Bills {...approvals} /></>}
       {withPeriod && !ready && <Notice tone="bad" role="alert">{tr('শুরুর তারিখ শেষের তারিখের আগে হতে হবে।', 'The start date must be before the end date.')}</Notice>}
       {withPeriod && ready && (

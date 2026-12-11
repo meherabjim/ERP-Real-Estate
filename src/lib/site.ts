@@ -29,16 +29,13 @@ export const iconOf = (name: string): LucideIcon => (Object.hasOwn(ICONS, name) 
 
 /** The pages a service can open, and the part of the app a person needs to open it. */
 export const LINKS: Record<string, { name: Name; module?: string }> = {
-  '/market?show=land': { name: ['জমি বিক্রির পাতা', 'Land for sale'] },
-  '/market?show=share': { name: ['শেয়ার বিক্রির পাতা', 'Shares for sale'] },
-  '/market': { name: ['জমি ও শেয়ার', 'Land and shares'] },
   '/projects': { name: ['প্রকল্প', 'Projects'] },
+  '/flats': { name: ['ফ্ল্যাট কেনা ও ভাড়া', 'Flats to buy or rent'] },
   '/applications': { name: ['জমির আবেদন', 'Land applications'], module: 'land' },
   '/estimates/new': { name: ['নতুন এস্টিমেট', 'New estimate'], module: 'construction' },
   '/estimates': { name: ['সব এস্টিমেট', 'All estimates'], module: 'construction' },
   '/soil': { name: ['মাটির রিপোর্ট', 'Soil reports'], module: 'construction' },
   '/payments': { name: ['পেমেন্ট', 'Payments'] },
-  '/portfolio': { name: ['আমার জমি ও শেয়ার', 'My land and shares'] },
   '/profile': { name: ['আমার প্রোফাইল', 'My profile'] },
 };
 export const canOpen = (link: string, user: Me) => {

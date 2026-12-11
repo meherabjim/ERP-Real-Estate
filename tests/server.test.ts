@@ -326,7 +326,7 @@ describe('an admin looking at someone else’s dashboard', () => {
     const { id, user } = (await open({ role })).body.data;
     expect((await read(id, 'my_profile')).body.data).toMatchObject({ id: user, role, has_consent: true });
     expect((await read(id, 'mark_notifications_read')).body.error).toBe('view_only');
-    expect((await read(id, 'list_offers')).status).toBe(200);
+    expect((await read(id, 'list_flats')).status).toBe(200);
     expect((await admin.post('view-select', { view: id, table: 'profiles' })).body.data.map((p: any) => p.id)).toEqual([user]);
     // Admin-only records stay hidden, exactly as they are for that role.
     expect((await admin.post('view-select', { view: id, table: 'audit_log' })).body.data).toEqual([]);

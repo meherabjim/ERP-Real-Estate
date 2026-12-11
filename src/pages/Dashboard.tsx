@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Calculator, HardHat, Wallet } from 'lucide-react';
+import { ArrowRight, Calculator, FolderPlus, Wallet } from 'lucide-react';
 import { useApp, useData } from '../context/App';
-import type { Application, CashRow, DocumentType, FileRow, Member, Offer, Project, Stage } from '../lib/models';
+import type { Application, CashRow, DocumentType, FileRow, Member, Project, Stage } from '../lib/models';
 import { QUEUES } from '../lib/models';
 import { formatDate, formatMoney, today } from '../lib/format';
 import { AGREEMENT_KINDS, type Agreement, type Unit } from '../lib/property';
@@ -10,7 +10,6 @@ import { Badge, Card, Empty, Notice, Ready } from '../components/ui';
 // Photo of Mirpur DOHS, Dhaka, by Kawshar Ahmed, CC0 (wordpress.org/photos/photo/14762a1b9f). See the README.
 import lake from '../assets/dhaka-lake.webp';
 import ClaimLogin from '../components/ClaimLogin';
-import { OfferCard } from '../components/market';
 import { useMadeUp } from '../components/shell';
 import { useSiteImage } from '../lib/site';
 import AdminHome from './AdminHome';
@@ -50,13 +49,13 @@ function AdminDashboard() {
         </div>
         {/* Only the most common work. The menu has everything else. */}
         <div className="flex flex-wrap gap-2.5">
-          <Link to="/estimates/new" className="btn btn-gold min-h-11!"><Calculator size={18} aria-hidden />{tr('ভবনের এস্টিমেট', 'Building estimate')}</Link>
-          <Link to="/construction" className="btn min-h-11!"><HardHat size={18} aria-hidden />{tr('নির্মাণ', 'Construction')}</Link>
-          <Link to="/payments?tab=work" className="btn min-h-11!"><Wallet size={18} aria-hidden />{tr('পেমেন্ট', 'Payments')}</Link>        </div>
+          <Link to="/projects?new=1" className="btn btn-gold min-h-11!"><FolderPlus size={18} aria-hidden />{tr('নতুন প্রকল্প', 'New project')}</Link>
+          <Link to="/estimates/new" className="btn min-h-11!"><Calculator size={18} aria-hidden />{tr('ভবনের এস্টিমেট', 'Building estimate')}</Link>
+          <Link to="/payments?tab=work" className="btn min-h-11!"><Wallet size={18} aria-hidden />{tr('পেমেন্ট', 'Payments')}</Link>
+        </div>
       </section>
       {real && <AdminLogin />}
-      <AdminHome showSteps={real} />
-      <NewOffers />
+      <AdminHome />
     </div>
   );
 }
@@ -118,28 +117,6 @@ function QueueTile({ name, count, to }: { name: string; count: number; to: strin
       <span className="text-sm">{name}</span>
       <Badge tone={count > 0 ? 'warn' : 'neutral'}>{count}</Badge>
     </Link>
-  );
-}
-
-/** The newest land and shares, with their locations. */
-function NewOffers() {
-  const { tr } = useApp();
-  const result = useData('new-offers', async (b) => (await b.rpc<Offer[]>('list_offers')).filter((o) => ['open', 'upcoming'].includes(o.status)).slice(0, 3));
-  return (
-    <section aria-labelledby="new-offers">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 id="new-offers" className="text-lg font-semibold">{tr('নতুন জমি ও শেয়ার', 'New land and shares')}</h2>
-          <p className="text-sm text-muted">{tr('এখন কী বিক্রি হচ্ছে, সামনে কী আসছে, আর কোথায়', 'What is for sale, what is coming and where')}</p>
-        </div>
-        <Link to="/market" className="btn">{tr('সব দেখুন', 'View all')}<ArrowRight size={16} aria-hidden /></Link>
-      </div>
-      <Ready result={result}>
-        {(offers) => (offers.length
-          ? <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{offers.map((o) => <li key={o.id}><OfferCard offer={o} /></li>)}</ul>
-          : <Empty>{tr('এখন কোনো জমি বা শেয়ার বিক্রির জন্য নেই।', 'There is no land or shares for sale right now.')}</Empty>)}
-      </Ready>
-    </section>
   );
 }
 
@@ -258,7 +235,6 @@ function MemberHome() {
   });
   return (
     <>
-      <Notice>{tr('আইনজীবীর যাচাইয়ের পরেই বিক্রি শুরু হয়। অনুমোদিত বুকিং ছাড়া জমি বা শেয়ারের জন্য কাউকে টাকা দেবেন না।', 'Sales start only after a lawyer’s review. Do not pay anyone for land or shares without an approved booking.')}</Notice>
       {result.data !== undefined && result.data.length > 0 && <Card title={tr('আমার প্রকল্প', 'My projects')}>
         <Ready result={result}>
           {(rows) => (

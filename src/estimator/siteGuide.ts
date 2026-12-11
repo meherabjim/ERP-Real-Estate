@@ -5,20 +5,19 @@
  *
  * It is for the budget and for planning the work. The engineer's signed drawings decide the real bars.
  *
- * Rules used for beams and slabs [VERIFY with the engineer]:
- * - Bars of grade 500 (B500), columns about 5 m apart (GRID.span), slab panels supported on all four sides.
+ * Beams and slabs use the same bars the steel is counted with (bars.ts), so the guide and the quantities agree.
+ * Those bars are then checked against the load [VERIFY with the engineer]:
+ * - Bars of grade 500 (B500), the estimate's own column spacing, slab panels supported on all four sides.
  * - Loads (BNBC 2020 Part 6): concrete 24 kN/m³, brick wall 18 kN/m³, floor finish 1.5 kN/m², partitions 1 kN/m²,
  *   flats 2 kN/m² live load; factored 1.2 × dead + 1.6 × live.
- * - Slab: bending 0.05 × w × span² per metre (an inner panel of a continuous slab), 20 mm cover, at least 0.18% steel,
- *   10 mm bars no further apart than 2 × the slab thickness or 300 mm; extra top bars over the beams, a quarter of the
- *   span each side.
- * - Beam: the slab on both sides (two thirds of w × span), its own weight and a wall on it; bending w × span² / 10 at
- *   mid-span and over the columns; at least 1.4 / 500 of b × d; 40 mm cover; 10 mm two-leg stirrups at d / 4 (at most
- *   150 mm) for 2 × the depth from each column, and d / 2 (at most 300 mm) between.
+ * - Slab: bending 0.05 × w × span² per metre (an inner panel of a continuous slab), at least 0.18% steel.
+ * - Beam: the slab on both sides (two thirds of w × span), its own weight and a wall on it; bending w × span² / 10;
+ *   at least 1.4 / 500 of b × d.
  * - Strength: 0.9 × 500 MPa × 0.9 d. Shear and deflection are not checked here.
  */
 import type { Inputs, Result } from './calc';
-import { DETAIL, GRID } from './piling';
+import { beamDetail, slabDetail, spanOf } from './bars';
+import { DETAIL, FOOTING } from './piling';
 
 export type Line = [string, string];
 export interface GuidePart { id: string; title: Line; lines: Line[] }
@@ -34,7 +33,6 @@ export interface SoilFacts {
 const FY = 500;
 const LOAD = { concrete: 24, brick: 18, finish: 1.5, partitions: 1, live: 2 };
 const barArea = (mm: number) => (Math.PI * mm * mm) / 4;
-const down = (m: number, step = 0.025) => Math.floor(m / step + 1e-9) * step;
 const mm = (m: number) => Math.round(m * 1000);
 const num = (x: number, d = 1) => String(Number(x.toFixed(d)));
 
@@ -45,32 +43,50 @@ export function mixRatio(i: Inputs) {
   return { sand: half(i.sandPerM3 as number), stone: half(i.stonePerM3 as number) };
 }
 
-/** Slab bars: 10 mm bars, spaced for the bending, the least steel and the most spacing allowed. */
-export function slabBars(i: Inputs) {
+/**
+ * The steel a slab needs for its load, in mm² a metre: bending 0.05 × w × span² (an inner panel of a continuous slab)
+ * and at least 0.18%. Used to check the slab bars below are enough.
+ */
+export function slabNeed(i: Inputs) {
   const t = i.slabThickness as number;
   const d = t - 0.02 - 0.005;
   const w = 1.2 * (LOAD.concrete * t + LOAD.finish + LOAD.partitions) + 1.6 * LOAD.live;
-  const moment = 0.05 * w * GRID.span ** 2; // kN·m per metre
-  const need = Math.max((moment * 1e6) / (0.9 * FY * 0.9 * d * 1000), 0.0018 * 1000 * t * 1000); // mm² per metre
-  const at = Math.max(0.1, down(Math.min((barArea(10) * 1000) / need / 1000, 2 * t, 0.3)));
-  return { mm: 10, at, topLength: GRID.span / 4, cover: 0.02, thickness: t };
+  const moment = 0.05 * w * spanOf(i) ** 2; // kN·m per metre
+  return Math.max((moment * 1e6) / (0.9 * FY * 0.9 * d * 1000), 0.0018 * 1000 * t * 1000);
 }
 
-/** Beam bars: the bars at the bottom in the middle and at the top over the columns, and the stirrups. */
-export function beamBars(i: Inputs) {
+/** The steel a beam needs for its load, in mm²: bending w × span² / 10 and at least 1.4 / 500 of b × d. */
+export function beamNeed(i: Inputs) {
   const b = i.beamWidth as number; const h = i.beamDepth as number; const t = i.slabThickness as number;
   const d = h - 0.04 - 0.01 - 0.008;
+  const span = spanOf(i);
   const slab = 1.2 * (LOAD.concrete * t + LOAD.finish + LOAD.partitions) + 1.6 * LOAD.live;
   const wall = LOAD.brick * (i.wallThickness as number) * Math.max(0, (i.wallHeight as number) - h);
-  const w = slab * GRID.span * (2 / 3) + 1.2 * (LOAD.concrete * b * Math.max(0, h - t) + wall);
-  const moment = (w * GRID.span ** 2) / 10;
-  const need = Math.max((moment * 1e6) / (0.9 * FY * 0.9 * d * 1000), (1.4 / FY) * b * d * 1e6);
-  const pick = (bar: number) => Math.max(2, Math.ceil(need / barArea(bar) - 1e-9));
-  const bar = pick(16) <= 4 ? 16 : 20;
-  const count = pick(bar);
-  const close = Math.max(0.075, down(Math.min(d / 4, 0.15)));
-  const at = Math.max(close, down(Math.min(d / 2, 0.3)));
-  return { width: b, depth: h, bar, bottom: count, top: count, stirrup: 10, close, closeLength: 2 * h, at, cover: 0.04 };
+  const w = slab * span * (2 / 3) + 1.2 * (LOAD.concrete * b * Math.max(0, h - t) + wall);
+  return Math.max((w * span ** 2 / 10 * 1e6) / (0.9 * FY * 0.9 * d * 1000), (1.4 / FY) * b * d * 1e6);
+}
+
+/**
+ * Slab bars, the same ones the steel is counted with (bars.ts), so the guide and the quantities always agree.
+ * `enough` says whether they also carry the load worked out above.
+ */
+export function slabBars(i: Inputs) {
+  const t = i.slabThickness as number;
+  const s = slabDetail(i, 1, t)!;
+  return {
+    mm: s.mm, at: s.at, longAt: s.longAt, topAt: s.topAt, topLength: spanOf(i) / 4, cover: 0.02, thickness: t,
+    enough: (barArea(s.mm) * 1000) / (s.at * 1000) >= slabNeed(i) - 1e-6,
+  };
+}
+
+/** Beam bars, the same ones the steel is counted with (bars.ts): bottom bars, top bars, extra top bars over the columns, and the rings. */
+export function beamBars(i: Inputs) {
+  const b = i.beamWidth as number; const h = i.beamDepth as number;
+  const x = beamDetail(i, b, h, spanOf(i))!;
+  return {
+    width: b, depth: h, bar: x.main, bottom: x.bottom, top: x.top, topExtra: x.topExtra, stirrup: x.rings.mm, close: x.rings.closeAt,
+    closeLength: x.rings.closeLength, at: x.rings.at, cover: x.cover, span: x.span, enough: x.bottom * barArea(x.main) >= beamNeed(i) - 1e-6,
+  };
 }
 
 /** Which layer is at a depth, in the borehole's own words. */
@@ -92,7 +108,15 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
   // What the soil report says, and what it means for the work.
   const soilLines: Line[] = [];
   const hole = soil?.boreholes.find((b) => b.code === soil.lowestBorehole) ?? soil?.boreholes[0];
-  if (!p) {
+  if (!p && f.caps?.footing) {
+    soilLines.push([
+      `মাটির রিপোর্ট নেই, তাই ছোট ভবনের জন্য প্রতি কলামের নিচে ফুটিং ধরা হয়েছে, মাটির ভারবহন ক্ষমতা ${num(i.soilBearing as number, 0)} কিলোনিউটন/বর্গমিটার ধরে (প্রায় ${num((i.soilBearing as number) / 107, 1)} টন প্রতি বর্গফুট)।`,
+      `There is no soil report, so for a small building each column gets a footing, assuming the ground carries ${num(i.soilBearing as number, 0)} kN/m² (about ${num((i.soilBearing as number) / 107, 1)} ton a sq ft).`,
+    ], [
+      'ভরাট, নরম কাদা বা জলাভূমির মাটিতে এই মান কম হতে পারে। কাজ শুরুর আগে অন্তত একটি বোরিং করে মাটি পরীক্ষা করান; ফুটিংয়ের তলা অবশ্যই শক্ত, না-ভরাট মাটিতে বসবে।',
+      'Filled ground, soft clay or marshland may carry less. Have at least one boring and soil test done before work starts; footings must sit on firm, natural ground, never on fill.',
+    ]);
+  } else if (!p) {
     soilLines.push(soil ? [
       'মাটির রিপোর্টে পাইলের ভার নেই, তাই পাইল ও পাইল ক্যাপ এই হিসাবে ধরা হয়নি।',
       'The soil report gives no pile capacity, so the piles and pile caps are not in this estimate.',
@@ -152,7 +176,24 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
     parts.push({ id: 'piles', title: ['পাইল', 'Piles'], lines });
   }
 
-  if (f.caps) {
+  if (f.caps?.footing) {
+    const c = FOOTING;
+    const sizes = new Map<string, { caps: number; a: number; h: number; mm: number }>();
+    for (const g of f.caps.groups) {
+      const key = `${g.a}-${g.h}`;
+      const s = sizes.get(key);
+      if (s) s.caps += g.caps; else sizes.set(key, { caps: g.caps, a: g.a, h: g.h, mm: g.bars[0].mm });
+    }
+    const lines: Line[] = [...sizes.values()].map((g) => [
+      `${g.caps}টি ফুটিং: ${num(g.a, 2)} × ${num(g.a, 2)} মিটার, ${num(g.h, 2)} মিটার পুরু; নিচে ${g.mm} মিমি রড দুই দিকেই ${mm(c.at)} মিমি পরপর।`,
+      `${g.caps} ${g.caps === 1 ? 'footing' : 'footings'} of ${num(g.a, 2)} × ${num(g.a, 2)} m, ${num(g.h, 2)} m thick; ${g.mm} mm bars ${mm(c.at)} mm apart both ways at the bottom.`,
+    ] as Line);
+    lines.push(
+      [`ফুটিংয়ের তলা মাটির ${num(c.depth, 1)} মিটার নিচে; নিচে আগে ${mm(DETAIL.cap.lean)} মিমি লিন কংক্রিট, রডের বাইরে ${mm(c.cover)} মিমি কংক্রিট।`, `The bottom of each footing is ${num(c.depth, 1)} m below the ground; first ${mm(DETAIL.cap.lean)} mm of lean concrete, and ${mm(c.cover)} mm of concrete outside the bars.`],
+      ['কলামের রড ফুটিংয়ের নিচের জাল পর্যন্ত নেমে বাঁকানো থাকবে; মাটির নিচের কলাম গ্রেড বিম পর্যন্ত একই মাপে উঠবে।', 'Column bars go down to the footing mesh and are bent there; the column continues at the same size up to the grade beams.'],
+    );
+    parts.push({ id: 'caps', title: ['ফুটিং', 'Footings'], lines });
+  } else if (f.caps) {
     const c = DETAIL.cap;
     // Caps of the same size are one line, wherever their columns are.
     const sizes = new Map<string, { caps: number; piles: number; a: number; b: number; h: number }>();
@@ -174,6 +215,7 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
 
   if (f.column) {
     const c = f.column;
+    const span = (st: { first: number; floors: number }) => (st.floors > 1 ? `${st.first + 1}–${st.first + st.floors}` : `${st.first + 1}`);
     const main = c.bars[0];
     parts.push({
       id: 'columns', title: ['কলাম', 'Columns'], lines: [
@@ -181,6 +223,10 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
         [`মূল রড: ${main.count}টি ${main.mm} মিমি; ক্যাপের ভেতর থেকে শুরু, প্রতি তলায় ${mm((DETAIL.lap * main.mm) / 1000)} মিমি জোড়া, জোড়াগুলো একই জায়গায় নয়।`, `Main bars: ${main.count} of ${main.mm} mm, starting inside the cap, joined at each floor with a ${mm((DETAIL.lap * main.mm) / 1000)} mm overlap, not all at the same level.`],
         [`রিং: ${c.ties.mm} মিমি, প্রতি তলার নিচে ও ওপরে ${mm(c.ties.closeLength)} মিমি জায়গায় ${mm(c.ties.closeAt)} মিমি পরপর, মাঝে ${mm(c.ties.at)} মিমি পরপর; মাথা ১৩৫° বাঁকানো।`, `Ties: ${c.ties.mm} mm, ${mm(c.ties.closeAt)} mm apart for ${mm(c.ties.closeLength)} mm at the bottom and top of each floor, ${mm(c.ties.at)} mm apart between; ends bent 135°.`],
         [`রডের বাইরে ${mm(DETAIL.column.cover)} মিমি কংক্রিট।`, `${mm(DETAIL.column.cover)} mm of concrete outside the bars.`],
+        ...(c.stages.length > 1 ? [[
+          `ওপরে কলাম ছোট হবে: ${c.stages.map((st) => `নিচ থেকে ${span(st)} নম্বর তলায় ${mm(st.width)} × ${mm(st.depth)} মিমি, ${st.bars[0].count}টি ${st.bars[0].mm} মিমি রড`).join('; ')}। মাপ বদলানোর তলায় নিচের রড ওপরের কলামে বাঁকিয়ে ঢুকিয়ে জোড়া দিন।`,
+          `Columns get smaller higher up: ${c.stages.map((st) => `${st.floors > 1 ? 'floors' : 'floor'} ${span(st)} from the ground ${mm(st.width)} × ${mm(st.depth)} mm with ${st.bars[0].count} × ${st.bars[0].mm} mm bars`).join('; ')}. Where the size changes, bend the bars from below into the smaller column and lap them.`,
+        ] as [string, string]] : []),
       ],
     });
   }
@@ -188,9 +234,12 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
   const beam = beamBars(i);
   parts.push({
     id: 'beams', title: ['বিম', 'Beams'], lines: [
-      [`বিম ${mm(beam.width)} × ${mm(beam.depth)} মিমি (স্ল্যাবসহ), কলাম থেকে কলাম প্রায় ${num(GRID.span, 0)} মিটার।`, `Beams ${mm(beam.width)} × ${mm(beam.depth)} mm (with the slab), about ${num(GRID.span, 0)} m from column to column.`],
-      [`নিচে ${beam.bottom}টি ${beam.bar} মিমি রড পুরো দৈর্ঘ্যে; ওপরে ${beam.top}টি ${beam.bar} মিমি, কলামের দুই পাশে স্প্যানের এক-চতুর্থাংশ পর্যন্ত বাড়তি রডসহ।`, `Bottom: ${beam.bottom} bars of ${beam.bar} mm, full length; top: ${beam.top} of ${beam.bar} mm, with extra bars a quarter of the span each side of the columns.`],
-      [`রিং: ${beam.stirrup} মিমি, কলামের মুখ থেকে ${mm(beam.closeLength)} মিমি পর্যন্ত ${mm(beam.close)} মিমি পরপর, মাঝে ${mm(beam.at)} মিমি পরপর।`, `Stirrups: ${beam.stirrup} mm, ${mm(beam.close)} mm apart for ${mm(beam.closeLength)} mm from each column face, ${mm(beam.at)} mm apart in the middle.`],
+      [`বিম ${mm(beam.width)} × ${mm(beam.depth)} মিমি (স্ল্যাবসহ), কলাম থেকে কলাম প্রায় ${num(beam.span)} মিটার।`, `Beams ${mm(beam.width)} × ${mm(beam.depth)} mm (with the slab), about ${num(beam.span)} m from column to column.`],
+      beam.topExtra > 0
+        ? [`নিচে ${beam.bottom}টি ${beam.bar} মিমি রড পুরো দৈর্ঘ্যে; ওপরে ${beam.top}টি পুরো দৈর্ঘ্যে, আর কলামের ওপরে বাড়তি ${beam.topExtra}টি, দুই পাশে স্প্যানের এক-তৃতীয়াংশ পর্যন্ত।`, `Bottom: ${beam.bottom} bars of ${beam.bar} mm, full length; top: ${beam.top} full length, plus ${beam.topExtra} extra over the columns, a third of the span each side.`]
+        : [`নিচে ${beam.bottom}টি ${beam.bar} মিমি রড পুরো দৈর্ঘ্যে; ওপরে ${beam.top}টি ${beam.bar} মিমি পুরো দৈর্ঘ্যে।`, `Bottom: ${beam.bottom} bars of ${beam.bar} mm, full length; top: ${beam.top} of ${beam.bar} mm, full length.`],
+      [`রিং: ${beam.stirrup} মিমি, কলামের মুখ থেকে ${mm(beam.closeLength)} মিমি পর্যন্ত ${mm(beam.close)} মিমি পরপর, মাঝে ${mm(beam.at)} মিমি পরপর; মাথা ১৩৫° বাঁকানো।`, `Stirrups: ${beam.stirrup} mm, ${mm(beam.close)} mm apart for ${mm(beam.closeLength)} mm from each column face, ${mm(beam.at)} mm apart in the middle; ends bent 135°.`],
+      ...(beam.enough ? [] : [[`এই মাপের বিমে ভারের জন্য আরও রড লাগতে পারে; বিম গভীর করুন বা প্রকৌশলীকে দেখান।`, `This beam may need more steel for its load; make it deeper or ask the engineer.`] as Line]),
       [`রডের বাইরে ${mm(beam.cover)} মিমি কংক্রিট। নিচের রড কলামের ওপর জোড়া দেবেন না, ওপরের রড স্প্যানের মাঝে জোড়া দিন।`, `${mm(beam.cover)} mm of concrete outside the bars. Join bottom bars away from the columns and top bars in the middle of the span.`],
     ],
   });
@@ -199,9 +248,10 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
   parts.push({
     id: 'slab', title: ['ছাদ (স্ল্যাব)', 'Slab'], lines: [
       [`স্ল্যাব ${mm(slab.thickness)} মিমি পুরু।`, `The slab is ${mm(slab.thickness)} mm thick.`],
-      [`নিচে ${slab.mm} মিমি রড দুই দিকেই ${mm(slab.at)} মিমি পরপর।`, `Bottom: ${slab.mm} mm bars ${mm(slab.at)} mm apart both ways.`],
-      [`বিমের ওপরে ${slab.mm} মিমি বাড়তি রড ${mm(slab.at)} মিমি পরপর, বিমের দুই পাশে ${num(slab.topLength, 2)} মিটার পর্যন্ত।`, `Over the beams: extra ${slab.mm} mm bars ${mm(slab.at)} mm apart, ${num(slab.topLength, 2)} m each side.`],
+      [`নিচে ${slab.mm} মিমি রড: ছোট দিকে ${mm(slab.at)} মিমি পরপর, লম্বা দিকে ${mm(slab.longAt)} মিমি পরপর।`, `Bottom: ${slab.mm} mm bars, ${mm(slab.at)} mm apart across the short span and ${mm(slab.longAt)} mm apart along the long span.`],
+      [`বিমের ওপরে ${slab.mm} মিমি বাড়তি রড ${mm(slab.topAt)} মিমি পরপর, বিমের দুই পাশে ${num(slab.topLength, 2)} মিটার পর্যন্ত।`, `Over the beams: extra ${slab.mm} mm bars ${mm(slab.topAt)} mm apart, ${num(slab.topLength, 2)} m each side.`],
       [`রডের নিচে ${mm(slab.cover)} মিমি কভার ব্লক; ওপরের রড চেয়ার দিয়ে ধরে রাখুন।`, `${mm(slab.cover)} mm cover blocks under the bars; hold the top bars up on chairs.`],
+      ...(slab.enough ? [] : [[`এই পুরুত্বে ভারের জন্য রড আরও কাছে লাগতে পারে; স্ল্যাব পুরু করুন বা প্রকৌশলীকে দেখান।`, `This slab may need closer bars for its load; make it thicker or ask the engineer.`] as Line]),
     ],
   });
 

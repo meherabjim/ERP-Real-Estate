@@ -50,8 +50,7 @@ export default function Audit() {
 function useWords() {
   const { tr, pair, label, lang } = useApp();
   const lookups = useData(`audit-names-${lang}`, async (b) => {
-    const [offers, bookings, soil, holes, people, projects, apps, payments, dues, stages, rules, fields, ...lists] = await Promise.all([
-      b.select<{ id: string; ref_no: string }>('offers'), b.select<{ id: string; ref_no: string }>('offer_bookings'),
+    const [soil, holes, people, projects, apps, payments, dues, stages, rules, fields, ...lists] = await Promise.all([
       b.select<{ id: string; ref_no: string }>('soil_reports'), b.select<{ id: string; code: string }>('boreholes'),
       b.select<Profile>('profiles'), b.select<Project>('projects'), b.select<Application>('land_applications'),
       b.select<Payment>('payments'), b.rpc<Due[]>('list_dues'), b.select<Stage>('workflow_stages'),
@@ -60,7 +59,6 @@ function useWords() {
         .map((t) => b.select<Labelled & { key: string }>(t)),
     ]);
     const records: Record<string, string> = {};
-    for (const x of [...offers, ...bookings]) records[x.id] = x.ref_no;
     for (const s of soil) records[s.id] = s.ref_no;
     for (const h of holes) records[h.id] = h.code;
     for (const p of people) records[p.id] = (lang === 'en' && p.full_name_en) || p.full_name;

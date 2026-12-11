@@ -1,10 +1,11 @@
 /**
  * Checks the estimator against a second version of the maths, written separately and in a
  * different way. It adds up the parts of each floor one by one instead of using the app's
- * formulas. Both must agree for thousands of random inputs, including the extreme limits.
+ * formulas, with the grade beams, ground floor, stairs, lift walls, parapet, beam and slab bars,
+ * two sands, stone or brick chips, and the work priced as finished work. Both must agree for thousands of random inputs, including the extreme limits.
  */
 import { describe, expect, it } from 'vitest';
-import { calculateEstimate, type Inputs } from '../src/estimator/calc';
+import { calculateEstimate, STONE_FROM_FLOORS, type Inputs } from '../src/estimator/calc';
 import { FIELDS } from '../src/estimator/fields';
 
 /** A repeatable random number generator, so a failure can be repeated. */
@@ -104,12 +105,101 @@ function foundationSteel(i: Inputs) {
   return { pileKg: perPile * i.pileCount, poured, capKg: capKg * scale, lean: lean * scale };
 }
 
+/**
+ * Footings without piles, worked out on their own: corner, edge and inner columns carry 1, 2 and 4 parts of the load,
+ * each footing square on the assumed bearing (plus 10%), at least 1 m, depth 0.15 m + a fifth of the width, a 12 mm
+ * mesh (16 mm from 2.5 m) at 150 mm, and the column carried on to 1.5 m below the ground. None if one is too wide.
+ */
+function footings(i: Inputs) {
+  if (i.pileCount > 0 || !(i.footingLoad > 0) || !(i.soilBearing > 0)) return null;
+  const g = grid(i);
+  const counts: [number, number][] = [[4, 1], [2 * (g.nx - 2) + 2 * (g.ny - 2), 2], [(g.nx - 2) * (g.ny - 2), 4]];
+  const kg = (mm: number) => (mm * mm) / 162;
+  let m3 = 0; let steel = 0; let lean = 0; let pits = 0; let deepest = 0; let columns = 0;
+  const sized: [number, number, number][] = [];
+  for (const [n, parts] of counts) {
+    if (!n) continue;
+    let b = 1; while (b * b < (i.footingLoad * parts * 1.1) / i.soilBearing - 1e-9) b = Math.round((b + 0.05) * 100) / 100;
+    let h = 0.3; while (h < 0.15 + b / 5 - 1e-9) h = Math.round((h + 0.05) * 100) / 100;
+    if (b > 5 - 1.2) return null;
+    sized.push([n, b, h]);
+  }
+  for (const [n, b, h] of sized) {
+    const mm = b >= 2.5 ? 16 : 12;
+    const bars = Math.floor((b - 0.15) / 0.15 + 1e-9) + 1;
+    m3 += n * b * b * h;
+    steel += n * 2 * bars * (b - 0.15 + 0.2) * kg(mm);
+    lean += n * (b + 0.15) * (b + 0.15) * 0.075;
+    pits += n * (b + 0.6) * (b + 0.6) * 1.65;
+    deepest = Math.max(deepest, h);
+    columns += n;
+  }
+  m3 += columns * i.columnWidth * i.columnDepth * Math.max(0, 1.5 - deepest);
+  const scale = i.capConcrete / m3;
+  return { capKg: steel * scale, lean: lean * scale, pits, deepest };
+}
+
+/** The column grid of the preliminary design, worked out on its own: rows of columns about 5 m apart. */
+function grid(i: Inputs) {
+  const floorM2 = i.units * i.unitArea * 0.3048 * 0.3048;
+  const long = Math.sqrt(floorM2 * 1.3);
+  const short = floorM2 / long;
+  const nx = Math.max(2, Math.ceil(long / 5) + 1); const ny = Math.max(2, Math.ceil(short / 5) + 1);
+  return { floorM2, long, short, nx, ny };
+}
+
+/** One run of beam, bar by bar: bottom and top bars with laps, extra top bars near the columns, and the rings in each span. */
+function beamKg(i: Inputs, b: number, h: number, length: number, symmetric: boolean) {
+  if (!(b > 0) || !(h > 0) || !(length > 0)) return 0;
+  const kg = (mm: number) => (mm * mm) / 162;
+  const main = i.beamBarMm ?? (h >= 0.5 ? 20 : 16);
+  const ring = i.beamStirrupMm ?? (main >= 16 ? 10 : 8);
+  const d = h - 0.04 - ring / 1000 - main / 2000;
+  const one = (Math.PI * main * main) / 4;
+  let bottom = 2; while (bottom * one < 0.008 * b * d * 1e6 - 1e-6) bottom += 1;
+  let topNeeded = 2; while (topNeeded * one < 0.006 * b * d * 1e6 - 1e-6) topNeeded += 1;
+  const top = symmetric ? bottom : 2;
+  const extra = symmetric ? 0 : topNeeded - 2;
+  const g = grid(i);
+  const span = (g.long / (g.nx - 1) + g.short / (g.ny - 1)) / 2;
+  const clear = Math.max(0.5, span - (i.columnWidth ?? 0.3));
+  const tidy = (m: number) => Math.max(0.075, Math.floor(m * 100 + 1e-7) / 100);
+  const near = i.beamStirrupCloseAt ? i.beamStirrupCloseAt / 1000 : tidy(Math.min(d / 4, 0.008 * main, 0.024 * ring, 0.3));
+  const mid = i.beamStirrupAt ? i.beamStirrupAt / 1000 : tidy(Math.min(d / 2, 0.3));
+  const zone = Math.min(2 * h, clear / 2);
+  const perSpan = 2 * Math.ceil(zone / near - 1e-9) + Math.max(0, Math.ceil((clear - 2 * zone) / mid - 1e-9)) + 1;
+  const rings = Math.ceil(perSpan * (length / span));
+  const withLaps = length * (1 + (0.05 * main) / 12);
+  return (bottom + top) * withLaps * kg(main) + extra * (length * 2 / 3) * kg(main)
+    + rings * (2 * (b - 0.08) + 2 * (h - 0.08) + 0.25) * kg(ring);
+}
+
+/**
+ * Column sides on one floor (0 = ground): above 3 floors, unless turned off, every 3 floors the column is sized for the
+ * floors above it, each side by the square root of that share, rounded up to 50 mm, at least 300 mm, never larger.
+ */
+function sides(i: Inputs, floor: number): [number, number] {
+  if (i.columnTaper === false || i.floors <= 3) return [i.columnWidth, i.columnDepth];
+  const share = (i.floors - 3 * Math.floor(floor / 3)) / i.floors;
+  const one = (x: number) => Math.min(x, Math.max(Math.min(x, 0.3), Math.round(Math.ceil(x * Math.sqrt(share) / 0.05 - 1e-9) * 0.05 * 100) / 100));
+  return [one(i.columnWidth), one(i.columnDepth)];
+}
+
 function separate(i: Inputs) {
-  let concrete = 0; let columnConcrete = 0; let wall = 0; let plaster = 0; let area = 0;
+  let concrete = 0; let columnConcrete = 0; let wall = 0; let plaster = 0; let area = 0; let openings = 0; let beamKgAll = 0; let slabKg = 0;
+  let stairs = 0; let lift = 0; let forms = 0;
   // Foundation, built once.
   const cross = i.pileShape === 'square' ? i.pileDia * i.pileDia : (Math.PI * i.pileDia * i.pileDia) / 4;
   const pile = cross * i.pileLength * i.pileCount;
   concrete += pile + i.capConcrete;
+  const g = grid(i);
+  const footprint = g.floorM2;
+  // Grade beams, at least 250 x 450 mm, and the ground-floor slab, 125 mm on the ground.
+  const gbW = Math.max(0.25, i.beamWidth); const gbD = Math.max(0.45, i.beamDepth);
+  concrete += i.beamLength * gbW * gbD + footprint * 0.125;
+  const lean = (gbW + 0.15) * 0.075 * i.beamLength + footprint * 0.075;
+  const perimeter = 2 * (g.long + g.short);
+  const parapet = perimeter * 1 * 0.127;
   let walls = 0;
   if (i.autoWall) {
     for (let unit = 0; unit < i.units; unit += 1) {
@@ -122,15 +212,40 @@ function separate(i: Inputs) {
   // Each brick with its joints, in metres.
   const oneBrick = ((i.brickLength + i.brickJoint) / 1000) * ((i.brickWidth + i.brickJoint) / 1000) * ((i.brickHeight + i.brickJoint) / 1000);
   const bricks = i.bricksPerM3 === null ? 1 / oneBrick : i.bricksPerM3;
+  // Slab bars: 10 mm unless the engineer says otherwise, never sparser than 0.18% or 3 times the thickness or 450 mm.
+  const slabMm = i.slabBarMm ?? 10;
+  const sparsest = Math.min(3 * i.slabThickness, 0.45, ((Math.PI * slabMm * slabMm) / 4) / (0.0018 * i.slabThickness * 1e6));
+  const across = Math.min(i.slabBarAt ? i.slabBarAt / 1000 : 0.15, sparsest);
+  const along = Math.min(across + 0.05, sparsest);
+  const slabKgPerM2 = (1 / across + 2 / along) * (slabMm * slabMm / 162) * 1.1;
+  // One stair a floor: two flights of steps with a 150 mm waist, and two landings.
+  const risers = Math.max(2, Math.round(i.columnHeight / 0.15));
+  const going = (Math.ceil(risers / 2) - 1) * 0.25;
+  const oneStair = 2 * Math.hypot(going, i.columnHeight / 2) * 1.2 * 0.15 + 0.5 * i.columnHeight * 0.25 * 1.2 + 2 * 2.5 * 1.2 * 0.15;
+  // The switches: lift and generator automatic, yes or no; the rest on unless turned off.
+  const hasLift = i.withLift === 'yes' || (i.withLift !== 'no' && i.floors >= 6);
+  const hasGenerator = i.withGenerator === 'yes' || (i.withGenerator !== 'no' && hasLift);
+  const finishes = i.withFinishes !== false; const water = i.withWater !== false;
   for (let floor = 0; floor < i.floors; floor += 1) {
+    const [cw, cd] = sides(i, floor);
     const size = i.units * i.unitArea * 0.3048 * 0.3048;
     area += size;
     concrete += size * i.slabThickness; // the whole floor, including where beams and columns pass through it
+    slabKg += size * slabKgPerM2;
     const clear = i.columnHeight - i.slabThickness; // from the floor up to the underside of the slab
-    concrete += i.columnCount * i.columnWidth * i.columnDepth * clear;
-    columnConcrete += i.columnCount * i.columnWidth * i.columnDepth * clear;
+    concrete += i.columnCount * cw * cd * clear;
+    columnConcrete += i.columnCount * cw * cd * clear;
     const drop = i.beamDepth - i.slabThickness; // the part of the beam that hangs below the slab
     if (drop > 0) concrete += i.beamLength * i.beamWidth * drop;
+    concrete += oneStair * i.stairCount;
+    stairs += oneStair * i.stairCount;
+    if (hasLift) {
+      const liftFloor = (2 * (2.3 + 2.6) - 1.1) * 0.2 * (i.columnHeight + 1.5 / i.floors);
+      concrete += liftFloor;
+      lift += liftFloor;
+    }
+    forms += 2 * (cw + cd) * clear * i.columnCount + (2 * Math.max(0, drop) + i.beamWidth) * i.beamLength
+      + i.stairCount * 12 * oneStair / 2.3;
 
     const height = i.wallHeight > clear ? clear : i.wallHeight;
     const face = walls * height;
@@ -138,6 +253,7 @@ function separate(i: Inputs) {
     // washroom 1.47 + 0.36, kitchen 1.68 + 1.08, balcony 1.89).
     const fromRooms = i.units * (1.89 + 4.5 + i.bedrooms * 3.48 + i.washrooms * 1.83 + i.kitchens * 2.76 + i.balconies * 1.89);
     const holes = Math.min(i.openingArea === null ? fromRooms : i.openingArea, face);
+    openings += holes;
     plaster += (face - holes) * i.plasterFaces;
     // The beam replaces the top of the wall, from the underside of the beam up to the top of the wall.
     const beamBottom = i.columnHeight - i.beamDepth;
@@ -147,57 +263,111 @@ function separate(i: Inputs) {
     const replaced = beamLengthOnWall * hidden * Math.min(i.beamWidth, i.wallThickness);
     wall += Math.max(0, solid - replaced);
   }
-  // Piles and caps use the bar list; everything else uses the steel per m³.
+  beamKgAll = beamKg(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors, false);
+  const groundKg = footprint * (2 / 0.2) * (100 / 162) * 1.1;
+  const frameKg = beamKgAll + beamKg(i, gbW, gbD, i.beamLength, true) + slabKg + groundKg + stairs * 80 + lift * 100;
+  plaster += 2 * perimeter; // the parapet, both faces
+  forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / 0.2 : 0) + 2 * gbD * i.beamLength;
+  // Piles and caps use the bar list; footings without one use the steel per m³.
   const found = foundationSteel(i);
-  const mixed = found ? concrete - pile + found.poured + found.lean : concrete;
+  const feet = footings(i);
+  const capDepth = found ? Math.max(0.75, 2 * i.pileDia) : feet ? feet.deepest : 0;
+  if ((found || feet) && i.capConcrete > 0) {
+    const caps = Math.max(1, i.columnCount);
+    forms += caps * 4 * Math.sqrt(i.capConcrete / capDepth / caps) * capDepth;
+  }
+  const pileMix = found ? found.poured : pile;
+  const mixed = concrete - pile + pileMix;
+  const leanAll = lean + (found ? found.lean : feet ? feet.lean : 0);
   // Columns: bars by the column rules, floor by floor, with starter bars in the caps.
   let columnKg = 0;
   if (i.columnCount > 0) {
-    const b = i.columnWidth; const d = i.columnDepth; const h = i.columnHeight;
-    const bar = i.columnBarMm ?? (Math.min(b, d) >= 0.4 ? 20 : 16);
-    let bars = 4;
-    while (bars * Math.PI * bar * bar / 4 < 0.015 * b * d * 1e6 - 1e-6 || bars % 2) bars += 1;
-    if (i.columnBars) bars = i.columnBars;
-    const end = Math.max(b, d, h / 6, 0.45);
-    const gap = i.columnTieAt ? i.columnTieAt / 1000 : Math.floor(Math.min(0.016 * bar, 0.48, b, d, 0.3) / 0.025 + 1e-9) * 0.025;
-    const ties = 2 * Math.ceil(end / 0.1 - 1e-9) + Math.max(0, Math.ceil((h - 2 * end) / gap - 1e-9)) + 1;
+    const h = i.columnHeight;
+    const barsOf = (b: number, d: number) => {
+      const bar = i.columnBarMm ?? (Math.min(b, d) >= 0.4 ? 20 : 16);
+      let bars = 4;
+      while (bars * Math.PI * bar * bar / 4 < 0.015 * b * d * 1e6 - 1e-6 || bars % 2) bars += 1;
+      if (i.columnBars) bars = i.columnBars;
+      return { bar, bars };
+    };
     let one = 0;
-    for (let floor = 0; floor < i.floors; floor += 1) one += bars * (h + 0.05 * bar) * bar * bar / 162 + ties * (2 * (b + d - 0.16) + 0.25) * 100 / 162;
-    if (found) one += bars * (Math.max(0.75, 2 * i.pileDia) - 0.075 + 0.012 * bar) * bar * bar / 162;
+    for (let floor = 0; floor < i.floors; floor += 1) {
+      const [b, d] = sides(i, floor);
+      const { bar, bars } = barsOf(b, d);
+      const end = Math.max(b, d, h / 6, 0.45);
+      const gap = i.columnTieAt ? i.columnTieAt / 1000 : Math.floor(Math.min(0.016 * bar, 0.48, b, d, 0.3) / 0.025 + 1e-9) * 0.025;
+      const ties = 2 * Math.ceil(end / 0.1 - 1e-9) + Math.max(0, Math.ceil((h - 2 * end) / gap - 1e-9)) + 1;
+      one += bars * (h + 0.05 * bar) * bar * bar / 162 + ties * (2 * (b + d - 0.16) + 0.25) * 100 / 162;
+    }
+    // Starter bars: those of the ground-floor column.
+    const { bar, bars } = barsOf(i.columnWidth, i.columnDepth);
+    if (found) one += bars * (capDepth - 0.075 + 0.012 * bar) * bar * bar / 162;
+    if (feet) one += bars * (1.5 - 0.075 + 0.012 * bar) * bar * bar / 162;
     columnKg = one * i.columnCount;
   }
-  const beamsAndSlabs = concrete - pile - i.capConcrete - columnConcrete;
-  const steelNet = beamsAndSlabs * i.steelPerM3 + columnKg + (found ? found.pileKg + found.capKg : (pile + i.capConcrete) * i.steelPerM3);
-  const pileMix = found ? found.poured : pile;
+  void columnConcrete;
+  const steelNet = frameKg + columnKg + (found ? found.pileKg + found.capKg : feet ? feet.capKg : (pile + i.capConcrete) * i.steelPerM3);
   const pileSteel = found ? found.pileKg : pile * i.steelPerM3;
-  const mortar = wall * i.mortarRatio / 1.33; // the ratio is dry mortar; cement and sand are per m³ of wet mortar
+  const mortar = (wall + parapet) * i.mortarRatio / 1.33; // the ratio is dry mortar; cement and sand are per m³ of wet mortar
+  const plasterAll = plaster + area * 0.5; // ceilings take half the plaster of a wall
   const extra = (100 + i.waste) / 100;
+  const extraSteel = (100 + i.wasteSteel) / 100;
   const whole = (x: number) => Math.ceil(x - 1e-9);
+  const stoneFrame = i.aggregate === 'stone' || (i.aggregate !== 'brick' && i.floors >= 5);
+  const frameMix = mixed - pileMix;
+  const wallTiles = finishes ? i.units * i.floors * (i.washrooms * 18 + i.kitchens * 6) : 0;
   const buy = {
-    cement: whole((mixed * i.cementPerM3 + mortar * i.mortarCement + plaster * i.plasterCement) * extra),
-    sand: (mixed * i.sandPerM3 + mortar * i.mortarSand + plaster * i.plasterSand) * extra,
-    stone: mixed * i.stonePerM3 * extra,
-    steel: steelNet * extra,
-    bricks: whole(wall * bricks * extra),
-    tiles: area * extra,
+    cement: whole((mixed * i.cementPerM3 + leanAll * 4.4 + mortar * i.mortarCement + plasterAll * i.plasterCement) * extra),
+    sand: mixed * i.sandPerM3 * extra,
+    local_sand: (leanAll * 0.46 + mortar * i.mortarSand + plasterAll * i.plasterSand) * extra,
+    stone: (pileMix + (stoneFrame ? frameMix : 0)) * i.stonePerM3 * extra,
+    brick_chips: (leanAll * 0.92 + (stoneFrame ? 0 : frameMix * i.stonePerM3)) * extra,
+    steel: steelNet * extraSteel,
+    bricks: whole(((wall + parapet) * bricks + footprint * 32) * extra),
+    tiles: ((finishes ? area : 0) + wallTiles) * extra,
   };
-  const materials = buy.cement * i.rateCement + buy.sand * i.rateSand + buy.stone * i.rateStone
-    + buy.steel * i.rateSteel + buy.bricks * i.rateBricks + buy.tiles * i.rateTiles;
+  const materials = buy.cement * i.rateCement + buy.sand * i.rateSand + buy.local_sand * i.rateLocalSand + buy.stone * i.rateStone
+    + buy.brick_chips * i.rateBrickChips + buy.steel * i.rateSteel + buy.bricks * i.rateBricks + buy.tiles * i.rateTiles;
   const rate = i.pileType === 'precast' ? i.ratePrecastPile : i.rateBoredPile;
-  const mixRate = i.cementPerM3 * i.rateCement + i.sandPerM3 * i.rateSand + i.stonePerM3 * i.rateStone;
-  const pileParts = (pileMix * mixRate + pileSteel * i.rateSteel) * extra;
+  const mixWith = (coarse: number) => i.cementPerM3 * i.rateCement + i.sandPerM3 * i.rateSand + i.stonePerM3 * coarse;
+  const leanRate = 4.4 * i.rateCement + 0.46 * i.rateLocalSand + 0.92 * i.rateBrickChips;
+  const pileParts = pileMix * mixWith(i.rateStone) * extra + pileSteel * i.rateSteel * extraSteel;
   const payPilesTwice = i.pileLabourIncluded && rate !== null && i.pileCount > 0;
   // Each task's own labour rate, if it has one, replaces the general rate for its materials.
   const parts: [number, number | null][] = [
-    [((mixed - pileMix) * mixRate + (steelNet - pileSteel) * i.rateSteel) * extra, i.labourConcrete],
-    [extra * (wall * bricks * i.rateBricks + mortar * i.mortarCement * i.rateCement + mortar * i.mortarSand * i.rateSand), i.labourBrick],
-    [extra * plaster * (i.plasterCement * i.rateCement + i.plasterSand * i.rateSand), i.labourPlaster],
+    [(frameMix * mixWith(stoneFrame ? i.rateStone : i.rateBrickChips) + leanAll * leanRate) * extra + (steelNet - pileSteel) * i.rateSteel * extraSteel, i.labourConcrete],
+    [extra * (((wall + parapet) * bricks + footprint * 32) * i.rateBricks + mortar * i.mortarCement * i.rateCement + mortar * i.mortarSand * i.rateLocalSand), i.labourBrick],
+    [extra * plasterAll * (i.plasterCement * i.rateCement + i.plasterSand * i.rateLocalSand), i.labourPlaster],
     [buy.tiles * i.rateTiles, i.labourTile],
   ];
   let labour = ((materials - (payPilesTwice ? pileParts : 0)) * i.labourPct) / 100;
   for (const [cost, rate2] of parts) if (rate2 !== null) labour += (cost * rate2) / 100 - (cost * i.labourPct) / 100;
   const piling = rate === null ? 0 : rate * i.pileLength * i.pileCount;
-  return { concrete, wall, plaster, buy, materials, labour, piling, total: materials + labour + piling };
+  // Work priced as finished work.
+  const flats = i.units * i.floors;
+  const people = flats * 5;
+  const lifts = hasLift ? (flats > 40 ? 2 : 1) : 0;
+  const side = i.plotKatha ? Math.sqrt(i.plotKatha * 720) * 0.3048 : 0;
+  const dug = feet && i.capConcrete > 0 ? Math.max(footprint, feet.pits + footprint * 0.45)
+    : footprint * (Math.max(found && i.capConcrete > 0 ? capDepth : 0, 0.85) + 0.15);
+  const works = dug * i.rateEarthwork
+    + footprint * i.fillDepth * i.rateFilling
+    + forms * i.rateShuttering
+    + footprint * i.rateRoof
+    + (finishes ? (plaster + area) * i.ratePaint + openings * i.rateDoors : 0)
+    + (water ? flats * (i.washrooms + i.kitchens) * i.ratePlumbing + people * 0.27 * i.rateWaterTank + people * i.rateSeptic : 0)
+    + (i.withElectrical !== false ? area / (0.3048 * 0.3048) * i.rateElectrical : 0)
+    + lifts * i.rateLift + (hasGenerator ? i.rateGenerator : 0)
+    + (i.withBoundary !== false ? Math.max(0, 4 * side - 4) * i.rateBoundary : 0)
+    // Site costs: every pile head broken and tested, 1 load test in 100 piles when planned, all dug soil carted away,
+    // a substation and fire system from 6 floors (or as chosen), and the fees as one amount.
+    + i.pileCount * (i.ratePileHead + i.rateIntegrity)
+    + (i.pileLoadTest === true && i.pileCount > 0 ? Math.ceil(i.pileCount / 100) * i.rateLoadTest : 0)
+    + dug * i.rateCarting
+    + (i.withSubstation === 'yes' || (i.withSubstation !== 'no' && i.floors >= 6) ? i.rateSubstation : 0)
+    + (i.withFire === 'yes' || (i.withFire !== 'no' && i.floors >= 6) ? area / (0.3048 * 0.3048) * i.rateFire : 0)
+    + i.feesAmount;
+  return { concrete, wall, plaster, buy, materials, labour, piling, works, total: materials + labour + piling + works };
 }
 
 const close = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -213,7 +383,8 @@ describe('a separate version of the maths', () => {
       const pairs: [string, number, number][] = [
         ['concrete', app.volumes.concreteTotal, other.concrete], ['wall', app.volumes.wall, other.wall],
         ['plaster', app.volumes.plasterArea, other.plaster], ['materials', app.cost.materials, other.materials],
-        ['labour', app.cost.labour, other.labour], ['piling', app.cost.pilingWork, other.piling], ['total', app.cost.total, other.total],
+        ['labour', app.cost.labour, other.labour], ['piling', app.cost.pilingWork, other.piling], ['works', app.cost.works.total, other.works],
+        ['total', app.cost.total, other.total],
         ...Object.entries(other.buy).map(([k, v]): [string, number, number] => [k, app.quantities.total[k as 'cement'], v]),
         ['parts add up', app.cost.shell + app.cost.interior, app.cost.total],
       ];
@@ -241,6 +412,11 @@ describe('a separate version of the maths', () => {
         if (more > f.max || more === i[key]) continue;
         // A beam above a wall, or a thicker slab, replaces part of the wall or column, which can cost more than concrete.
         if (['beamLength', 'slabThickness'].includes(key)) continue;
+        // From 5 floors the frame changes from brick chips to stone. With random rates, stone can be the cheaper one.
+        if (key === 'floors' && i.aggregate === 'auto' && i.floors < STONE_FROM_FLOORS && more >= STONE_FROM_FLOORS) continue;
+        // A bigger building moves its columns, so a fixed number of piles is shared out differently under the caps,
+        // and with the cap concrete fixed the cap steel can drop a little (the same as for the pile count).
+        if (key === 'unitArea' && i.pileCount > 0) continue;
         // One more pile can share the piles out differently under the caps. With the cap concrete fixed, the cap
         // steel can then drop a little, so for the pile count the piles' own cost is checked.
         const pick = (r: ReturnType<typeof calculateEstimate>) => (key === 'pileCount' ? r.cost.piles : r.cost.total);

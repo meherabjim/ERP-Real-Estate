@@ -46,7 +46,9 @@ const BRICKWORK = 18;
  * higher, because people, furniture, finishes, water and wind or earthquake forces are not included.
  */
 export const ownWeight = (r: Result) =>
-  (r.volumes.concreteTotal - r.volumes.concrete.pile) * CONCRETE + r.volumes.wall * BRICKWORK;
+  // The ground-floor slab lies on the ground, so it does not load the piles.
+  (r.volumes.concreteTotal - r.volumes.concrete.pile - r.volumes.concrete.groundSlab) * CONCRETE
+  + (r.volumes.wall + r.volumes.parapet) * BRICKWORK;
 
 /**
  * Assumed load from people, furniture and finishes, on every floor. The real load is still higher,
@@ -67,11 +69,21 @@ export function brickCheck(i: Inputs) {
   return { count, bricks, mortar, filled: bricks + mortar, possible: bricks + mortar <= 1 + 1e-9 };
 }
 
+/**
+ * The value of one pile used for the design. Without a load test the database halves the report's value. When the
+ * user plans a load test (pileLoadTest), the full value is used: the test must then reach twice the design load,
+ * or more piles are needed. A load test already in the report counts in the database.
+ */
+export function pileValueKn(capacity: Capacity | null | undefined, i: Inputs): number | null {
+  if (!capacity?.complete || capacity.strict_kn == null) return null;
+  return capacity.strict_kn * (i.pileLoadTest === true && !capacity.load_tested ? 2 : 1);
+}
+
 export function pileCheck(i: Inputs, r: Result, capacity: Capacity | null) {
   const own = ownWeight(r);
   const assumed = own + floorLoad(i, r);
   const load = Math.max(assumed, i.buildingLoad ?? 0);
-  const perPile = capacity?.complete ? capacity.strict_kn ?? null : null;
+  const perPile = pileValueKn(capacity, i);
   return {
     own,
     assumed,

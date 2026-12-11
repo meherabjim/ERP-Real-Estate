@@ -2,20 +2,20 @@
 import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, Building, Calculator, Check, ChevronDown, FileText, HandCoins, KeyRound, Mail, MapPin, Phone, Wallet, type LucideIcon,
+  ArrowRight, Building, Calculator, Check, ChevronDown, FileText, KeyRound, Mail, MapPin, Phone, Wallet, type LucideIcon,
 } from 'lucide-react';
 // Photo of Dhaka by fsaleheen, CC0. See the README.
 import city from '../assets/dhaka-city.webp';
 import { PublicProgress } from '../components/build';
 import MyRequests from '../components/MyRequests';
 import { isStarted, NewProject, ProjectActions, useProjects, type ProjectInfo } from '../components/projects';
-import { OfferPhoto } from '../components/market';
+import { Photo } from '../components/photo';
 import { Badge, Card, Empty, Ready } from '../components/ui';
 import { useApp, useData, sharedRead } from '../context/App';
 import { useCompany } from '../lib/company';
 import { canOpen, iconOf, useSite, useSiteImage } from '../lib/site';
 import { formatDate, formatMoney, formatNumber, today } from '../lib/format';
-import type { Application, Booking, Due, Offer, OwnershipEntry, Stage } from '../lib/models';
+import type { Application, Due, Stage } from '../lib/models';
 import type { Agreement, Flat, FlatRequest } from '../lib/property';
 
 const wrap = 'mx-auto w-full max-w-7xl px-4 sm:px-6';
@@ -61,18 +61,16 @@ export default function CustomerHome({ work, buying = true }: { work: ReactNode;
   );
 }
 
-/** Each thing a user can start here. They are separate: nobody has to invest to buy or rent a flat. */
+/** Each thing a user can start here. */
 function Choices() {
   const { me, tr } = useApp();
   const counts = useData('home-counts', async (b) => {
-    const [offers, flats] = await Promise.all([sharedRead(b, 'list_offers', () => b.rpc<Offer[]>('list_offers')), sharedRead(b, 'list_flats', () => b.rpc<Flat[]>('list_flats'))]);
-    const live = (kinds: Offer['kind'][]) => offers.filter((o) => kinds.includes(o.kind) && ['open', 'upcoming'].includes(o.status)).length;
-    return { sale: flats.filter((f) => f.can_buy).length, rent: flats.filter((f) => f.can_rent).length, buy: live(['land', 'share']), invest: live(['invest']) };
+    const flats = await sharedRead(b, 'list_flats', () => b.rpc<Flat[]>('list_flats'));
+    return { sale: flats.filter((f) => f.can_buy).length, rent: flats.filter((f) => f.can_rent).length };
   }).data;
   const found = (n: number | undefined) => (n === undefined ? '' : n ? tr(`এখন ${n}টি আছে`, `${n} listed now`) : tr('এখন নেই', 'None right now'));
   const items = ([
-    [Building, tr('ফ্ল্যাট কিনুন', 'Buy a flat'), tr('বিনিয়োগ করা লাগে না। পছন্দের ফ্ল্যাট কেনার আবেদন করুন।', 'No investment needed. Apply to buy the flat you like.'), '/flats?show=sale', found(counts?.sale)],
-    [HandCoins, tr('প্রকল্পে বিনিয়োগ', 'Invest in a project'), tr('অনুমোদনের পর শেয়ার অনুযায়ী টাকা দেবেন। লাভের নিশ্চয়তা নেই।', 'After approval, you pay for your shares. Profit is not guaranteed.'), '/market?show=invest', found(counts?.invest)],
+    [Building, tr('ফ্ল্যাট কিনুন', 'Buy a flat'), tr('পছন্দের ফ্ল্যাট কেনার আবেদন করুন।', 'Apply to buy the flat you like.'), '/flats?show=sale', found(counts?.sale)],
     [FileText, tr('জমি বিক্রির আবেদন', 'Apply to sell land'), tr('জমির তথ্য ও কাগজ দিন, আমাদের টিম যাচাই করবে।', 'Add your land’s details and papers for our team to check.'), '/applications', ''],
   ] as [LucideIcon, string, string, string, string][]).filter((x) => canOpen(x[3].split('?')[0], me!));
   const more = ([
@@ -104,20 +102,20 @@ function Choices() {
   );
 }
 
-/** Flats that anyone can apply to buy, with or without investing. */
+/** Flats that anyone can apply to buy. */
 function FlatsForSale() {
   const { tr, lang } = useApp();
   const result = useData('home-flats', async (b) => (await sharedRead(b, 'list_flats', () => b.rpc<Flat[]>('list_flats'))).filter((f) => f.can_buy).slice(0, 3));
   if (!result.data?.length) return null;
   return (
     <section aria-labelledby="flats-for-sale">
-      <Title id="flats-for-sale" title={tr('বিক্রির ফ্ল্যাট ও দোকান', 'Flats and shops for sale')} text={tr('বিনিয়োগ না করেও কিনতে পারেন', 'You can buy one without investing')} to="/flats?show=sale" />
+      <Title id="flats-for-sale" title={tr('বিক্রির ফ্ল্যাট ও দোকান', 'Flats and shops for sale')} to="/flats?show=sale" />
       <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {result.data.map((f) => {
           const name = lang === 'bn' ? f.name_bn : f.name_en;
           return (
             <li key={f.id} className="card flex flex-col overflow-hidden p-0!">
-              <OfferPhoto id={f.photo_id} alt={name} className="aspect-16/10 w-full" />
+              <Photo id={f.photo_id} alt={name} className="aspect-16/10 w-full" />
               <div className="flex flex-1 flex-col gap-2 p-5">
                 <h3 className="font-semibold">{name}</h3>
                 <p className="text-sm text-muted">{[lang === 'en' ? f.project_name_en || f.project_name : f.project_name, f.area_sqft && tr(`${formatNumber(f.area_sqft)} বর্গফুট`, `${formatNumber(f.area_sqft)} sq ft`)].filter(Boolean).join(' · ')}</p>
@@ -169,19 +167,16 @@ function MySummary() {
   const { me, tr } = useApp();
   const result = useData('my-summary', async (b) => {
     const eq = { user_id: me!.id };
-    const [ledger, bookings, flats, apps, stages, homes, dues] = await Promise.all([
-      b.select<OwnershipEntry>('ownership_ledger', { eq }), b.select<Booking>('offer_bookings', { eq }), b.select<FlatRequest>('flat_requests', { eq }),
+    const [flats, apps, stages, homes, dues] = await Promise.all([
+      b.select<FlatRequest>('flat_requests', { eq }),
       me!.modules.includes('land') ? b.select<Application>('land_applications', { eq: { owner_id: me!.id } }) : [], b.select<Stage>('workflow_stages'),
       b.select<Agreement>('property_agreements', { eq: { ...eq, status: 'active' } }), sharedRead(b, 'list_dues', () => b.rpc<Due[]>('list_dues')),
     ]);
-    const owned = new Map<string, number>();
-    for (const x of ledger) owned.set(x.offer_id, (owned.get(x.offer_id) ?? 0) + x.units);
     const open = dues.filter((d) => d.balance > 0).sort((a, d) => a.due_date.localeCompare(d.due_date));
     const ended = new Set(stages.filter((x) => ['approved', 'rejected'].includes(x.kind)).map((x) => x.code));
     return {
-      owned: [...owned.values()].filter((n) => n > 0).length, homes: homes.length,
-      active: bookings.filter((x) => ['requested', 'approved'].includes(x.status)).length
-        + flats.filter((x) => x.status === 'requested').length + apps.filter((x) => !ended.has(x.stage)).length,
+      homes: homes.length,
+      active: flats.filter((x) => x.status === 'requested').length + apps.filter((x) => !ended.has(x.stage)).length,
       balance: open.reduce((a, d) => a + d.balance, 0), next: open[0]?.due_date ?? null,
     };
   });
@@ -223,7 +218,7 @@ function NextSteps() {
   const { me, tr } = useApp();
   const user = me!;
   const steps: [boolean, string, string][] = [
-    [user.has_phone, tr('মোবাইল নম্বর যোগ করুন', 'Add your mobile number'), tr('বুকিংয়ের খবর এই নম্বরে পাঠানো হতে পারে', 'Booking updates may be sent to this number')],
+    [user.has_phone, tr('মোবাইল নম্বর যোগ করুন', 'Add your mobile number'), tr('আবেদনের খবর এই নম্বরে পাঠানো হতে পারে', 'Application updates may be sent to this number')],
     [user.has_nid_file, tr('NID-এর ছবি আপলোড করুন', 'Upload a photo of your NID'), tr('প্রোফাইল পাতা থেকে দিন', 'Do it from your profile page')],
   ];
   const done = steps.filter((s) => s[0]).length;
@@ -250,8 +245,7 @@ function NextSteps() {
 function Services() {
   const { me } = useApp();
   const site = useSite();
-  // Land and shares are not offered to users now, so the cards that lead there are left out. Their text stays in the website settings.
-  const items = site.list('service').filter((x) => !(x.link ?? '').startsWith('/market') && canOpen(x.link, me!));
+  const items = site.list('service').filter((x) => canOpen(x.link, me!));
   if (!items.length) return null;
   return (
     <section>
@@ -313,7 +307,7 @@ function PublishedProjects({ projects }: { projects: ProjectInfo[] }) {
           const p = info.project;
           return (
             <li key={p.id} className="card flex flex-col overflow-hidden p-0!">
-              <OfferPhoto id={info.photo} alt={lang === 'bn' ? p.name : p.name_en} className="aspect-16/10 w-full" />
+              <Photo id={info.photo} alt={lang === 'bn' ? p.name : p.name_en} className="aspect-16/10 w-full" />
               <div className="flex flex-1 flex-col gap-4 p-5">
                 <div>
                   <h3 className="font-semibold">{lang === 'bn' ? p.name : p.name_en}</h3>

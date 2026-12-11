@@ -7,7 +7,7 @@ import { calculateEstimate } from '../../estimator/calc';
 import { withRoomsFitted } from '../../estimator/space';
 import { steelBySize } from '../../estimator/boq';
 import {
-  BUILD_STATUS, CATEGORIES, DUTIES, ESTIMATE_ITEMS, GATES, monthPeriod, PAID_BY, WORK_GATES, type BuildItem, type BuildPlan, type BuildReport,
+  BUILD_STATUS, CATEGORIES, DUTIES, ESTIMATE_ITEMS, GATES, monthPeriod, PAID_BY, TEST_KINDS, TEST_UNITS, WORK_GATES, type BuildItem, type BuildPlan, type BuildReport,
   type Category,
 } from '../../lib/build';
 import { formatDate, formatMoney, formatNumber, parseNumber, today } from '../../lib/format';
@@ -182,6 +182,50 @@ export function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog;
             : tr('আগের এন্ট্রি মুছবে না। এর বিপরীতে একটি উল্টো এন্ট্রি যোগ হবে। তারপর সঠিক এন্ট্রিটি নতুন করে দিন। এন্ট্রির মাস বন্ধ থাকলে উল্টো এন্ট্রিতে আজকের তারিখ থাকবে।', 'The entry is kept, and an opposite entry is added. Then add the correct entry again. If its month is closed, the opposite entry gets today’s date.')}</p>
         </FormDialog>
       );
+    case 'test':
+      return (
+        <FormDialog
+          names={codes}
+          title={tr('মান পরীক্ষার ফলাফল', 'Quality test result')} initial={{ day: today(), kind: 'concrete', age: '28' }} onClose={onClose}
+          fields={[
+            { ...day, label: tr('ফলাফলের তারিখ', 'Date of the result') },
+            { name: 'kind', label: tr('পরীক্ষা', 'Test'), type: 'select', required: true, options: Object.keys(TEST_KINDS).map((value) => ({ value, label: pair(TEST_KINDS[value]) })) },
+            { name: 'part', label: tr('নমুনা কোথা থেকে', 'Sample taken from'), required: true, full: true, hint: tr('যেমন ৩য় তলার ছাদ, কলাম C4, ১২ মিমি রডের চালান', 'For example 3rd floor slab, column C4, 12 mm bar delivery') },
+            { name: 'age', label: tr('নমুনার বয়স (দিন)', 'Sample age (days)'), type: 'number', required: true, show: (v) => v.kind === 'concrete', hint: tr('সাধারণত ৭ বা ২৮', 'Usually 7 or 28') },
+            { name: 'result', label: tr('ফলাফল', 'Result'), type: 'number', required: true },
+            { name: 'lowest', label: tr('সর্বনিম্ন সীমা', 'Lowest allowed'), type: 'number', show: (v) => v.kind !== 'pile_load',
+              hint: tr('প্রকৌশলীর দেওয়া মান, যেমন কংক্রিটে নকশার শক্তি, স্লাম্পে ৭৫', 'From the engineer, such as the design strength, or 75 for slump') },
+            { name: 'highest', label: tr('সর্বোচ্চ সীমা', 'Highest allowed'), type: 'number', show: (v) => ['slump', 'pile_load'].includes(String(v.kind)),
+              hint: tr('যেমন স্লাম্পে ১০০, পাইলে কতটা বসে যাওয়া চলবে', 'Such as 100 for slump, or the settlement allowed for a pile') },
+            { name: 'lab', label: tr('ল্যাবের নাম', 'Laboratory') }, note,
+          ]}
+          preview={(v) => v.kind ? <p className="text-sm text-muted">{tr('ফলাফলের একক', 'Unit of the result')}: {pair(TEST_UNITS[String(v.kind)])}</p> : null}
+          onSave={(v) => {
+            need(v, 'day', 'kind', 'part', 'result');
+            const num = (x: unknown) => (x === undefined || x === null || String(x).trim() === '' ? null : amount(x, 'invalid_number'));
+            const concrete = v.kind === 'concrete';
+            const age = concrete ? num(v.age) : null;
+            if (concrete && (age === null || !Number.isInteger(age))) throw new BackendError('test_age_required');
+            return call('add_build_test', {
+              p_project: id, p_day: v.day, p_kind: v.kind, p_part: v.part, p_age: age,
+              p_lowest: v.kind === 'pile_load' ? null : num(v.lowest), p_highest: ['slump', 'pile_load'].includes(String(v.kind)) ? num(v.highest) : null,
+              p_result: amount(v.result, 'invalid_number'), p_lab: v.lab ?? '', p_note: v.note ?? '', p_request_key: dialog.key,
+            });
+          }}
+        />
+      );
+    case 'cancel_test':
+      return (
+        <FormDialog
+          names={codes}
+          title={tr('পরীক্ষার ফলাফল বাতিল', 'Cancel this test result')} danger onClose={onClose} saveLabel={tr('বাতিল করুন', 'Cancel entry')}
+          fields={[{ name: 'reason', label: tr('কারণ', 'Reason'), type: 'textarea', required: true, full: true }]}
+          onSave={(v) => call('cancel_build_test', { p_id: dialog.id, p_reason: v.reason ?? '' })}
+        >
+          <p className="text-sm"><b className="font-semibold">{dialog.name}</b></p>
+          <p className="text-sm text-muted">{tr('ফলাফলটি আর গোনা হবে না, তবে রেকর্ডে থাকবে।', 'It will no longer count, but it stays on record.')}</p>
+        </FormDialog>
+      );
     case 'gate':
       return (
         <FormDialog
@@ -267,7 +311,7 @@ export function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog;
             {
               name: 'estimate', label: tr('এস্টিমেট থেকে আনুন', 'Copy from an estimate'), type: 'select', full: true,
               options: data.estimates.map((e) => ({ value: e.id, label: `${e.ref_no} · ${e.name}` })),
-              hint: tr('সিমেন্ট, বালি, পাথর, রড, ইট ও টাইলস অপচয়সহ আসবে। পাইল, ক্যাপ ও কলামের রড মাপ অনুযায়ী (8–25 মিমি) আলাদা আসবে; বিম ও ছাদের রডের মাপ এস্টিমেটে নেই, তাই সেটা মাপ উল্লেখ ছাড়া রডে আসবে। এস্টিমেট পরে বদলালে এখানে নিজে থেকে বদলাবে না।', 'Copies cement, sand, stone, steel, bricks and tiles, including waste. Pile, cap and column steel comes by bar size (8–25 mm); beam and slab steel has no size in the estimate, so it comes as steel with no size given. Later changes to the estimate are not copied.'),
+              hint: tr('সিমেন্ট, সিলেট ও লোকাল বালি, পাথর, খোয়া, রড, ইট ও টাইলস অপচয়সহ আসবে। রড আসবে মাপ অনুযায়ী (8–25 মিমি)। এস্টিমেট পরে বদলালে এখানে নিজে থেকে বদলাবে না।', 'Copies cement, Sylhet and local sand, stone, brick chips, steel, bricks and tiles, including waste. Steel comes by bar size (8–25 mm). Later changes to the estimate are not copied.'),
             },
             ...materials.map((i): Field => ({
               name: i.key, label: names.item(i.key), type: 'number', suffix: names.unit(i.key),
@@ -282,7 +326,7 @@ export function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog;
               const inputs = withRoomsFitted(estimate.inputs); // the rooms that fit; the estimate keeps the rooms asked for
               const result = calculateEstimate(inputs);
               for (const k of ESTIMATE_ITEMS) planned[k] = Math.round(result.quantities.total[k] * 1000) / 1000;
-              // Steel by bar size, as it is bought. Beam and slab steel has no size in the estimate, so it stays under "steel".
+              // Steel by bar size, as it is bought. Steel with no size in the estimate stays under "steel".
               for (const k of Object.keys(planned)) if (k.startsWith('steel')) delete planned[k];
               for (const [k, kg] of Object.entries(steelBySize(inputs, result))) {
                 if (materials.some((m) => m.key === k)) planned[k] = Math.round(kg * 1000) / 1000;

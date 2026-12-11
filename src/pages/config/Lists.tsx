@@ -63,7 +63,7 @@ const LISTS: Record<string, ListSpec> = {
       ...LABELS,
       { name: 'amount', label: ['ফি কত টাকা', 'Amount in taka'], type: 'number', required: true, heading: ['ফি', 'Fee'] },
       { name: 'due_days', label: ['কত দিনের মধ্যে দিতে হবে', 'Days to pay'], type: 'number', fallback: 7 },
-      { name: 'module', label: ['কোন অংশের ফি', 'Part of the app'], type: 'select', fallback: 'land', choices: choices(MODULE_NAMES, ['land', 'investment', 'construction', 'property']) },
+      { name: 'module', label: ['কোন অংশের ফি', 'Part of the app'], type: 'select', fallback: 'land', choices: choices(MODULE_NAMES, ['land', 'construction', 'property']) },
       {
         name: 'charge_on_stage', label: ['কখন ধার্য হবে', 'When it is charged'], type: 'select', nullable: true, show: (v) => v.module === 'land',
         choices: [['', ['নিজে থেকে ধার্য হবে না', 'Not charged automatically']],

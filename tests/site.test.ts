@@ -119,7 +119,7 @@ describe('the user’s own data on this computer', () => {
     const pg = await openDatabase();
     const count = async (table: string) => (await pg.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0].n;
     await updateDatabase(pg, sqlFiles.shim, names.slice(0, -1));
-    expect([await count('auth.users'), await count('public.projects'), await count('public.offers')]).toEqual([0, 0, 0]); // no sample data
+    expect([await count('auth.users'), await count('public.projects'), await count('public.land_applications')]).toEqual([0, 0, 0]); // no sample data
     await pg.exec(`insert into auth.users (email, raw_user_meta_data) values ('me@x.local', '{"full_name":"আমি"}')`);
     await pg.exec(`insert into public.projects (name) values ('আমার প্রকল্প')`);
 

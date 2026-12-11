@@ -3,7 +3,9 @@ import { useApp } from '../../context/App';
 import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, type Result, type ScheduleWarning } from '../../estimator/calc';
 import { PartCost, PartPicker } from '../../components/CostPart';
 import { unitName } from '../../estimator/fields';
-import { costName, elementIds, ELEMENTS, materialIds, MATERIALS, notIncluded, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
+import { boughtAmount, costName, elementIds, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
+import { BarDesignTables } from '../../components/BarDesign';
+import { OtherWorksTable } from '../../components/OtherWorks';
 import { formatNumber } from '../../lib/format';
 import CostChart from '../../components/CostChart';
 import { Card, Notice, TableScroll } from '../../components/ui';
@@ -20,6 +22,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
     ...materialIds.map((id) => ({ name: MATERIALS[id].name[lang], value: cost.byMaterial[id] })),
     { name: tr('শ্রমিক ও অন্যান্য', 'Labour & other'), value: cost.labour },
     { name: tr('পাইলিং কাজ', 'Piling work'), value: cost.pilingWork },
+    ...cost.works.rows.map((w) => ({ name: w.name[lang], value: w.cost })),
   ].filter((x) => x.value > 0).sort((a, b) => b.value - a.value);
   const warning = (w: ScheduleWarning) => {
     if (w.code === 'outputTooHigh') {
@@ -46,22 +49,27 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
       {cost.pileRateMissing && (
         <Notice tone="bad">{tr('পাইলিং কাজের দর নেই, তাই মোট খরচ আসলের চেয়ে কম দেখাচ্ছে। ঠিকাদারের কাছ থেকে দর নিয়ে "দর" অংশে বসান।', 'The piling work rate is missing, so this total is too low. Get a rate from the contractor and enter it under "Rates".')}</Notice>
       )}
-      <Card title={tr('মালামাল', 'Materials')} subtitle={tr(`${inputs.waste}% অপচয়সহ; সিমেন্ট ও ইট পূর্ণ সংখ্যায় ধরা হয়েছে`, `Includes ${inputs.waste}% waste; cement and bricks are rounded up`)}>
+      <Card title={tr('মালামাল', 'Materials')} subtitle={tr(`রডে ${inputs.wasteSteel}%, বাকিতে ${inputs.waste}% অপচয়সহ; সিমেন্ট ও ইট পূর্ণ সংখ্যায় ধরা হয়েছে`, `Includes ${inputs.wasteSteel}% waste on steel and ${inputs.waste}% on the rest; cement and bricks are rounded up`)}>
         <TableScroll>
           <table className="table">
-            <thead><tr><th>{tr('মালামাল', 'Material')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('দর', 'Rate')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
+            <thead><tr><th>{tr('মালামাল', 'Material')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('বাজারের এককে', 'In market units')}</th><th className="num">{tr('দর', 'Rate')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
             <tbody>
-              {materialIds.map((id) => (
+              {materialIds.filter((id) => r.quantities.total[id] > 0).map((id) => (
                 <tr key={id}>
                   <td>{MATERIALS[id].name[lang]}</td>
-                  <td className="num">{formatNumber(Number(r.quantities.total[id].toFixed(2)))} {unitName(MATERIALS[id].unit, lang)}</td>
-                  <td className="num">{formatNumber(cost.rates[id])}</td><td className="num">{wholeMoney(cost.byMaterial[id])}</td>
+                  <td className="num">{formatNumber(boughtAmount(id, r.quantities.total[id]))} {unitName(MATERIALS[id].unit, lang)}</td>
+                  <td className="num">{localAmount(id, r.quantities.total[id], lang) || '—'}</td>
+                  <td className="num">{formatNumber(cost.rates[id])}{localRate(id, cost.rates[id], lang) && <span className="block text-xs text-muted">{localRate(id, cost.rates[id], lang)}</span>}</td>
+                  <td className="num">{wholeMoney(cost.byMaterial[id])}</td>
                 </tr>
               ))}
             </tbody>
-            <tfoot><tr><td colSpan={3}>{tr('মোট মালামাল', 'Total materials')}</td><td className="num">{wholeMoney(cost.materials)}</td></tr></tfoot>
+            <tfoot><tr><td colSpan={4}>{tr('মোট মালামাল', 'Total materials')}</td><td className="num">{wholeMoney(cost.materials)}</td></tr></tfoot>
           </table>
         </TableScroll>
+      </Card>
+      <Card title={tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')} subtitle={tr('এই দরে শ্রমিকসহ পুরো কাজ ধরা', 'These rates include the labour')}>
+        <TableScroll><OtherWorksTable result={r} /></TableScroll>
       </Card>
       <Card title={tr('খরচ', 'Cost')}>
         <table className="table">
@@ -70,11 +78,12 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
             <tr><td>{tr('শ্রমিক ও অন্যান্য', 'Labour and other')} ({inputs.labourPct}%)</td><td className="num">{wholeMoney(cost.labour)}</td></tr>
             {cost.labourNotRepeated > 0 && <tr><td colSpan={2} className="whitespace-normal! text-muted">{tr(`পাইলিংয়ের দরে মজুরি আছে, তাই পাইলের মালামালের ওপর ${wholeMoney(cost.labourNotRepeated)} শ্রমিক খরচ আবার যোগ হয়নি।`, `The piling rate includes labour, so ${wholeMoney(cost.labourNotRepeated)} of labour on pile materials is not added again.`)}</td></tr>}
             <tr><td>{tr('পাইলিং কাজ', 'Piling work')}</td><td className="num">{cost.pileRateMissing ? <span className="text-warn">{tr('দর নেই', 'No rate')}</span> : wholeMoney(cost.pilingWork)}</td></tr>
+            <tr><td>{tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')}</td><td className="num">{wholeMoney(cost.works.total)}</td></tr>
           </tbody>
           <tfoot><tr><td>{costName(r, lang)}</td><td className="num">{wholeMoney(cost.total)}</td></tr></tfoot>
         </table>
         <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <span>{tr(`মালামালে অপচয় ${inputs.waste}% · শ্রমিক ও অন্যান্য ${inputs.labourPct}%`, `Waste on materials ${inputs.waste}% · Labour and other ${inputs.labourPct}%`)}</span>
+          <span>{tr(`মালামালে অপচয় ${inputs.waste}% (রডে ${inputs.wasteSteel}%) · শ্রমিক ও অন্যান্য ${inputs.labourPct}%`, `Waste on materials ${inputs.waste}% (steel ${inputs.wasteSteel}%) · Labour and other ${inputs.labourPct}%`)}</span>
           <button type="button" className="font-medium text-accent hover:underline" onClick={onPercents}>{tr('বদলান', 'Change')}</button>
         </p>
         {cost.piles > 0 && <PileShare cost={cost} count={inputs.pileCount} />}
@@ -90,7 +99,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
         </details>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {[[tr('ভবনের মূল কাঠামো', 'Building shell'), cost.shell, tr('আগে হবে', 'Built first')],
-            [tr('ভেতরের কাজ', 'Interior fit-out'), cost.interior, tr('এখন শুধু টাইলস ধরা আছে', 'Only tiles for now')]].map(([name, value, hint]) => (
+            [tr('ভেতরের কাজ', 'Interior fit-out'), cost.interior, tr('টাইলস, রং, দরজা-জানালা, স্যানিটারি ও বিদ্যুৎ', 'Tiles, paint, doors and windows, sanitary and electrical')]].map(([name, value, hint]) => (
               <div key={String(name)} className="rounded-xl bg-sunken p-3 text-sm">
                 <p className="text-muted">{name}</p><p className="text-lg font-semibold">{wholeMoney(Number(value))}</p><p className="text-xs text-muted">{hint}</p>
               </div>
@@ -103,12 +112,14 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
           <tbody>
             {elementIds.map((id) => <tr key={id}><td>{ELEMENTS[id][lang]}</td><td className="num">{formatNumber(r.volumes.concrete[id])} {m3}</td></tr>)}
             <tr className="font-semibold"><td>{tr('মোট কংক্রিট', 'Total concrete')}</td><td className="num">{formatNumber(r.volumes.concreteTotal)} {m3}</td></tr>
-            <tr><td>{tr('দেয়াল', 'Walls')}</td><td className="num">{formatNumber(r.volumes.wall)} {m3}</td></tr>
+            <tr><td>{tr('লিন কংক্রিট', 'Lean concrete')}</td><td className="num">{formatNumber(r.quantities.lean)} {m3}</td></tr>
+            <tr><td>{tr('দেয়াল', 'Walls')}</td><td className="num">{formatNumber(r.volumes.wall + r.volumes.parapet)} {m3}</td></tr>
             <tr><td>{tr('গাঁথনির মসলা (ভেজা)', 'Mortar (wet)')}</td><td className="num">{formatNumber(r.volumes.mortar)} {m3}</td></tr>
-            <tr><td>{tr('প্লাস্টার', 'Plaster')}</td><td className="num">{formatNumber(r.volumes.plasterArea)} {unitName('m²', lang)}</td></tr>
+            <tr><td>{tr('প্লাস্টার (দেয়াল ও সিলিং)', 'Plaster (walls and ceilings)')}</td><td className="num">{formatNumber(r.volumes.plasterArea + r.volumes.ceilingArea)} {unitName('m²', lang)}</td></tr>
           </tbody>
         </table>
       </Card>
+      <BarDesignTables inputs={inputs} result={r} />
       <Card title={tr('কাজের দিন', 'Working days')} subtitle={tr('ঠিকাদারের সাথে জনবল ও দৈনিক কাজ মিলিয়ে নিন', 'Check the crews and output with the contractor')}>
         <TableScroll>
           <table className="table">

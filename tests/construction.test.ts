@@ -394,7 +394,6 @@ describe('who can see and do what', () => {
     await expect(db.upload(admin, 'build_receipt', randomUUID())).rejects.toThrow('row-level security');
     // Earlier kinds of files still follow their own rules.
     await db.upload(customer, 'nid', customer);
-    await expect(db.upload(customer, 'offer_photo', randomUUID())).rejects.toThrow('row-level security');
 
     // Leaving the team, or losing the construction part, ends access.
     await db.sql(`update public.profiles set modules = '{land}' where id = $1`, [staff]);

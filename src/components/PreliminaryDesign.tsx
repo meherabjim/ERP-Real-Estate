@@ -2,18 +2,21 @@
 import { useApp } from '../context/App';
 import type { Inputs, Result } from '../estimator/calc';
 import { preliminaryDesign } from '../estimator/design';
+import { FOOTING } from '../estimator/piling';
 import { formatNumber } from '../lib/format';
 import { Card } from './ui';
 
 /**
  * `perPileKn` is the soil report's capacity of one pile, null without one or when a signed design is used.
  * `emptyReport` is true when a report is attached but gives no pile capacity, so there are no piles to show.
+ * `guessed` is true when the piles come from an assumed soil friction, without a soil test.
  */
-export default function PreliminaryDesign({ inputs, result, perPileKn, emptyReport = false }: {
-  inputs: Inputs; result: Result; perPileKn: number | null; emptyReport?: boolean;
+export default function PreliminaryDesign({ inputs, result, perPileKn, emptyReport = false, guessed = false }: {
+  inputs: Inputs; result: Result; perPileKn: number | null; emptyReport?: boolean; guessed?: boolean;
 }) {
   const { tr } = useApp();
   const d = preliminaryDesign(inputs, result, perPileKn, inputs.pileDia);
+  const footing = result.quantities.foundation.caps?.footing ? result.quantities.foundation.caps : null;
   const n = (x: number, digits = 0) => formatNumber(Number(x.toFixed(digits)));
   const rows: [string, string][] = [
     [tr('ভবনের মাপ', 'Building size'), tr(`প্রায় ${n(d.lengthM, 1)} × ${n(d.widthM, 1)} মিটার, ${n(d.footprintM2)} বর্গমিটার`, `about ${n(d.lengthM, 1)} × ${n(d.widthM, 1)} m, ${n(d.footprintM2)} m²`)],
@@ -23,11 +26,21 @@ export default function PreliminaryDesign({ inputs, result, perPileKn, emptyRepo
     [tr('ভবনের মোট লোড', 'Total building load'), tr(`${n(d.load)} কিলোনিউটন (প্রায় ${n(d.load / 9.81)} টন)`, `${n(d.load)} kN (about ${n(d.load / 9.81)} tonnes)`)],
     ...(inputs.pileCount > 0 ? [
       [tr('পাইল', 'Piles'), tr(`${inputs.pileCount}টি, ${n(inputs.pileDia * 1000)} মিমি × ${n(inputs.pileLength, 1)} মিটার`, `${inputs.pileCount}, ${n(inputs.pileDia * 1000)} mm × ${n(inputs.pileLength, 1)} m`)],
-      ...(perPileKn ? [[tr('একটি পাইলের ভার', 'Load on one pile'), tr(`${n(perPileKn)} কিলোনিউটন (মাটির রিপোর্ট থেকে)`, `${n(perPileKn)} kN (from the soil report)`)]] : []),
+      ...(perPileKn ? [[tr('একটি পাইলের ভার', 'Load on one pile'), guessed
+        ? tr(`${n(perPileKn)} কিলোনিউটন (মাটি পরীক্ষা ছাড়া, ধরে নেওয়া ঘর্ষণ ${n(inputs.pileFriction ?? 15)} কিলোনিউটন/বর্গমিটার; শুধু ধারণার জন্য)`, `${n(perPileKn)} kN (no soil test: assumed friction of ${n(inputs.pileFriction ?? 15)} kN/m², only a guide)`)
+        : tr(`${n(perPileKn)} কিলোনিউটন (মাটির রিপোর্ট থেকে)`, `${n(perPileKn)} kN (from the soil report)`)]] : []),
       [tr('পাইল ক্যাপের কংক্রিট', 'Pile cap concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
+    ] as [string, string][] : footing ? [
+      [tr('ফুটিং', 'Footings'), tr(`প্রতি কলামের নিচে একটি, মোট ${footing.caps}টি; ${footing.groups.map((g) => `${n(g.a, 2)} মি`).join(', ')} চওড়া`,
+        `one under each column, ${footing.caps} in all; ${footing.groups.map((g) => `${n(g.a, 2)} m`).join(', ')} wide`)],
+      ...(emptyReport ? [[tr('পাইল', 'Piles'), tr('মাটির রিপোর্টে পাইলের ভার নেই, তাই আপাতত ফুটিং ধরা হয়েছে', 'The soil report gives no pile capacity, so footings are used for now')]] as [string, string][] : []),
+      [tr('ধরে নেওয়া মাটির ভারবহন ক্ষমতা', 'Assumed soil bearing capacity'), tr(`${n(inputs.soilBearing)} কিলোনিউটন/বর্গমিটার (মাটি পরীক্ষা ছাড়া)`, `${n(inputs.soilBearing)} kN/m² (no soil test)`)],
+      [tr('ফুটিংয়ের কংক্রিট', 'Footing concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
     ] as [string, string][] : [[tr('পাইল ও পাইল ক্যাপ', 'Piles and pile caps'), emptyReport
       ? tr('মাটির রিপোর্টে পাইলের ভার নেই, তাই হিসাবে ধরা হয়নি', 'Not in the estimate: the soil report gives no pile capacity')
-      : tr('মাটির রিপোর্ট দিলে হিসাব হবে', 'Worked out once there is a soil report')]] as [string, string][]),
+      : inputs.floors > FOOTING.maxFloors
+        ? tr(`${FOOTING.maxFloors} তলার বেশি হলে মাটির রিপোর্ট দিলে হিসাব হবে`, `Worked out once there is a soil report (needed above ${FOOTING.maxFloors} floors)`)
+        : tr('ফুটিং এত বড় হয় যে কলামের মাঝে জায়গা থাকে না; মাটির রিপোর্ট দিলে হিসাব হবে', 'Worked out once there is a soil report: footings would be too wide to fit between the columns')]] as [string, string][]),
   ];
   return (
     <Card title={tr('ভিত্তি ও কাঠামো', 'Foundation and frame')}>

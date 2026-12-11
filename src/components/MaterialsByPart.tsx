@@ -1,10 +1,10 @@
 /** Every material for each part of the building, with the work it is for. Shown on the estimate page and printed. */
 import { useApp } from '../context/App';
-import { materialsByPart } from '../estimator/boq';
+import { materialsByPart, shareOut } from '../estimator/boq';
 import type { Inputs, Result } from '../estimator/calc';
 import { unitName } from '../estimator/fields';
-import { materialIds, MATERIALS, wholeMoney } from '../estimator/tables';
-import { boughtAmount } from './CostPart';
+import { materialIds, MATERIALS, wholeCost, wholeMoney } from '../estimator/tables';
+import { amountStep, boughtAmount } from './CostPart';
 import { formatNumber } from '../lib/format';
 import { Card, TableScroll } from './ui';
 
@@ -13,8 +13,13 @@ export function MaterialsTable({ inputs, result }: { inputs: Inputs; result: Res
   const rows = materialsByPart(inputs, result);
   // Only the materials this building uses.
   const ids = materialIds.filter((id) => rows.some((r) => r.amounts[id] > 0));
-  const amount = (id: (typeof ids)[number], x: number) => (x > 0 ? formatNumber(id === 'steel' || id === 'cement' || id === 'bricks' ? Math.round(x) : Number(x.toFixed(2))) : '—');
   const total = result.quantities.total;
+  // Each column is shared out so that its parts add up to the total row.
+  const shown = Object.fromEntries(ids.map((id) => [id, shareOut(rows.map((r) => r.amounts[id]), boughtAmount(id, total[id]), amountStep(id))]));
+  // Money too: the parts add up to the materials total printed in the cost table.
+  const materials = wholeCost(result).materials;
+  const money = shareOut(rows.map((r) => r.cost), materials, 1);
+  const amount = (id: (typeof ids)[number], k: number) => (rows[k].amounts[id] > 0 ? formatNumber(shown[id][k]) : '—');
   return (
     <TableScroll>
       <table className="table min-w-[44rem]">
@@ -26,11 +31,11 @@ export function MaterialsTable({ inputs, result }: { inputs: Inputs; result: Res
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
+          {rows.map((r, k) => (
             <tr key={r.id}>
               <td><b className="font-semibold">{r.name[lang]}</b><span className="block text-xs text-muted">{r.work[lang]}</span></td>
-              {ids.map((id) => <td key={id} className="num">{amount(id, r.amounts[id])}</td>)}
-              <td className="num">{wholeMoney(r.cost)}</td>
+              {ids.map((id) => <td key={id} className="num">{amount(id, k)}</td>)}
+              <td className="num">{wholeMoney(money[k])}</td>
             </tr>
           ))}
         </tbody>
@@ -38,7 +43,7 @@ export function MaterialsTable({ inputs, result }: { inputs: Inputs; result: Res
           <tr>
             <td>{tr('মোট কিনতে হবে', 'To buy in all')}</td>
             {ids.map((id) => <td key={id} className="num">{formatNumber(boughtAmount(id, total[id]))}</td>)}
-            <td className="num">{wholeMoney(result.cost.materials)}</td>
+            <td className="num">{wholeMoney(materials)}</td>
           </tr>
         </tfoot>
       </table>
@@ -49,7 +54,7 @@ export function MaterialsTable({ inputs, result }: { inputs: Inputs; result: Res
 export default function MaterialsByPart({ inputs, result }: { inputs: Inputs; result: Result }) {
   const { tr } = useApp();
   return (
-    <Card title={tr('কোন কাজে কত মালামাল', 'Materials for each part')} subtitle={tr(`${inputs.waste}% অপচয়সহ। মোট সারিতে সিমেন্ট ও ইট পূর্ণ সংখ্যায়।`, `With ${inputs.waste}% waste. The total row rounds cement and bricks up.`)}>
+    <Card title={tr('কোন কাজে কত মালামাল', 'Materials for each part')} subtitle={tr(`${inputs.waste}% অপচয়সহ। মোট সারিতে সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়, আর সব কাজ মিলে ঠিক মোটের সমান।`, `With ${inputs.waste}% waste. The total row rounds cement, bricks and steel up, and the parts add up to it.`)}>
       <MaterialsTable inputs={inputs} result={result} />
     </Card>
   );

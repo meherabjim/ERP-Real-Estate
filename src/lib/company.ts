@@ -18,7 +18,5 @@ export function useCompany() {
     name: pick('name') || tr('রিয়েল এস্টেট', 'Real Estate'),
     about: pick('about'), address: pick('address'), hours: pick('hours'),
     phone: c?.phone ?? '', email: c?.email ?? '', facebook_url: c?.facebook_url ?? '',
-    /** False until the admin has entered the name in both languages and a phone number or email. */
-    ready: !c || Boolean(c.name_bn && c.name_en && (c.phone || c.email)),
   };
 }

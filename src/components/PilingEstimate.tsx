@@ -62,7 +62,7 @@ function Part({ title, children, print }: { title: string; children: ReactNode; 
 }
 
 export function PilingTables({ inputs: i, result: r, print = false }: { inputs: Inputs; result: Result; print?: boolean }) {
-  const { tr } = useApp();
+  const { tr, lang } = useApp();
   const f = r.quantities.foundation;
   const p = f.pile;
   if (!p) return null;
@@ -145,8 +145,8 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
       {f.column && (
         <Part title={tr('কলাম (পিলার)', 'Columns')} print={print}>
           <p className={print ? '' : 'mb-2 text-sm'}>{tr(
-            `${formatNumber(f.column.count)}টি কলাম, ${mmText(f.column.width)} × ${mmText(f.column.depth)} মিমি, প্রতি তলায় ${n(f.column.height, 1)} মিটার। একটি কলামের এক তলার রড:`,
-            `${formatNumber(f.column.count)} columns, ${mmText(f.column.width)} × ${mmText(f.column.depth)} mm, ${n(f.column.height, 1)} m a floor. Bars in one column for one floor:`,
+            `${formatNumber(f.column.count)}টি কলাম, ${f.column.stages.length > 1 ? 'নিচের তলায় ' : ''}${mmText(f.column.width)} × ${mmText(f.column.depth)} মিমি, প্রতি তলায় ${n(f.column.height, 1)} মিটার। একটি কলামের এক তলার রড${f.column.stages.length > 1 ? ' (নিচের তলায়)' : ''}:`,
+            `${formatNumber(f.column.count)} columns, ${f.column.stages.length > 1 ? 'at the bottom ' : ''}${mmText(f.column.width)} × ${mmText(f.column.depth)} mm, ${n(f.column.height, 1)} m a floor. Bars in one column for one floor${f.column.stages.length > 1 ? ' (at the bottom)' : ''}:`,
           )}</p>
           <Bars bars={f.column.bars.filter((b) => b.role !== 'starter')} tr={tr} />
           <ul className={`${note} list-disc space-y-0.5 ps-5`}>
@@ -158,9 +158,13 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
               `প্রতিটি কলামের মূল রড পাইল ক্যাপের ভেতর থেকে শুরু হবে (ক্যাপে বসানো রড)। প্রতি তলায় রড জোড়া দিতে ${mmText((DETAIL.lap * main.mm) / 1000)} মিমির মতো ওভারল্যাপ।`,
               'Each column’s main bars start inside the pile cap (starter bars), and are joined at every floor with an overlap.',
             )}</li>}
+            {f.column.stages.length > 1 && <li>{tr(
+              `ওপরের তলায় কলাম ছোট: ${f.column.stages.map((st) => `${floorRange(st, 'bn')} ${mmText(st.width)} × ${mmText(st.depth)} মিমি, ${st.bars[0].count}টি ${st.bars[0].mm} মিমি রড`).join('; ')}।`,
+              `Smaller columns higher up: ${f.column.stages.map((st) => `${floorRange(st, 'en')} ${mmText(st.width)} × ${mmText(st.depth)} mm with ${st.bars[0].count} × ${st.bars[0].mm} mm bars`).join('; ')}.`,
+            )}</li>}
             <li>{tr(
-              `${formatNumber(f.column.floors)} তলার সব কলাম মিলে রড ${kg(f.column.steelKg)}, অপচয় ছাড়া। পুরো ভবনের এস্টিমেটে এটাই ধরা আছে। সব তলায় একই মাপ ধরা, ওপরের তলায় কলাম ছোট হলে রড কম লাগবে।`,
-              `All columns on ${f.column.floors === 1 ? '1 floor' : `${formatNumber(f.column.floors)} floors`} need ${kg(f.column.steelKg)} of steel before waste. This is what the whole estimate uses. Every floor has the same size here; smaller columns on upper floors need less.`,
+              `${formatNumber(f.column.floors)} তলার সব কলাম মিলে রড ${kg(f.column.steelKg)}, অপচয় ছাড়া। পুরো ভবনের এস্টিমেটে এটাই ধরা আছে।${f.column.stages.length > 1 ? '' : ' সব তলায় একই মাপ ধরা।'}`,
+              `All columns on ${f.column.floors === 1 ? '1 floor' : `${formatNumber(f.column.floors)} floors`} need ${kg(f.column.steelKg)} of steel before waste. This is what the whole estimate uses.${f.column.stages.length > 1 ? '' : ' Every floor has the same size here.'}`,
             )}</li>
           </ul>
         </Part>
@@ -180,6 +184,9 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
             <tr><td>{tr(`পাইলের মালামালে শ্রমিক`, 'Labour on pile materials')}</td><td className="num">{c.pile.labour >= 1 ? `${i.labourPct}%` : tr('পাইলিংয়ের দরে আছে', 'In the piling rate')}</td><td className="num">{money(c.pile.labour)}</td></tr>
             <tr><td>{tr('বোরিং ও পাইলিং কাজ', 'Boring and piling work')}</td><td className="num">{tr(`${n(p.count * p.length, 1)} মি`, `${n(p.count * p.length, 1)} m`)}</td>
               <td className="num">{c.pile.rateMissing ? <b className="text-bad">{tr('দর নেই', 'No rate')}</b> : money(c.pile.work)}</td></tr>
+            {c.pile.extra.map((x) => (
+              <tr key={x.id}><td>{x.name[lang]}</td><td className="num">{tr(`${formatNumber(x.quantity)}টি`, formatNumber(x.quantity))}</td><td className="num">{money(x.cost)}</td></tr>
+            ))}
             <tr className="font-semibold"><td colSpan={2}>{tr('পাইলের মোট', 'Piles in all')}</td><td className="num">{money(c.pile.total)}</td></tr>
             <tr><td colSpan={3} className="font-semibold">{tr('পাইল ক্যাপ', 'Pile caps')}</td></tr>
             <tr><td>{tr(`কংক্রিট ও লিন কংক্রিট ${m3(c.cap.concrete.m3)}: সিমেন্ট`, `Concrete and lean concrete ${m3(c.cap.concrete.m3)}: cement`)}</td><td className="num">{bags(c.cap.concrete.cement)}</td><td className="num">{money(c.cap.concrete.cement * r.cost.rates.cement)}</td></tr>
@@ -192,8 +199,8 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
           <tfoot><tr><td colSpan={2}>{tr('পাইল ও পাইল ক্যাপ মিলে', 'Piles and pile caps')}</td><td className="num">{money(c.total)}</td></tr></tfoot>
         </table>
         <p className={note}>{tr(
-          `${i.waste}% অপচয় ধরা আছে। এই খরচ পুরো ভবনের এস্টিমেটের ভেতরেই আছে, আলাদা যোগ হবে না। পাইলের মাথা ভাঙা, মাটি সরানো, পরীক্ষা (লোড টেস্ট, ইন্টিগ্রিটি টেস্ট) আর ঠিকাদারের যন্ত্রপাতি এখানে নেই, যদি না পাইলিংয়ের দরে থাকে।`,
-          `Includes ${i.waste}% waste. This is part of the whole-building estimate, not extra. Breaking the pile heads, carting soil, load and integrity tests, and the contractor's equipment are not included unless they are in the piling rate.`,
+          `${i.waste}% অপচয় ধরা আছে (রডে ${i.wasteSteel ?? i.waste}%)। এই খরচ পুরো ভবনের এস্টিমেটের ভেতরেই আছে, আলাদা যোগ হবে না। ${c.pile.extra.length ? 'পাইলের মাথা ভাঙা ও পাইলের পরীক্ষা ওপরে ধরা আছে; ' : ''}খোঁড়া মাটি সরানো "অন্যান্য কাজ" অংশে। ঠিকাদারের যন্ত্রপাতি পাইলিংয়ের দরে ধরা থাকতে হবে।`,
+          `Includes ${i.waste}% waste (${i.wasteSteel ?? i.waste}% on steel). This is part of the whole-building estimate, not extra. ${c.pile.extra.length ? 'Breaking the pile heads and the pile tests are counted above; ' : ''}carting away dug soil is under "Other work". The contractor's equipment must be in the piling rate.`,
         )}</p>
       </Part>
       <p className={note}>{['pileBarMm', 'pileBars', 'pileTieMm', 'pileTieCloseAt', 'pileTieAt', 'pileCover', 'columnBarMm', 'columnBars', 'columnTieAt'].some((k) => i[k])
@@ -205,6 +212,12 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
       )}</p>
     </>
   );
+}
+
+/** Floors of one column size, counted from the ground floor as floor 1. */
+function floorRange(st: { first: number; floors: number }, lang: 'bn' | 'en') {
+  const a = st.first + 1; const b = st.first + st.floors;
+  return lang === 'bn' ? (a === b ? `নিচ থেকে ${a} নম্বর তলায়` : `নিচ থেকে ${a}–${b} নম্বর তলায়`) : (a === b ? `floor ${a} from the ground:` : `floors ${a}–${b} from the ground:`);
 }
 
 export default function PilingEstimate({ inputs, result }: { inputs: Inputs; result: Result }) {

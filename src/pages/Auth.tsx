@@ -83,7 +83,7 @@ export default function AuthPage({ setup }: { setup: SetupStatus | null }) {
   const heading: Record<typeof tab, [string, string]> = {
     login: [tr('আবার স্বাগতম', 'Welcome back'), tr('আপনার অ্যাকাউন্টে লগইন করুন', 'Log in to your account')],
     register: [tr('নতুন অ্যাকাউন্ট খুলুন', 'Create your account'),
-      tr('জমি বিক্রি, প্রকল্পে বিনিয়োগ, ফ্ল্যাট কেনা বা ভাড়া, সব এক অ্যাকাউন্টে', 'Sell land, invest in a project, buy or rent a flat, all with one account')],
+      tr('জমির আবেদন, ফ্ল্যাট কেনা বা ভাড়া, সব এক অ্যাকাউন্টে', 'Apply with your land, buy or rent a flat, all with one account')],
     activate: [tr('অ্যাকাউন্ট চালু করুন', 'Activate your account'), tr('অফিস থেকে আপনার জন্য অ্যাকাউন্ট খোলা হলে এখানে চালু করুন', 'If the office opened an account for you')],
     reset: [tr('নতুন পাসওয়ার্ড দিন', 'Set a new password'),
       backend.mode === 'server' ? tr('অ্যাডমিনের দেওয়া কোড লাগবে', 'You need a code from the admin') : tr('আপনার ইমেইলে একটি কোড যাবে', 'We will email you a code')],

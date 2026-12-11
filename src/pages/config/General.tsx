@@ -2,9 +2,8 @@
 import { useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { useApp, useData } from '../../context/App';
-import type { Stage } from '../../lib/models';
-import { MESSAGE_EVENTS, type Name } from '../../lib/names';
-import { ActionButton, Card, FormDialog, Ready, Toggle } from '../../components/ui';
+import { MESSAGE_EVENTS } from '../../lib/names';
+import { ActionButton, Card, FormDialog, Ready } from '../../components/ui';
 import { type Column, type Row, toRow, useForm } from './shared';
 
 const COMPANY: Column[] = [
@@ -52,12 +51,8 @@ export function Company() {
 
 /* Rules and messages ----------------------------------------------------------------------- */
 
-const SETTING_HELP: Record<string, Name> = {
-  investor_online_payments: ['আইনি যাচাই শেষ না হওয়া পর্যন্ত বন্ধ রাখুন।', 'Keep this off until the legal review is finished.'],
-};
-
 export function GeneralSettings() {
-  const { backend, run, tr, pair, label } = useApp();
+  const { backend, run, tr, pair } = useApp();
   const result = useData('config-settings', (b) => b.select<Row>('app_settings', { order: 'key', desc: true }));
   const [draft, setDraft] = useState<Record<string, string[]> | null>(null);
   const save = (key: string, value: unknown) => run(() => backend.update('app_settings', { key }, { value }), tr('সেভ হয়েছে।', 'Saved.'));
@@ -68,16 +63,6 @@ export function GeneralSettings() {
         const channels = draft ?? saved;
         return (
           <>
-            <Card title={tr('নিয়ম', 'Rules')}>
-              <ul className="divide-y divide-line">
-                {rows.filter((r) => SETTING_HELP[r.key]).map((r) => (
-                  <li key={r.key} className="flex items-center justify-between gap-4 py-3 text-sm">
-                    <span><b className="font-semibold">{label(r as Stage)}</b><span className="block text-muted">{pair(SETTING_HELP[r.key])}</span></span>
-                    <Toggle checked={r.value === true} label={label(r as Stage)} onChange={(v) => save(r.key, v)} />
-                  </li>
-                ))}
-              </ul>
-            </Card>
             <Card
               title={tr('কখন SMS বা ইমেইল যাবে', 'When to send an SMS or email')}
               subtitle={tr('অ্যাপের ভেতরের নোটিফিকেশন সব সময় যাবে। SMS ও ইমেইল সেবা আলাদা করে সেটআপ করতে হবে।', 'In-app notifications are always sent. SMS and email services must be set up separately.')}

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
-import { FORM, sqlFiles, TestDb, today } from './helpers';
+import { FORM, sqlFiles, TestDb } from './helpers';
 
 let db: TestDb;
 let admin: string;
@@ -67,69 +67,6 @@ describe('one kind of user', () => {
     const id = await db.draft(owner, owner, { ...FORM, purpose: 'sell', expected_price: 5000000 });
     await db.act(owner, id, 'submit');
     expect((await db.sql('select form_data from public.land_applications where id = $1', [id]))[0].form_data).toMatchObject({ purpose: 'sell', expected_price: 5000000 });
-  });
-});
-
-describe('investing in a project', () => {
-  const DOC = {
-    kind: 'invest', title_bn: 'বিনিয়োগ', title_en: 'Investment', description_bn: 'বিস্তারিত বিবরণ', description_en: 'A full description',
-    address_bn: 'ঢাকা', address_en: 'Dhaka', latitude: 23.8103, longitude: 90.4125, unit_price: 50000, total_units: 10, min_units: 2, max_units: 6, pay_days: 7,
-  };
-  const save = (doc: object = {}) => db.rpc<string>(admin, 'save_offer', { p_id: null, p_revision: null, p_doc: { ...DOC, project_id: project, ...doc } });
-  const rev = async (id: string) => (await db.sql<{ revision: number }>('select revision from public.offers where id = $1', [id]))[0].revision;
-  async function open() {
-    const id = await save();
-    await expect(db.rpc(admin, 'set_offer_status', { p_id: id, p_revision: 1, p_status: 'open' })).rejects.toThrow('legal_review_needed');
-    await db.upload(admin, 'offer_photo', id);
-    await db.upload(admin, 'offer_legal', id, null, 'application/pdf');
-    await db.rpc(admin, 'record_offer_review', { p_id: id, p_revision: await rev(id), p_lawyer: 'Test Lawyer', p_lawyer_no: 'BC-1', p_date: today(), p_note: 'Checked' });
-    await db.rpc(admin, 'set_offer_status', { p_id: id, p_revision: await rev(id), p_status: 'open' });
-    return id;
-  }
-  const apply = async (user: string, offer: string, units: number, extra: object = {}) => db.rpc<string>(user, 'apply_offer', {
-    p_offer: offer, p_revision: await rev(offer), p_units: units, p_agree: true, p_note: '', p_request_key: randomUUID(), ...extra,
-  });
-
-  it('goes from application to approval, payment by shares, and the record', async () => {
-    const offer = await open();
-    const person = await db.user('landowner', verified); // any user can invest
-    const key = { p_request_key: randomUUID(), p_note: 'My phone is 01712345678' };
-    const id = await apply(person, offer, 3, key);
-    expect(await apply(person, offer, 3, key)).toBe(id); // pressing the button twice
-    const row = async () => (await db.sql<any>('select status, units, amount::float8 as amount, note, due_id from public.offer_bookings where id = $1', [id]))[0];
-    expect(await row()).toEqual({ status: 'requested', units: 3, amount: 150000, note: 'My phone is ****5678', due_id: null }); // nothing to pay yet
-    await expect(db.rpc(person, 'decide_booking', { p_id: id, p_approve: true, p_reason: '' })).rejects.toThrow('access_denied');
-    await db.rpc(admin, 'decide_booking', { p_id: id, p_approve: true, p_reason: '' });
-    const { due_id: due } = await row();
-    expect((await db.sql<any>('select module, amount::float8 as amount, user_id, project_id from public.payment_dues where id = $1', [due]))[0])
-      .toEqual({ module: 'investment', amount: 150000, user_id: person, project_id: project });
-    const payment = await db.pay(person, due, 'cash', 100000);
-    await db.rpc(admin, 'verify_cash_payment', { p_id: payment, p_receipt_no: randomUUID() });
-    expect((await row()).status).toBe('approved'); // part paid, so nothing is owned yet
-    const rest = await db.pay(person, due, 'cash', 50000);
-    await db.rpc(admin, 'verify_cash_payment', { p_id: rest, p_receipt_no: randomUUID() });
-    expect((await row()).status).toBe('completed');
-    expect(await db.sql('select units, entry from public.ownership_ledger where booking_id = $1', [id])).toEqual([{ units: 3, entry: 'issued' }]);
-    const [note] = await db.sql<any>(`select title_en from public.notifications where user_id = $1 and event = 'booking_approved'`, [person]);
-    expect(note.title_en).toContain('investment application approved');
-  });
-
-  it('keeps the same limits and checks as selling shares', async () => {
-    await expect(save({ project_id: null })).rejects.toThrow('project_required');
-    const offer = await open();
-    const person = await db.user('landowner', verified);
-    await expect(apply(person, offer, 1)).rejects.toThrow('offer_units'); // below the minimum
-    await expect(apply(person, offer, 7)).rejects.toThrow('person_limit');
-    await expect(apply(person, offer, 2, { p_agree: false })).rejects.toThrow('consent_required');
-    await expect(apply(await db.user('landowner'), offer, 2)).rejects.toThrow('identity_required');
-    await expect(apply(await db.staff(verified), offer, 2)).rejects.toThrow('staff_cannot_buy');
-    await expect(apply(person, offer, 2, { p_note: 'x'.repeat(501) })).rejects.toThrow('too_long');
-    await apply(person, offer, 6);
-    await expect(apply(await db.user('landowner', verified), offer, 5)).rejects.toThrow('not_enough_units');
-    await legal(true);
-    await expect(apply(await db.user('landowner', verified), offer, 2)).rejects.toThrow('legal_text_not_ready');
-    await legal(false);
-    expect(await db.as(person, 'select id from public.offer_bookings where user_id <> $1', [person])).toEqual([]);
   });
 });
 

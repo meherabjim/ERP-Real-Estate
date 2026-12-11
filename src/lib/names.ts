@@ -2,7 +2,7 @@
  * Names for database tables, columns and fixed values, as [Bangla, English].
  * Screens must never show a raw database name. A test checks that none is missing.
  */
-import { BILL_STATUS, BUILD_STATUS, CATEGORIES, DUTIES, GATES, PAID_BY, REQUEST_STATUS } from './build';
+import { BILL_STATUS, BUILD_STATUS, CATEGORIES, DUTIES, GATES, PAID_BY, REQUEST_STATUS, TEST_KINDS } from './build';
 import { AGREEMENT_KINDS, AGREEMENT_STATUS, CHARGE_KINDS, UNIT_KINDS } from './property';
 import { LAB_TYPES, PILE_NAMES, SOIL_NAMES, SOURCE_NAMES, UNIT_NAMES } from '../soil/model';
 
@@ -18,9 +18,9 @@ export const TABLES: Record<string, Name> = {
   build_team: ['প্রকল্পের স্টাফ', 'Project staff'], build_gate_signs: ['ধাপের সই', 'Step sign-offs'],
   build_stages: ['কাজের পর্যায়', 'Stages of work'], suppliers: ['সাপ্লায়ার', 'Suppliers'], build_costs: ['নির্মাণের খরচ', 'Construction costs'],
   build_usage: ['মাল ব্যবহার', 'Material used'], supplier_payments: ['সাপ্লায়ারকে পরিশোধ', 'Supplier payments'], build_diary: ['কাজের ডায়েরি', 'Work diary'],
+  build_tests: ['মান পরীক্ষা', 'Quality tests'],
   company_profile: ['কোম্পানির তথ্য', 'Company details'],
-  offers: ['জমি ও শেয়ারের অফার', 'Land and share offers'], offer_bookings: ['বুকিং', 'Bookings'],
-  ownership_ledger: ['মালিকানার রেকর্ড', 'Ownership records'], due_reminders: ['পাঠানো রিমাইন্ডার', 'Reminders sent'],
+  due_reminders: ['পাঠানো রিমাইন্ডার', 'Reminders sent'],
   app_settings: ['সাধারণ সেটিংস', 'General settings'],
   soil_reports: ['মাটির রিপোর্ট', 'Soil reports'],
   boreholes: ['বোরহোল', 'Boreholes'],
@@ -94,6 +94,8 @@ export const COLUMNS: Record<string, Name> = {
   needs_gate: ['আগে যে ধাপে সই লাগবে', 'Step needed first'], day: ['তারিখ', 'Date'], stage_id: ['কাজের পর্যায়', 'Stage of work'], supplier_id: ['সাপ্লায়ার', 'Supplier'],
   quantity: ['পরিমাণ', 'Quantity'], invoice_no: ['চালান নম্বর', 'Invoice number'], reverses: ['যে এন্ট্রি সংশোধন হয়েছে', 'Corrected entry'],
   paid_by: ['কীভাবে দেওয়া হয়েছে', 'Paid by'], reference: ['লেনদেন নম্বর', 'Reference'], body: ['লেখা', 'Text'], workers: ['কর্মীর সংখ্যা', 'Workers'],
+  part: ['নমুনা কোথা থেকে', 'Sample taken from'], age_days: ['নমুনার বয়স (দিন)', 'Sample age (days)'], lowest: ['সর্বনিম্ন সীমা', 'Lowest allowed'],
+  highest: ['সর্বোচ্চ সীমা', 'Highest allowed'], result: ['ফলাফল', 'Result'], lab: ['ল্যাব', 'Laboratory'],
   progress: ['অগ্রগতি (%)', 'Progress (%)'], cancelled_at: ['বাতিলের সময়', 'Cancelled at'], cancelled_by: ['কে বাতিল করেছেন', 'Cancelled by'], cancel_note: ['বাতিলের কারণ', 'Reason for cancelling'],
   site_name: ['জমির ঠিকানা', 'Site address'],
   design: ['পাইলের নকশা', 'Pile design'], drilled_on: ['বোরিংয়ের তারিখ', 'Boring date'], season: ['মৌসুম', 'Season'],
@@ -264,11 +266,6 @@ export const MESSAGE_EVENTS: Record<string, Name> = {
   payment_rejected: ['পেমেন্ট বাতিল হলে', 'Payment rejected'],
   payment_refunded: ['টাকা ফেরত রেকর্ড হলে', 'Refund recorded'],
   due_waived: ['ফি মওকুফ হলে', 'Fee waived'],
-  booking_approved: ['বুকিং অনুমোদিত হলে', 'Booking approved'],
-  booking_rejected: ['বুকিং অনুমোদিত না হলে', 'Booking not approved'],
-  booking_expired: ['বুকিংয়ের মেয়াদ শেষ হলে', 'Booking expired'],
-  ownership_issued: ['মালিকানার রেকর্ড যোগ হলে', 'Ownership added'],
-  ownership_reversed: ['মালিকানার রেকর্ড তুলে নেওয়া হলে', 'Ownership reversed'],
   payment_reminder: ['টাকা জমার তারিখ কাছে এলে', 'Payment due soon'],
   payment_overdue: ['টাকা জমার তারিখ পার হলে', 'Payment overdue'],
 };
@@ -296,7 +293,6 @@ const INTERNAL_EVENTS: Record<string, Name> = {
   cash_pending: ['নগদ টাকা যাচাই করতে হবে', 'Cash to verify'],
   gateway_review: ['গেটওয়ের পেমেন্ট মিলিয়ে দেখতে হবে', 'Gateway payment to check'],
   phone_code: ['ফোনের কোড', 'Phone code'],
-  booking_review: ['নতুন বুকিং এসেছে', 'New booking'],
   identity_review: ['NID যাচাই করতে হবে', 'NID to check'],
 };
 /** Steps in an application's history that are not buttons. */
@@ -337,7 +333,7 @@ export const VALUES: Record<string, Record<string, Name>> = {
   'pile_capacities.unit': UNIT_NAMES, 'pile_conclusions.unit': UNIT_NAMES,
   test_type: Object.fromEntries(Object.entries(LAB_TYPES).map(([k, v]) => [k, v.name])),
   signature_status: { unsigned: ['সই যাচাই হয়নি', 'Signature not checked'], signed: ['সই করা রিপোর্ট গৃহীত', 'Signed report accepted'] },
-  category: CATEGORIES, gate: GATES, needs_gate: GATES, paid_by: PAID_BY, 'build_plans.status': BUILD_STATUS,
+  category: CATEGORIES, gate: GATES, needs_gate: GATES, paid_by: PAID_BY, 'build_plans.status': BUILD_STATUS, 'build_tests.kind': TEST_KINDS,
   duty: DUTIES, 'build_requests.status': REQUEST_STATUS, 'build_bills.status': BILL_STATUS, 'property_units.kind': UNIT_KINDS,
   'property_agreements.kind': AGREEMENT_KINDS, 'property_agreements.status': AGREEMENT_STATUS, 'property_charges.kind': CHARGE_KINDS,
   section: {
@@ -359,29 +355,18 @@ export const VALUES: Record<string, Record<string, Name>> = {
   'outbox.status': {
     queued: ['অপেক্ষায়', 'Waiting'], sending: ['পাঠানো হচ্ছে', 'Sending'], sent: ['পাঠানো হয়েছে', 'Sent'], failed: ['যায়নি', 'Failed'],
   },
-  'offers.kind': { share: ['প্রকল্পের শেয়ার', 'Project shares'], land: ['জমি', 'Land'], invest: ['প্রকল্পে বিনিয়োগ', 'Project investment'] },
   'flat_requests.kind': AGREEMENT_KINDS, 'flat_requests.status': {
     requested: ['অনুমোদনের অপেক্ষায়', 'Waiting for approval'], approved: ['অনুমোদিত, চুক্তি হবে', 'Approved, agreement next'],
     rejected: ['অনুমোদিত হয়নি', 'Not approved'], cancelled: ['বাতিল', 'Cancelled'],
   },
-  'offers.status': {
-    draft: ['খসড়া', 'Draft'], upcoming: ['সামনে আসছে', 'Coming soon'], open: ['এখন বিক্রি হচ্ছে', 'For sale now'], closed: ['বিক্রি বন্ধ', 'Closed'],
-  },
-  'offer_bookings.status': {
-    requested: ['অনুমোদনের অপেক্ষায়', 'Waiting for approval'], approved: ['টাকা জমা দিতে হবে', 'Payment due'],
-    completed: ['পুরো টাকা পরিশোধিত', 'Fully paid'], rejected: ['অনুমোদিত হয়নি', 'Not approved'],
-    cancelled: ['বাতিল', 'Cancelled'], expired: ['মেয়াদ শেষ', 'Expired'],
-  },
-  entry: { issued: ['মালিকানা যোগ হয়েছে', 'Ownership added'], reversed: ['মালিকানা তুলে নেওয়া হয়েছে', 'Ownership reversed'] },
   reminder: { before: ['তারিখের আগে', 'Before the due date'], overdue: ['তারিখ পার হওয়ার পরে', 'After the due date'] },
   'workflow_stages.kind': STAGE_KINDS, 'legal_documents.kind': LEGAL_KINDS,
   'files.kind': {
     application_doc: ['আবেদনের কাগজ', 'Application document'], site_photo: ['সাইটের ছবি', 'Site photo'],
     nid: ['NID-এর ছবি', 'NID image'], receipt: ['রসিদ', 'Receipt'], project_photo: ['প্রকল্পের ছবি', 'Project photo'],
     soil_report: ['মাটির রিপোর্টের ফাইল', 'Soil report file'],
-    offer_photo: ['অফারের ছবি', 'Offer photo'], build_photo: ['কাজের ছবি', 'Work photo'], build_receipt: ['খরচের রসিদ', 'Cost receipt'],
+    build_photo: ['কাজের ছবি', 'Work photo'], build_receipt: ['খরচের রসিদ', 'Cost receipt'],
     bill_doc: ['ঠিকাদারের বিলের কাগজ', 'Contractor bill document'], agreement: ['সই করা চুক্তি', 'Signed agreement'], unit_photo: ['ফ্ল্যাট বা দোকানের ছবি', 'Flat or shop photo'],
-    offer_legal: ['অফারের আইনি যাচাইপত্র', 'Offer legal review'],
   },
   'estimator_inputs.kind': {
     number: ['সংখ্যা', 'Number'], integer: ['পূর্ণ সংখ্যা', 'Whole number'], choice: ['তালিকা থেকে বাছাই', 'Choose from a list'],

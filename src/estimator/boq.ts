@@ -1,12 +1,16 @@
 /**
- * Materials for each part of the building: how much cement, sand, stone, steel, bricks and tiles each part needs,
- * and what the work is. It splits the estimate's own quantities, so the parts always add up to the totals
+ * Materials for each part of the building: how much cement, sand, stone or brick chips, steel, bricks and tiles each
+ * part needs, and what the work is. It splits the estimate's own quantities, so the parts always add up to the totals
  * (the totals round cement and bricks up to whole bags and bricks).
  */
-import { bricksPerM3, type Inputs, type MaterialId, type Result } from './calc';
+import { FRAME } from './bars';
+import {
+  bricksPerM3, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, wasteOf,
+  type Inputs, type MaterialId, type Result,
+} from './calc';
 import type { Text } from './fields';
 
-export type PartId = 'pile' | 'cap' | 'column' | 'beam' | 'slab' | 'wall' | 'plaster' | 'tile';
+export type PartId = 'pile' | 'cap' | 'gradeBeam' | 'groundSlab' | 'column' | 'beam' | 'slab' | 'stair' | 'liftWall' | 'wall' | 'plaster' | 'tile';
 
 export interface PartRow {
   id: PartId;
@@ -26,96 +30,168 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
   const v = r.volumes;
   const q = r.quantities;
   const f = q.foundation;
-  const w = 1 + i.waste / 100;
-  const none = { cement: 0, sand: 0, stone: 0, steel: 0, bricks: 0, tiles: 0 };
-  // Concrete, with the steel that goes in it.
-  const concrete = (m3: number, steel: number) => ({
-    ...none, cement: m3 * i.cementPerM3 * w, sand: m3 * i.sandPerM3 * w, stone: m3 * i.stonePerM3 * w, steel: steel * w,
+  const fr = q.frame;
+  const w = (k: MaterialId) => wasteOf(i, k);
+  // Smaller columns higher up: the size on the top floor.
+  const sizes = f.column?.stages ?? [];
+  const top = sizes.at(-1) ?? { width: i.columnWidth, depth: i.columnDepth };
+  const tapered = sizes.length > 1;
+  const none = Object.fromEntries(MATERIAL_IDS.map((k) => [k, 0])) as Record<MaterialId, number>;
+  // Structural concrete with the steel in it, and lean concrete under it.
+  const concrete = (m3: number, steel: number, stone: boolean, lean = 0) => ({
+    ...none,
+    cement: (m3 * i.cementPerM3 + lean * LEAN.cement) * w('cement'),
+    sand: m3 * i.sandPerM3 * w('sand'),
+    local_sand: lean * LEAN.sand * w('local_sand'),
+    stone: stone ? m3 * i.stonePerM3 * w('stone') : 0,
+    brick_chips: ((stone ? 0 : m3 * i.stonePerM3) + lean * LEAN.coarse) * w('brick_chips'),
+    steel: steel * w('steel'),
   });
-  const pileSteel = q.pileSteel;
+  const frameStone = q.aggregates.frame === 'stone';
   const capSteel = f.caps ? f.capSteelKg : v.concrete.cap * i.steelPerM3;
   const columnSteel = f.column ? f.column.steelKg : v.concrete.column * i.steelPerM3;
-  const capM3 = v.concrete.cap + f.capLeanM3;
+  const gb = gradeBeamSize(i);
+  const gbLean = v.concrete.gradeBeam > 0 ? (gb.width + 0.15) * LEAN.thickness * i.beamLength : 0;
+  const groundLean = v.lean - gbLean;
+  const ground = concrete(v.concrete.groundSlab, fr.ground?.steelKg ?? 0, frameStone, groundLean);
+  ground.bricks = v.soling * SOLING_BRICKS * w('bricks');
   const rows: Omit<PartRow, 'cost'>[] = [
     {
       id: 'pile', name: t('পাইল', 'Piles'),
-      work: t(`${i.pileCount}টি পাইল, প্রতিটি ${n(i.pileDia * 1000, 0)} মিমি × ${n(i.pileLength)} মিটার; ঢালাই ${n(q.pileMix, 2)} ঘনমিটার`,
-        `${i.pileCount} piles, each ${n(i.pileDia * 1000, 0)} mm × ${n(i.pileLength)} m; ${n(q.pileMix, 2)} m³ poured`),
-      amounts: concrete(q.pileMix, pileSteel),
+      work: t(`${i.pileCount}টি পাইল, প্রতিটি ${n(i.pileDia * 1000, 0)} মিমি × ${n(i.pileLength)} মিটার; ঢালাই ${n(q.pileMix, 2)} ঘনমিটার, পাথর দিয়ে`,
+        `${i.pileCount} piles, each ${n(i.pileDia * 1000, 0)} mm × ${n(i.pileLength)} m; ${n(q.pileMix, 2)} m³ poured, with stone chips`),
+      amounts: concrete(q.pileMix, q.pileSteel, true),
     },
     {
-      id: 'cap', name: t('পাইল ক্যাপ', 'Pile caps'),
-      work: t(`ক্যাপ ${n(v.concrete.cap, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(f.capLeanM3, 2)} ঘনমিটার`, `${n(v.concrete.cap, 2)} m³ of caps and ${n(f.capLeanM3, 2)} m³ of lean concrete under them`),
-      amounts: concrete(capM3, capSteel),
+      id: 'cap', name: f.caps?.footing ? t('ফুটিং', 'Footings') : t('পাইল ক্যাপ', 'Pile caps'),
+      work: f.caps?.footing
+        ? t(`${f.caps.caps}টি ফুটিং ও মাটির নিচের কলাম ${n(v.concrete.cap, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(f.capLeanM3, 2)} ঘনমিটার`,
+          `${f.caps.caps} footings and the columns below ground, ${n(v.concrete.cap, 2)} m³, with ${n(f.capLeanM3, 2)} m³ of lean concrete under them`)
+        : t(`ক্যাপ ${n(v.concrete.cap, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(f.capLeanM3, 2)} ঘনমিটার`, `${n(v.concrete.cap, 2)} m³ of caps and ${n(f.capLeanM3, 2)} m³ of lean concrete under them`),
+      amounts: concrete(v.concrete.cap, capSteel, frameStone, f.capLeanM3),
+    },
+    {
+      id: 'gradeBeam', name: t('গ্রেড বিম', 'Grade beams'),
+      work: t(`${n(i.beamLength)} মিটার, ${n(gb.width * 1000, 0)} × ${n(gb.depth * 1000, 0)} মিমি; ${n(v.concrete.gradeBeam, 2)} ঘনমিটার, নিচে লিন ${n(gbLean, 2)} ঘনমিটার`,
+        `${n(i.beamLength)} m, ${n(gb.width * 1000, 0)} × ${n(gb.depth * 1000, 0)} mm; ${n(v.concrete.gradeBeam, 2)} m³ with ${n(gbLean, 2)} m³ of lean concrete under`),
+      amounts: concrete(v.concrete.gradeBeam, fr.gradeBeam?.steelKg ?? 0, frameStone, gbLean),
+    },
+    {
+      id: 'groundSlab', name: t('নিচতলার মেঝে', 'Ground floor'),
+      work: t(`${n(v.footprint)} বর্গমিটার: ইটের সোলিং, ${n(LEAN.thickness * 1000, 0)} মিমি লিন কংক্রিট ও ${n(FRAME.groundSlab.thickness * 1000, 0)} মিমি স্ল্যাব`,
+        `${n(v.footprint)} m²: brick soling, ${n(LEAN.thickness * 1000, 0)} mm of lean concrete and a ${n(FRAME.groundSlab.thickness * 1000, 0)} mm slab`),
+      amounts: ground,
     },
     {
       id: 'column', name: t('কলাম', 'Columns'),
-      work: t(`প্রতি তলায় ${i.columnCount}টি, ${n(i.columnWidth * 1000, 0)} × ${n(i.columnDepth * 1000, 0)} মিমি; ${n(v.concrete.column, 2)} ঘনমিটার`,
-        `${i.columnCount} a floor, ${n(i.columnWidth * 1000, 0)} × ${n(i.columnDepth * 1000, 0)} mm; ${n(v.concrete.column, 2)} m³`),
-      amounts: concrete(v.concrete.column, columnSteel),
+      work: t(`প্রতি তলায় ${i.columnCount}টি, ${n(i.columnWidth * 1000, 0)} × ${n(i.columnDepth * 1000, 0)} মিমি${tapered ? `, ওপরে ছোট হয়ে ${n(top.width * 1000, 0)} × ${n(top.depth * 1000, 0)} মিমি` : ''}; ${n(v.concrete.column, 2)} ঘনমিটার`,
+        `${i.columnCount} a floor, ${n(i.columnWidth * 1000, 0)} × ${n(i.columnDepth * 1000, 0)} mm${tapered ? `, down to ${n(top.width * 1000, 0)} × ${n(top.depth * 1000, 0)} mm at the top` : ''}; ${n(v.concrete.column, 2)} m³`),
+      amounts: concrete(v.concrete.column, columnSteel, frameStone),
     },
     {
       id: 'beam', name: t('বিম', 'Beams'),
       work: t(`প্রতি তলায় ${n(i.beamLength)} মিটার, ${n(i.beamWidth * 1000, 0)} × ${n(i.beamDepth * 1000, 0)} মিমি; স্ল্যাবের নিচের অংশ ${n(v.concrete.beam, 2)} ঘনমিটার`,
         `${n(i.beamLength)} m a floor, ${n(i.beamWidth * 1000, 0)} × ${n(i.beamDepth * 1000, 0)} mm; ${n(v.concrete.beam, 2)} m³ below the slab`),
-      amounts: concrete(v.concrete.beam, v.concrete.beam * i.steelPerM3),
+      amounts: concrete(v.concrete.beam, fr.beam?.steelKg ?? 0, frameStone),
     },
     {
       id: 'slab', name: t('ছাদ (স্ল্যাব)', 'Slabs'),
       work: t(`${n(v.area.m2)} বর্গমিটার, ${n(i.slabThickness * 1000, 0)} মিমি পুরু; ${n(v.concrete.slab, 2)} ঘনমিটার`,
         `${n(v.area.m2)} m², ${n(i.slabThickness * 1000, 0)} mm thick; ${n(v.concrete.slab, 2)} m³`),
-      amounts: concrete(v.concrete.slab, v.concrete.slab * i.steelPerM3),
+      amounts: concrete(v.concrete.slab, fr.slab?.steelKg ?? 0, frameStone),
+    },
+    {
+      id: 'stair', name: t('সিঁড়ি', 'Stairs'),
+      work: t(`প্রতি তলায় ${i.stairCount ?? 1}টি সিঁড়ি, ${n(FRAME.stair.width * 1000, 0)} মিমি চওড়া; ${n(v.concrete.stair, 2)} ঘনমিটার`,
+        `${i.stairCount ?? 1} stair${(i.stairCount ?? 1) === 1 ? '' : 's'} a floor, ${n(FRAME.stair.width * 1000, 0)} mm wide; ${n(v.concrete.stair, 2)} m³`),
+      amounts: concrete(v.concrete.stair, fr.stairKg, frameStone),
+    },
+    {
+      id: 'liftWall', name: t('লিফটের দেয়াল', 'Lift walls'),
+      work: t(`${n(FRAME.lift.wall * 1000, 0)} মিমি কংক্রিটের দেয়াল; ${n(v.concrete.liftWall, 2)} ঘনমিটার`, `${n(FRAME.lift.wall * 1000, 0)} mm concrete walls; ${n(v.concrete.liftWall, 2)} m³`),
+      amounts: concrete(v.concrete.liftWall, fr.liftKg, frameStone),
     },
     {
       id: 'wall', name: t('ইটের দেয়াল', 'Brick walls'),
-      work: t(`${n(v.wall, 2)} ঘনমিটার দেয়াল, ${n(v.mortar, 2)} ঘনমিটার মসলা (দরজা-জানালা বাদে)`, `${n(v.wall, 2)} m³ of wall with ${n(v.mortar, 2)} m³ of mortar (openings left out)`),
-      amounts: { ...none, bricks: v.wall * bricksPerM3(i) * w, cement: v.mortar * i.mortarCement * w, sand: v.mortar * i.mortarSand * w },
+      work: t(`${n(v.wall + v.parapet, 2)} ঘনমিটার দেয়াল (ছাদের প্যারাপেট ${n(v.parapet, 2)} সহ), ${n(v.mortar, 2)} ঘনমিটার মসলা (দরজা-জানালা বাদে)`,
+        `${n(v.wall + v.parapet, 2)} m³ of wall (with ${n(v.parapet, 2)} of roof parapet) and ${n(v.mortar, 2)} m³ of mortar (openings left out)`),
+      amounts: {
+        ...none, bricks: (v.wall + v.parapet) * bricksPerM3(i) * w('bricks'),
+        cement: v.mortar * i.mortarCement * w('cement'), local_sand: v.mortar * i.mortarSand * w('local_sand'),
+      },
     },
     {
       id: 'plaster', name: t('প্লাস্টার', 'Plaster'),
-      work: t(`${n(v.plasterArea)} বর্গমিটার (দেয়ালের ${i.plasterFaces} দিক)`, `${n(v.plasterArea)} m² (${i.plasterFaces} faces of the walls)`),
-      amounts: { ...none, cement: v.plasterArea * i.plasterCement * w, sand: v.plasterArea * i.plasterSand * w },
+      work: t(`দেয়াল ${n(v.plasterArea)} বর্গমিটার (${i.plasterFaces} দিক) ও সিলিং ${n(v.ceilingArea)} বর্গমিটার`,
+        `${n(v.plasterArea)} m² of walls (${i.plasterFaces} faces) and ${n(v.ceilingArea)} m² of ceilings`),
+      amounts: { ...none, cement: q.plaster * i.plasterCement * w('cement'), local_sand: q.plaster * i.plasterSand * w('local_sand') },
     },
     {
-      id: 'tile', name: t('মেঝের টাইলস', 'Floor tiles'),
-      work: t(`${n(v.tileArea)} বর্গমিটার মেঝে`, `${n(v.tileArea)} m² of floor`),
-      amounts: { ...none, tiles: v.tileArea * w },
+      id: 'tile', name: t('টাইলস', 'Tiles'),
+      work: t(`মেঝে ${n(v.tileArea)} বর্গমিটার, ওয়াশরুম ও রান্নাঘরের দেয়াল ${n(v.wallTileArea)} বর্গমিটার`,
+        `${n(v.tileArea)} m² of floors and ${n(v.wallTileArea)} m² of washroom and kitchen walls`),
+      amounts: { ...none, tiles: (v.tileArea + v.wallTileArea) * w('tiles') },
     },
   ];
   const rates = r.cost.rates;
   return rows
     .filter((x) => Object.values(x.amounts).some((a) => a > 0))
-    .map((x) => ({ ...x, cost: (Object.keys(x.amounts) as MaterialId[]).reduce((a, k) => a + x.amounts[k] * rates[k], 0) }));
+    .map((x) => ({ ...x, cost: MATERIAL_IDS.reduce((a, k) => a + x.amounts[k] * rates[k], 0) }));
 }
 
 /** Bar sizes that construction buys and stocks on their own. Other sizes go under steel whose size is not given. */
 export const STEEL_SIZES = [8, 10, 12, 16, 20, 25] as const;
 
 /**
- * The estimate's steel by bar size, with waste, in kg: the piles, pile caps and columns from their bar lists. Beams
- * and slabs use the steel per m³, which has no size, so their steel is under 'steel'. The parts add up to the total.
+ * The estimate's steel by bar size, with waste, in kg, from the bar lists of every part. Steel with no size (footings
+ * entered without a bar list) is under 'steel'. The parts add up to the total.
  */
 export function steelBySize(i: Inputs, r: Result): Record<string, number> {
   const f = r.quantities.foundation;
-  const w = 1 + i.waste / 100;
+  const fr = r.quantities.frame;
+  const w = wasteOf(i, 'steel');
   const out: Record<string, number> = {};
+  let sized = 0;
   const put = (mm: number, kg: number) => {
+    if (!(kg > 0)) return;
     const key = (STEEL_SIZES as readonly number[]).includes(mm) ? `steel_${mm}` : 'steel';
     out[key] = (out[key] ?? 0) + kg * w;
+    sized += kg;
   };
-  let sized = 0;
-  if (f.pile) for (const b of f.pile.bars) { put(b.mm, b.kg * f.pile.count); sized += b.kg * f.pile.count; }
+  if (f.pile) for (const b of f.pile.bars) put(b.mm, b.kg * f.pile.count);
   if (f.caps && f.caps.steelKg > 0) {
     const scale = f.capSteelKg / f.caps.steelKg;
-    for (const g of f.caps.groups) for (const b of g.bars) { put(b.mm, b.kg * g.caps * scale); sized += b.kg * g.caps * scale; }
+    for (const g of f.caps.groups) for (const b of g.bars) put(b.mm, b.kg * g.caps * scale);
   }
   if (f.column) {
-    for (const b of f.column.bars) {
-      const kg = b.kg * f.column.count * (b.role === 'starter' ? 1 : f.column.floors);
-      put(b.mm, kg); sized += kg;
-    }
+    for (const st of f.column.stages) for (const b of st.bars) put(b.mm, b.kg * f.column.count * st.floors);
+    for (const b of f.column.bars) if (b.role === 'starter') put(b.mm, b.kg * f.column.count);
   }
+  for (const d of [fr.beam, fr.gradeBeam]) if (d) for (const b of d.bars) put(b.mm, b.kg);
+  if (fr.slab) put(fr.slab.mm, fr.slab.steelKg);
+  if (fr.ground) put(fr.ground.mm, fr.ground.steelKg);
+  // Stairs: main bars carry about two thirds of the weight, the bars across one third.
+  put(FRAME.stair.mainMm, (fr.stairKg * 2) / 3);
+  put(FRAME.stair.crossMm, fr.stairKg / 3);
+  put(FRAME.lift.mm, fr.liftKg);
   const rest = r.quantities.net.steel - sized;
   if (rest > 1e-9) out.steel = (out.steel ?? 0) + rest * w;
   return out;
+}
+
+/**
+ * Rounds each part to the step (1 or 0.01) so that the parts add up exactly to the total shown below them: each is
+ * rounded down, and the steps left over go to the parts that lost the most.
+ */
+export function shareOut(values: number[], total: number, step: number): number[] {
+  const units = values.map((v) => Math.max(0, v) / step);
+  const down = units.map((u) => Math.floor(u + 1e-9));
+  let left = Math.round(total / step) - down.reduce((a, b) => a + b, 0);
+  const order = units.map((u, k) => [u - down[k], k] as const).filter(([, k]) => values[k] > 0).sort((a, b) => b[0] - a[0]);
+  for (let n = 0; left > 0 && order.length > 0; n = (n + 1) % order.length, left -= 1) down[order[n][1]] += 1;
+  // A total below the parts (it should not happen) takes the steps back from the parts that gained the least.
+  for (let n = order.length - 1; left < 0 && order.some(([, k]) => down[k] > 0); n = (n - 1 + order.length) % order.length) {
+    if (down[order[n][1]] > 0) { down[order[n][1]] -= 1; left += 1; }
+  }
+  return down.map((d) => Math.round(d * step * 100) / 100);
 }

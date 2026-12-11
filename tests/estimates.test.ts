@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { bricksFromSize, calculateEstimate, canCompareCost, openingsFromRooms, partEstimate, scheduleWarnings, slabVolume, soilGuidance, syncDepths, type Inputs } from '../src/estimator/calc';
+import { bricksFromSize, calculateEstimate, canCompareCost, MATERIAL_IDS, openingsFromRooms, partEstimate, scheduleWarnings, slabVolume, soilGuidance, syncDepths, wasteOf, type Inputs } from '../src/estimator/calc';
 import { capDetail, capSize, columnDetail, foundation, pileDetail, pileGroups } from '../src/estimator/piling';
 import { preliminaryDesign } from '../src/estimator/design';
 import { FIELDS } from '../src/estimator/fields';
@@ -24,8 +24,10 @@ beforeAll(async () => {
   const rows = await db.rpc<any[]>(admin, 'estimate_defaults');
   // The hand calculations below are for solid walls, so they enter no doors or windows. Left empty, the area is assumed from the rooms.
   // The hand calculations were made without a piling work rate, so it is left empty here. The default is checked below.
-  base = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), openingArea: 0, rateBoredPile: null };
-  old = { ...base, pileCount: 16, bricksPerM3: 500 };
+  base = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), openingArea: 0, rateBoredPile: null, // everything ticked, as these checks were written
+    withElectrical: true, withWater: true, withFinishes: true, withBoundary: true };
+  // The older hand calculations are for the frame above the ground only: no grade beams, ground floor, parapet or stairs.
+  old = { ...base, pileCount: 16, bricksPerM3: 500, noGround: true, stairCount: 0 };
   limits = Object.fromEntries(rows.map((r) => [r.key, r]));
 });
 
@@ -54,10 +56,12 @@ describe('calculations', () => {
     expect(r.volumes.plasterArea).toBeCloseTo(862.5, 6);
     // Mortar is 0.3 dry ÷ 1.33 = 0.2256 m³ wet per m³ of wall, so 30 fewer bags than when 0.3 was used as wet mortar.
     // Piles are poured with 0.6 m extra at the head and 10% extra for the hole, and 75 mm of lean concrete goes under the caps.
-    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1250, 28754]);
-    expect(Math.round(r.cost.materials)).toBe(3092340); // 3,025,719 with 100 kg of steel in each m³ of pile, cap and column
-    expect(Math.round(r.cost.total)).toBe(3556191); // 3,479,577 with steel per m³ in the piles, caps and columns
-    expect(r.labour.totalDays).toBe(103);
+    // Concrete 1:1.5:3 (8 bags), lean concrete 1:3:6, plaster 0.09 bags a m² with the ceilings at half. It was 1,250 bags
+    // with 6.5 bags a m³ and 0.25 bags a m² of plaster.
+    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1329, 28754]);
+    expect(Math.round(r.cost.materials)).toBe(3655200); // 3,092,340 with stone at 3,200 and beam and slab steel at 100 kg a m³
+    expect(Math.round(r.cost.total)).toBe(5956330); // with 25% labour and the work priced as finished work
+    expect(r.labour.totalDays).toBe(116); // 103 before the ceilings were plastered
     expect(r.cost.shell + r.cost.interior).toBeCloseTo(r.cost.total, 6);
     expect(scheduleWarnings(r.labour)).toEqual([]);
   });
@@ -111,7 +115,7 @@ describe('calculations', () => {
   it('counts shared volumes once', () => {
     // With the old pile size, the old formulas gave 3,074,212. Removing the overlaps leaves 2,925,529.
     const r = calculateEstimate({ ...old, pileDia: 0.4, pileLength: 15 });
-    expect(Math.round(r.cost.total)).toBe(3140511); // 2,900,304 before the bar lists
+    expect(Math.round(r.cost.total)).toBe(5318484); // 3,140,511 before the beam and slab bar lists, two sands and finished work
     expect(r.volumes.concreteTotal).toBeCloseTo(98.158, 3);
     expect(r.volumes.removed.beam).toBeCloseTo(5.75, 6);
     expect(r.volumes.removed.column).toBeCloseTo(0.27, 6);
@@ -119,14 +123,14 @@ describe('calculations', () => {
     // A beam no deeper than the slab is already part of the slab.
     const flat = { ...old, beamDepth: 0.2, slabThickness: 0.2 };
     expect(calculateEstimate(flat).volumes.concrete.beam).toBe(0);
-    // Beams and slabs at 100 kg/m³; the piles, caps and columns from their bar lists.
-    expect(calculateEstimate({ ...old, waste: 0 }).quantities.total.steel).toBeCloseTo(12724.5, 1); // columns: 24 x (8 x 16 mm x 3.8 m + 19 ties + starters) = 1,814.7 kg
+    // Every part from its bar list. It was 12,724.5 kg with beams and slabs at 100 kg/m³.
+    expect(calculateEstimate({ ...old, waste: 0, wasteSteel: 0 }).quantities.total.steel).toBeCloseTo(14322.8, 1); // columns: 24 x (8 x 16 mm x 3.8 m + 19 ties + starters) = 1,814.7 kg
   });
   it('takes openings and beams off the walls, but never more than the wall', () => {
     const r = calculateEstimate({ ...old, openingArea: 40, wallUnderBeam: 100 });
     expect(r.volumes.wall).toBeCloseTo(45.56125, 6); // (431.25 - 40 - 100 x 0.325) x 0.127
     expect(r.volumes.plasterArea).toBeCloseTo(782.5, 6);
-    expect(Math.round(r.cost.total)).toBe(3460546); // 3,383,932 before the bar lists
+    expect(Math.round(r.cost.total)).toBe(6046390); // 3,460,546 before the beam and slab bar lists, two sands and finished work
     const none = calculateEstimate({ ...old, openingArea: 5000, wallUnderBeam: 5000 });
     expect([none.volumes.wall, none.volumes.plasterArea, none.quantities.total.bricks]).toEqual([0, 0, 0]);
     // A 0.23 m beam fills only part of a 0.4 m wall.
@@ -136,10 +140,10 @@ describe('calculations', () => {
   it('does not add piling labour twice', () => {
     const r = calculateEstimate({ ...old, rateBoredPile: 1000 });
     expect(r.cost.pilingWork).toBeCloseTo(292800, 6);
-    expect(r.cost.labourNotRepeated).toBeCloseTo(145193.82, 2);
-    expect(Math.round(r.cost.total)).toBe(3703797); // 3,618,713 before the bar lists
+    expect(r.cost.labourNotRepeated).toBeCloseTo(317024.18, 2); // 25% of the pile materials, with stone at 7,800
+    expect(Math.round(r.cost.total)).toBe(5932106);
     const separate = calculateEstimate({ ...old, rateBoredPile: 1000, pileLabourIncluded: false });
-    expect(separate.cost.total - r.cost.total).toBeCloseTo(145193.82, 2);
+    expect(separate.cost.total - r.cost.total).toBeCloseTo(317024.18, 2);
     expect(calculateEstimate(old).cost.labourNotRepeated).toBe(0); // no rate, so nothing else pays for it
   });
   it('more floors multiply the frame, walls and floors, but not the foundation', () => {
@@ -166,11 +170,13 @@ describe('corrected rules', () => {
   it('the 10-floor wall of 547.69 m3 needs about 231,000 bricks with 5% waste', () => {
     // 1 / (0.251 x 0.124 x 0.080) = 401.62 bricks in each m3
     expect(bricksFromSize(base)).toBeCloseTo(401.62, 2);
-    const r = calculateEstimate({ ...base, floors: 10 });
+    const r = calculateEstimate({ ...base, floors: 10, noGround: true }); // without the parapet and the brick soling
     expect(r.volumes.wall).toBeCloseTo(547.6875, 4);
     expect(r.quantities.total.bricks).toBe(230960);
+    // With them: a 1 m parapet round the 19.04 x 14.64 m roof (8.56 m³) and 32 bricks a m² under the 278.7 m² ground floor.
+    expect(calculateEstimate({ ...base, floors: 10 }).quantities.total.bricks).toBe(243932);
     expect(Math.abs(r.quantities.total.bricks - 231000)).toBeLessThan(100);
-    expect(calculateEstimate({ ...base, bricksPerM3: 350 }).quantities.net.bricks).toBeCloseTo(54.76875 * 350, 6);
+    expect(calculateEstimate({ ...base, noGround: true, bricksPerM3: 350 }).quantities.net.bricks).toBeCloseTo(54.76875 * 350, 6);
     const thin = { ...base, brickJoint: 6 };
     expect(bricksFromSize(thin)).toBeGreaterThan(bricksFromSize(base)); // thinner joints leave room for more bricks
   });
@@ -200,19 +206,23 @@ describe('corrected rules', () => {
   it('never calls the cost a total, and says when the piling rate is missing', () => {
     const missing = calculateEstimate(base);
     expect(missing.cost.pileRateMissing).toBe(true);
-    expect(costName(missing, 'en')).toBe('Incomplete – piling rate missing: subtotal (materials + labour)');
+    expect(costName(missing, 'en')).toBe('Incomplete – piling rate missing: subtotal');
     const priced = calculateEstimate({ ...base, rateBoredPile: 1000 });
-    expect(costName(priced, 'en')).toBe('Partial cost (materials + labour + piling)');
+    expect(costName(priced, 'en')).toBe('Estimated building cost');
     for (const [r, inputs] of [[missing, base], [priced, { ...base, rateBoredPile: 1000 }]] as const) {
       for (const lang of ['bn', 'en'] as const) {
         const text = resultRows('Test', r, inputs, lang, true).map((x) => x.join(' ')).join('\n');
         expect(text).not.toMatch(/Estimated total cost|আনুমানিক মোট খরচ|^Total \d|Number of boreholes|Depth of each borehole/m);
       }
     }
-    for (const word of ['Excavation', 'ground-floor slab', 'shuttering', 'columns below ground', 'grade beams', 'stairs', 'lift', 'roof extras', 'plumbing',
-      'electrical', 'sanitary', 'doors and windows', 'grilles', 'paint', 'ceiling', 'wall tiles', 'septic tank', 'boundary wall', 'VAT', 'RAJUK and design fees']) {
+    for (const word of ['Land', 'RAJUK and design fees', 'VAT', 'utility connection fees', 'substation', 'fire system', 'kitchen cabinets', 'profit']) {
       expect(NOT_INCLUDED.en).toContain(word);
     }
+    // The work that used to be left out is now in the cost.
+    const ids = priced.cost.works.rows.map((w) => w.id);
+    // (The base estimate has solid walls, so no doors or windows.)
+    for (const id of ['earthwork', 'filling', 'shuttering', 'roof', 'paint', 'plumbing', 'electrical', 'water', 'septic']) expect(ids).toContain(id);
+    expect(priced.volumes.concrete.gradeBeam * priced.volumes.concrete.groundSlab * priced.volumes.concrete.stair).toBeGreaterThan(0);
   });
 
   it('without a soil report leaves the piles and pile caps out of the cost, and says so', () => {
@@ -221,9 +231,9 @@ describe('corrected rules', () => {
     expect(r.cost.pileRateMissing).toBe(false);
     expect(r.quantities.foundation.pile).toBeNull();
     expect(r.labour.rows.map((x) => x.task)).not.toContain('piling');
-    expect(costName(r, 'en')).toBe('Partial cost (materials + labour), without piling');
-    expect(notIncluded(r, 'en')).toMatch(/^Piles and pile caps \(added once there is a soil report\), excavation and filling/);
-    expect(notIncluded(calculateEstimate({ ...base, rateBoredPile: 1000 }), 'en')).toBe(NOT_INCLUDED.en);
+    expect(costName(r, 'en')).toBe('Estimated building cost, without piles');
+    expect(notIncluded(r, 'en')).toMatch(/^Piles and pile caps \(added once there is a soil report\), boundary wall \(added once the plot area is entered\), land, RAJUK/);
+    expect(notIncluded(calculateEstimate({ ...base, rateBoredPile: 1000, plotKatha: 5 }), 'en')).toBe(NOT_INCLUDED.en);
   });
 
   it('shows the cost per sq ft separately for built-up and carpet area', () => {
@@ -235,15 +245,16 @@ describe('corrected rules', () => {
 
   it('a task’s own labour rate changes only that task', () => {
     const normal = calculateEstimate(base);
-    const same = calculateEstimate({ ...base, labourConcrete: 15, labourBrick: 15, labourPlaster: 15, labourTile: 15 });
+    const pct = base.labourPct;
+    const same = calculateEstimate({ ...base, labourConcrete: pct, labourBrick: pct, labourPlaster: pct, labourTile: pct });
     expect(same.cost.total).toBeCloseTo(normal.cost.total, 6);
-    const tiles = calculateEstimate({ ...base, labourTile: 25 });
+    const tiles = calculateEstimate({ ...base, labourTile: pct + 10 });
     expect(tiles.cost.labour - normal.cost.labour).toBeCloseTo(normal.cost.byMaterial.tiles * 0.1, 6);
     expect(tiles.cost.shell + tiles.cost.interior).toBeCloseTo(tiles.cost.total, 6);
     expect(tiles.cost.shell).toBeCloseTo(normal.cost.shell, 6);
-    const none = calculateEstimate({ ...base, labourPct: 0, labourBrick: 10 });
-    // Brickwork only: bricks, and the cement and sand in the mortar, with waste.
-    const brickwork = (54.76875 * bricksFromSize(base) * 12 + (16.430625 / 1.33) * (7 * 500 + 0.9 * 1800)) * 1.05; // wet mortar
+    const none = calculateEstimate({ ...base, noGround: true, labourPct: 0, labourBrick: 10 });
+    // Brickwork only: bricks, and the cement and local sand in the mortar, with waste.
+    const brickwork = (54.76875 * bricksFromSize(base) * 12 + (16.430625 / 1.33) * (7 * 500 + 0.9 * 800)) * 1.05; // wet mortar
     expect(none.cost.labour).toBeCloseTo(brickwork * 0.1, 4);
   });
 
@@ -265,7 +276,7 @@ describe('corrected rules', () => {
     expect(soilGuidance({ ...base, boreDepths: [5, 5] }).warnings).not.toContain('shallowBoring'); // no report, so no depths
     expect(soilGuidance(base, [30, 18.3]).warnings).toContain('shallowBoring');
     expect(soilGuidance(base, [30.48, 28.956]).warnings).not.toContain('shallowBoring');
-    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize']);
+    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize', 'footingLoad']);
   });
 
   it('starts with 60 piles, and accepts every pile size in the brief', async () => {
@@ -285,8 +296,8 @@ describe('inputs', () => {
     expect(rows.map((r) => r.key)).toEqual(FIELDS.map((f) => f.key));
     for (const f of FIELDS) {
       const row = rows.find((r) => r.key === f.key)!;
-      // The hand calculations set openingArea to 0, so its default is read from the database row itself.
-      expect(f.key === 'openingArea' ? row.default_value : base[f.key], f.key).toEqual(f.value);
+      // The hand calculations set openingArea to 0 and tick every switch, so those defaults are read from the database row itself.
+      expect(['openingArea', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary'].includes(f.key) ? row.default_value : base[f.key], f.key).toEqual(f.value);
       expect(row.optional, f.key).toBe(Boolean(f.optional));
       if (f.type === 'select') expect([...row.choices].sort(), f.key).toEqual(Object.keys(f.options!).sort());
       if (f.type === 'number' || f.type === 'depths') expect([row.min_value, row.max_value], f.key).toEqual([f.min, f.max]);
@@ -352,7 +363,7 @@ describe('defaults from the configuration', () => {
   });
 
   it.each([
-    ['self_submit_needs_phone', '"yes"'], ['investor_online_payments', '1'],
+    ['self_submit_needs_phone', '"yes"'],
     ['external_channels', '[]'], ['external_channels', '{"payment_due":["fax"]}'], ['external_channels', '{"payment_due":"sms"}'],
   ])('the setting %s cannot be %s', async (key, value) => {
     await expect(db.as(admin, 'update public.app_settings set value = $1::jsonb where key = $2', [value, key])).rejects.toThrow('invalid_value');
@@ -401,12 +412,15 @@ describe('the amounts shown', () => {
     const c = wholeCost(ten);
     // It used to print 2,47,56,523 (one taka short), then 2,47,56,524. With wet mortar it is 2.52 lakh less.
     // 2,45,04,276 with 100 kg of steel in each m³ of pile and cap.
-    expect([c.materials, c.labour, c.total]).toEqual([21944292, 3291644, 25235936]);
+    // 2,52,35,936 before the grade beams, ground floor, stairs, beam and slab bar lists and the work priced as finished work.
+    // 5,84,87,204 before the site costs: pile heads 90,000, integrity tests 60,000, carting soil 1,94,985, a substation
+    // 30,00,000 and a fire system 30,00,000.
+    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30465235, 7616309, 26750645, 64832189]);
     for (let n = 0; n < 200; n += 1) {
       const r = calculateEstimate({ ...base, floors: 1 + (n % 12), unitArea: 700 + n * 7.3, rateSteel: 90 + n / 7, waste: n % 9, rateBoredPile: n % 3 ? 900.35 + n : null });
       const w = wholeCost(r);
       expect(Object.values(w.byMaterial).reduce((a, x) => a + x, 0)).toBe(w.materials);
-      expect(w.materials + w.labour + w.pilingWork).toBe(w.total);
+      expect(w.materials + w.labour + w.pilingWork + w.works.total).toBe(w.total);
       expect(w.shell + w.interior).toBe(w.total);
       expect(Object.values(w.byMaterial).every(Number.isInteger) && Number.isInteger(w.total)).toBe(true);
       expect(Math.abs(w.total - r.cost.total)).toBeLessThan(5);
@@ -415,7 +429,7 @@ describe('the amounts shown', () => {
 });
 
 describe('the cost of the piles', () => {
-  it('is shown on its own, and is why a 1-floor estimate with 60 piles costs about twice as much as with 16', () => {
+  it('is shown on its own, and is why a 1-floor estimate with 60 piles costs much more than with 16', () => {
     const one = { ...base, floors: 1, units: 2, unitArea: 1520 };
     const now = calculateEstimate(one);
     const old = calculateEstimate({ ...one, pileCount: 16, pileDia: 0.4064 });
@@ -425,8 +439,8 @@ describe('the cost of the piles', () => {
     const noCaps = { ...one, capConcrete: 0, columnCount: 0 }; // columns start in the caps, so they are left out too
     expect(Math.abs(calculateEstimate(noCaps).cost.total - calculateEstimate(noCaps).cost.piles - calculateEstimate({ ...noCaps, pileCount: 0 }).cost.total)).toBeLessThan(600);
     expect(none.cost.total).toBeGreaterThan(0);
-    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(64);
-    expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(26); // 25% with 100 kg of steel a m³; the pile head and the bored hole add concrete
+    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(47); // 64% before the ground floor and the finished work were priced
+    expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(15);
     expect(wholeCost(now).piles).toBeLessThanOrEqual(wholeCost(now).total);
     const priced = calculateEstimate({ ...one, rateBoredPile: 1500 });
     expect(priced.cost.piles - now.cost.piles).toBeCloseTo(60 * 18.3 * 1500 - (now.cost.labour - priced.cost.labour), 2);
@@ -435,7 +449,7 @@ describe('the cost of the piles', () => {
 
 describe('doors and windows, assumed from the rooms', () => {
   it('takes about 58 m² a floor off the walls for 2 flats with 3 bedrooms, and the architect’s value replaces it', () => {
-    const empty = { ...base, openingArea: null };
+    const empty = { ...base, openingArea: null, noGround: true }; // no parapet
     // Each flat: main 1.89 + living 4.5 + 3 bedrooms × (1.68 + 1.8) + 3 washrooms × (1.47 + 0.36) + kitchen (1.68 + 1.08) + 2 balconies × 1.89 = 28.86 m²
     expect(openingsFromRooms(empty)).toBeCloseTo(57.72, 6);
     expect(openingsFromRooms({ ...empty, bedrooms: 4 })).toBeCloseTo(57.72 + 2 * 3.48, 6);
@@ -450,14 +464,19 @@ describe('doors and windows, assumed from the rooms', () => {
 
 describe('the cost of one part of the building', () => {
   const ten = (): Inputs => ({ ...base, floors: 10, rateBoredPile: 1000 });
-  it('one floor has no piles or pile caps, and every floor costs the same', () => {
-    const i = ten();
-    const floor = partEstimate(i, 'floor');
-    const noFoundation = calculateEstimate({ ...i, pileCount: 0, capConcrete: 0 });
-    // Cement and bricks are rounded up once for the building, so ten floors can differ by a few taka.
-    expect(Math.abs(floor.total * 10 - noFoundation.cost.total) / noFoundation.cost.total).toBeLessThan(0.0005);
-    expect(floor.pilingWork).toBe(0);
-    expect(floor.sqft).toBe(i.units * i.unitArea);
+  it('one floor is the whole building shared between its floors, so it costs as much as its flats together', () => {
+    for (const i of [ten(), { ...ten(), floors: 1 }]) {
+      const floor = partEstimate(i, 'floor');
+      const flat = partEstimate(i, 'flat');
+      const all = calculateEstimate(i);
+      expect(floor.total * i.floors).toBeCloseTo(all.cost.total, 4);
+      expect(floor.total).toBeCloseTo(flat.total * i.units, 4);
+      expect(floor.sqft).toBe(i.units * i.unitArea);
+      // Building just that floor, without the piles and foundation, costs less.
+      const noFoundation = calculateEstimate({ ...i, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: i.floors, firstFloor: 0 });
+      expect(floor.bare).toBeCloseTo(noFoundation.cost.total, 6);
+      expect(floor.bare!).toBeLessThan(floor.total);
+    }
   });
   it('one flat is the whole building, piles included, shared between all flats', () => {
     const i = ten();
@@ -470,10 +489,10 @@ describe('the cost of one part of the building', () => {
   it('adding floors prices only the new floors, without piles or pile caps', () => {
     const one = partEstimate({ ...base, floors: 2 }, 'addFloors', 1);
     expect(one.floors).toBe(1);
-    expect(one.total).toBeCloseTo(partEstimate(base, 'floor').total, 6);
+    expect(one.total).toBeCloseTo(calculateEstimate({ ...base, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 2, firstFloor: 1 }).cost.total, 6);
     const three = partEstimate({ ...base, floors: 5 }, 'addFloors', 2);
     expect(three.floors).toBe(3);
-    expect(three.total).toBeCloseTo(calculateEstimate({ ...base, floors: 3, pileCount: 0, capConcrete: 0 }).cost.total, 6);
+    expect(three.total).toBeCloseTo(calculateEstimate({ ...base, floors: 3, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 5 }).cost.total, 6);
     expect(three.total).toBeLessThan(calculateEstimate({ ...base, floors: 3 }).cost.total);
   });
 });
@@ -583,12 +602,12 @@ describe('materials for each part of the building', () => {
     for (const i of [base, old, { ...base, floors: 6, units: 2, pileCount: 40, capConcrete: 30 }, { ...base, pileCount: 0, capConcrete: 0 }] as Inputs[]) {
       const r = calculateEstimate(i);
       const rows = materialsByPart(i, r);
-      for (const k of ['cement', 'sand', 'stone', 'steel', 'bricks', 'tiles'] as const) {
+      for (const k of MATERIAL_IDS) {
         const sum = rows.reduce((a, x) => a + x.amounts[k], 0);
-        expect(sum).toBeCloseTo(r.quantities.net[k] * (1 + i.waste / 100), 6);
+        expect(sum, k).toBeCloseTo(r.quantities.net[k] * wasteOf(i, k), 6);
       }
       expect(rows.reduce((a, x) => a + x.cost, 0)).toBeCloseTo(
-        (['cement', 'sand', 'stone', 'steel', 'bricks', 'tiles'] as const).reduce((a, k) => a + r.quantities.net[k] * (1 + i.waste / 100) * r.cost.rates[k], 0), 4);
+        MATERIAL_IDS.reduce((a, k) => a + r.quantities.net[k] * wasteOf(i, k) * r.cost.rates[k], 0), 4);
       expect(rows.some((x) => x.id === 'pile')).toBe(i.pileCount > 0);
     }
   });

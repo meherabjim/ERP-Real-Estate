@@ -1,9 +1,10 @@
 /** Shared parts for construction projects, including the progress that customers see. */
+import { useNavigate } from 'react-router-dom';
 import { useApp, useData, sharedRead } from '../context/App';
 import type { BuildItem, BuildStage, ProjectProgress, Supplier } from '../lib/build';
-import { formatDate, formatNumber } from '../lib/format';
-import { Badge } from './ui';
-import { BUILD_STATUS } from '../lib/build';
+import { formatDate, formatNumber, today } from '../lib/format';
+import { Badge, FormDialog } from './ui';
+import { BUILD_STATUS, PHASES, phaseOf } from '../lib/build';
 
 export interface BuildLists { items: BuildItem[]; stages: BuildStage[]; suppliers: Supplier[] }
 /** Names of items, stages and suppliers in the current language. */
@@ -45,7 +46,10 @@ export function PublicProgress({ progress }: { progress: ProjectProgress | undef
       <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
         <ProgressBar value={progress.progress} label={tr('কাজের অগ্রগতি', 'Work progress')} />
         <span className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-          <Badge tone={progress.status === 'finished' ? 'good' : 'accent'}>{pair(BUILD_STATUS[progress.status])}</Badge>
+          {/* Work planned to start later is upcoming, not running. */}
+          {phaseOf(progress, today()) === 'upcoming'
+            ? <Badge tone="warn">{pair(PHASES.upcoming)}</Badge>
+            : <Badge tone={progress.status === 'finished' ? 'good' : 'accent'}>{pair(BUILD_STATUS[progress.status])}</Badge>}
           {tr('শেষ হওয়ার কথা', 'Planned end')}: {formatDate(progress.ends_on)}
         </span>
       </summary>
@@ -53,5 +57,28 @@ export function PublicProgress({ progress }: { progress: ProjectProgress | undef
         {progress.stages.map((s) => <li key={s.name_en}><ProgressBar value={s.progress} label={lang === 'bn' ? s.name_bn : s.name_en} /></li>)}
       </ul>
     </details>
+  );
+}
+
+/** Starts construction records for a project and opens its plan. */
+export function StartBuild({ project, name, onClose }: { project: string; name: string; onClose: () => void }) {
+  const { backend, tr } = useApp();
+  const navigate = useNavigate();
+  return (
+    <FormDialog
+      title={tr(`নির্মাণ শুরু করুন: ${name}`, `Start construction: ${name}`)} initial={{ starts: today() }} onClose={onClose}
+      fields={[
+        { name: 'starts', label: tr('শুরুর তারিখ', 'Start date'), type: 'date', required: true },
+        { name: 'ends', label: tr('শেষ হওয়ার কথা', 'Planned end date'), type: 'date', required: true },
+      ]}
+      onSave={async (v) => {
+        await backend.rpc('save_build_plan', {
+          p_project: project, p_revision: null, p_starts: v.starts || null, p_ends: v.ends || null, p_status: 'running', p_budget: {}, p_planned: {},
+        });
+        navigate(`/construction/${project}?tab=plan`);
+      }}
+    >
+      <p className="text-sm text-muted">{tr('কাজের 8টি পর্যায় নিজে থেকে তৈরি হবে। পরে এগুলো আর বাজেট বদলাতে পারবেন।', 'Eight stages of work are created for you. You can change them and add a budget later.')}</p>
+    </FormDialog>
   );
 }

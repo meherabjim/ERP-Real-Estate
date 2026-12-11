@@ -1,41 +1,98 @@
 /** Names for the results, and the results as rows for copying and CSV. */
 import { formatMoney } from '../lib/format';
-import type { Inputs, MaterialId, Result, TaskId } from './calc';
+import { MATERIAL_IDS, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
 import { SECTIONS, unitName, type InputField, type Text } from './fields';
 
 type Lang = 'bn' | 'en';
 const t = (bn: string, en: string): Text => ({ bn, en });
 
 export const MATERIALS: Record<MaterialId, { name: Text; unit: string }> = {
-  cement: { name: t('সিমেন্ট', 'Cement'), unit: 'bags' }, sand: { name: t('বালি', 'Sand'), unit: 'm³' },
-  stone: { name: t('পাথর কুচি', 'Stone chips'), unit: 'm³' }, steel: { name: t('রড', 'Steel'), unit: 'kg' },
-  bricks: { name: t('ইট', 'Bricks'), unit: 'pcs' }, tiles: { name: t('টাইলস', 'Tiles'), unit: 'm²' },
+  cement: { name: t('সিমেন্ট', 'Cement'), unit: 'bags' },
+  sand: { name: t('সিলেট বালি (মোটা)', 'Sylhet sand (coarse)'), unit: 'm³' },
+  local_sand: { name: t('লোকাল বালি (মিহি)', 'Local sand (fine)'), unit: 'm³' },
+  stone: { name: t('পাথর কুচি', 'Stone chips'), unit: 'm³' },
+  brick_chips: { name: t('ইটের খোয়া', 'Brick chips'), unit: 'm³' },
+  steel: { name: t('রড', 'Steel'), unit: 'kg' },
+  bricks: { name: t('ইট', 'Bricks'), unit: 'pcs' }, tiles: { name: t('টাইলস (মেঝে ও দেয়াল)', 'Tiles (floors and walls)'), unit: 'm²' },
 };
 export const ELEMENTS: Record<keyof Result['volumes']['concrete'], Text> = {
   pile: t('পাইল', 'Piles'), cap: t('পাইল ক্যাপ বা ফুটিং', 'Pile caps or footings'),
-  column: t('কলাম', 'Columns'), beam: t('বিম', 'Beams'), slab: t('স্ল্যাব', 'Slabs'),
+  gradeBeam: t('গ্রেড বিম', 'Grade beams'), groundSlab: t('নিচতলার মেঝের স্ল্যাব', 'Ground-floor slab'),
+  column: t('কলাম', 'Columns'), beam: t('বিম', 'Beams'), slab: t('ছাদ (স্ল্যাব)', 'Slabs'),
+  stair: t('সিঁড়ি', 'Stairs'), liftWall: t('লিফটের দেয়াল', 'Lift walls'),
 };
+
+const CFT_PER_M3 = 35.3147;
+const SFT_PER_M2 = 10.7639;
+/**
+ * A quantity in the units the market uses in Bangladesh: cubic feet for sand, stone and brick chips, square feet for
+ * tiles and tonnes for steel. Empty for cement and bricks, which are already in bags and pieces.
+ */
+export function localAmount(id: MaterialId, qty: number, lang: Lang): string {
+  const n = (x: number, d = 0) => new Intl.NumberFormat(lang === 'bn' ? 'bn-BD' : 'en-IN', { maximumFractionDigits: d }).format(x);
+  const unit = MATERIALS[id].unit;
+  if (unit === 'm³') return `${n(qty * CFT_PER_M3)} ${lang === 'bn' ? 'ঘনফুট' : 'cft'}`;
+  if (unit === 'm²') return `${n(qty * SFT_PER_M2)} ${lang === 'bn' ? 'বর্গফুট' : 'sft'}`;
+  if (id === 'steel') return `${n(qty / 1000, 2)} ${lang === 'bn' ? 'টন' : 'tonnes'}`;
+  return '';
+}
+/** A rate per cubic or square foot, or per tonne, from the rate per m³, m² or kg. */
+export function localRate(id: MaterialId, rate: number, lang: Lang): string {
+  const n = (x: number) => new Intl.NumberFormat(lang === 'bn' ? 'bn-BD' : 'en-IN', { maximumFractionDigits: 0 }).format(x);
+  const unit = MATERIALS[id].unit;
+  if (unit === 'm³') return `৳${n(rate / CFT_PER_M3)}/${lang === 'bn' ? 'ঘনফুট' : 'cft'}`;
+  if (unit === 'm²') return `৳${n(rate / SFT_PER_M2)}/${lang === 'bn' ? 'বর্গফুট' : 'sft'}`;
+  if (id === 'steel') return `৳${n(rate * 1000)}/${lang === 'bn' ? 'টন' : 'tonne'}`;
+  return '';
+}
 export const TASKS: Record<TaskId, Text> = {
   piling: t('পাইলিং', 'Piling'), concrete: t('কংক্রিট (পাইল ছাড়া)', 'Concrete (without piles)'),
   brick: t('ইটের গাঁথনি', 'Brickwork'), plaster: t('প্লাস্টার', 'Plaster'), tile: t('টাইলস', 'Tiling'),
 };
-export const materialIds = Object.keys(MATERIALS) as MaterialId[];
+export const materialIds = MATERIAL_IDS;
 export const elementIds = Object.keys(ELEMENTS) as (keyof typeof ELEMENTS)[];
+
+/** What to buy: whole bags of cement, whole bricks and whole kilograms of steel, rounded up; the rest to 2 decimals. */
+export const boughtAmount = (id: string, q: number) => (WHOLE.has(id) ? Math.ceil(q - 1e-9) : Number(q.toFixed(2)));
+const WHOLE = new Set(['cement', 'bricks', 'steel']);
+/** The step each material is shown in, so the parts can add up exactly to the total. */
+export const amountStep = (id: string) => (WHOLE.has(id) ? 1 : 0.01);
 
 /** The app does not price everything, so it never calls this the total cost of a building. */
 export const costName = (r: Result, lang: Lang) => (r.cost.pileRateMissing
-  ? t('অসম্পূর্ণ, পাইলিংয়ের দর নেই: আংশিক যোগফল (মালামাল + শ্রমিক)', 'Incomplete – piling rate missing: subtotal (materials + labour)')
-  : r.quantities.foundation.pile ? t('আংশিক খরচ (মালামাল + শ্রমিক + পাইলিং)', 'Partial cost (materials + labour + piling)')
-  : t('আংশিক খরচ (মালামাল + শ্রমিক), পাইলিং ছাড়া', 'Partial cost (materials + labour), without piling'))[lang];
-export const NOT_INCLUDED = t(
-  'মাটি কাটা ও ভরাট, নিচতলার স্ল্যাব ও তার নিচের স্তর, শাটারিং (ঠিকাদারের দরে না থাকলে), মাটির নিচের কলাম, গ্রেড বিম, কলাম ও বিমের বাড়তি প্লাস্টার, সিঁড়ি, লিফট, ছাদের বাড়তি কাজ, প্লাম্বিং, বিদ্যুৎ, স্যানিটারি, দরজা-জানালা, গ্রিল, রং, সিলিং, দেয়ালের টাইলস, সেপটিক ট্যাংক, সীমানা দেয়াল, ভ্যাট, রাজউক ও নকশার ফি।',
-  'Excavation and filling, the ground-floor slab and the layers under it, shuttering (unless it is in the contractor’s price), columns below ground, grade beams, extra plaster on columns and beams, stairs, lift, roof extras, plumbing, electrical work, sanitary fittings, doors and windows, grilles, paint, ceiling, wall tiles, septic tank, boundary wall, VAT, and RAJUK and design fees.',
-);
+  ? t('অসম্পূর্ণ, পাইলিংয়ের দর নেই: আংশিক যোগফল', 'Incomplete – piling rate missing: subtotal')
+  : r.quantities.foundation.pile ? t('আনুমানিক নির্মাণ খরচ', 'Estimated building cost')
+  : r.quantities.foundation.caps?.footing ? t('আনুমানিক নির্মাণ খরচ, মাটি পরীক্ষা ছাড়া ফুটিং ধরে', 'Estimated building cost, on footings without a soil test')
+  : t('আনুমানিক নির্মাণ খরচ, পাইল ছাড়া', 'Estimated building cost, without piles'))[lang];
+/** What the cost never includes, and the usual items it includes only when they are priced (works.ts). */
+const LEFT_OUT: { id?: 'substation' | 'fire' | 'fees'; text: Text }[] = [
+  { text: t('জমির দাম', 'Land') },
+  { id: 'fees', text: t('রাজউক ও নকশার ফি', 'RAJUK and design fees') },
+  { text: t('ভ্যাট ও কর', 'VAT and taxes') },
+  { text: t('বিদ্যুৎ-গ্যাস-পানির সংযোগ ফি', 'utility connection fees') },
+  { id: 'substation', text: t('সাবস্টেশন', 'substation') },
+  { id: 'fire', text: t('ফায়ার সিস্টেম', 'fire system') },
+  { text: t('কিচেন কেবিনেট ও আসবাব', 'kitchen cabinets and furniture') },
+  { text: t('ডেভেলপারের লাভ', 'the developer’s profit') },
+];
+const joinList = (items: string[], lang: Lang) => (lang === 'bn' ? `${items.join(', ')}।`
+  : `${items.length > 1 ? `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}` : items[0]}.`);
+export const NOT_INCLUDED = t(joinList(LEFT_OUT.map((x) => x.text.bn), 'bn'), joinList(LEFT_OUT.map((x) => x.text.en), 'en'));
 
 /** Without a soil report there are no piles or pile caps in the cost, so they lead the list of what is not included. */
-export const notIncluded = (r: Result, lang: Lang): string => (r.quantities.foundation.pile ? NOT_INCLUDED[lang]
-  : lang === 'bn' ? `পাইল ও পাইল ক্যাপ (মাটির রিপোর্ট দিলে যোগ হবে), ${NOT_INCLUDED.bn}`
-  : `Piles and pile caps (added once there is a soil report), excavation${NOT_INCLUDED.en.slice('Excavation'.length)}`);
+export const notIncluded = (r: Result, lang: Lang): string => {
+  const has = r.cost.works.has ?? {};
+  const base = joinList(LEFT_OUT.filter((x) => !x.id || !has[x.id]).map((x) => x.text[lang]), lang);
+  const extra = [
+    ...(r.quantities.foundation.pile || r.quantities.foundation.caps?.footing ? [] : [t('পাইল ও পাইল ক্যাপ (মাটির রিপোর্ট দিলে যোগ হবে)', 'Piles and pile caps (added once there is a soil report)')]),
+    ...r.cost.works.off,
+    ...(r.cost.works.noPlot ? [t('সীমানা দেয়াল (প্লটের আয়তন দিলে যোগ হবে)', 'Boundary wall (added once the plot area is entered)')] : []),
+  ].map((x) => x[lang]);
+  if (!extra.length) return base;
+  // In English, every item after the first starts with a small letter.
+  const low = (x: string) => (lang === 'en' ? x[0].toLowerCase() + x.slice(1) : x);
+  return [extra[0], ...extra.slice(1).map(low), low(base)].join(', ');
+};
 
 /** An input value as readable text, with its unit. */
 export function inputText(f: InputField, value: unknown, lang: Lang): string {
@@ -57,9 +114,11 @@ export function wholeCost(r: Result): Result['cost'] {
   const materials = materialIds.reduce((a, id) => a + byMaterial[id], 0);
   const labour = Math.round(c.labour);
   const pilingWork = Math.round(c.pilingWork);
-  const total = materials + labour + pilingWork;
-  const interior = Math.round(c.interior);
-  return { ...c, byMaterial, materials, labour, pilingWork, total, interior, shell: total - interior, piles: Math.min(Math.round(c.piles), total) };
+  const rows = c.works.rows.map((w) => ({ ...w, cost: Math.round(w.cost) }));
+  const works = { ...c.works, rows, total: rows.reduce((a, w) => a + w.cost, 0) };
+  const total = materials + labour + pilingWork + works.total;
+  const interior = Math.min(Math.round(c.interior), total);
+  return { ...c, byMaterial, materials, labour, pilingWork, works, total, interior, shell: total - interior, piles: Math.min(Math.round(c.piles), total) };
 }
 
 export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, withInputs: boolean): (string | number)[][] {
@@ -72,8 +131,11 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
     [name],
     [tr('আনুমানিক হিসাব মাত্র। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'Rough estimate only. Verify with a licensed structural engineer before construction.')],
     [],
-    [tr('মালামাল', 'Material'), tr('পরিমাণ (অপচয়সহ)', 'Quantity (with waste)'), tr('একক', 'Unit'), tr('দর (৳)', 'Rate (৳)'), taka],
-    ...materialIds.map((id) => [MATERIALS[id].name[lang], round(r.quantities.total[id]), unitName(MATERIALS[id].unit, lang), r.cost.rates[id], cost.byMaterial[id]]),
+    [tr('মালামাল', 'Material'), tr('পরিমাণ (অপচয়সহ)', 'Quantity (with waste)'), tr('একক', 'Unit'), tr('দর (৳)', 'Rate (৳)'), taka, tr('বাজারের এককে', 'In market units')],
+    ...materialIds.map((id) => [MATERIALS[id].name[lang], boughtAmount(id, r.quantities.total[id]), unitName(MATERIALS[id].unit, lang), r.cost.rates[id], cost.byMaterial[id], localAmount(id, r.quantities.total[id], lang)]),
+    [],
+    [tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes'), tr('পরিমাণ', 'Quantity'), tr('একক', 'Unit'), tr('দর (৳)', 'Rate (৳)'), taka],
+    ...cost.works.rows.map((w) => [w.name[lang], round(w.quantity), unitName(w.unit, lang), w.rate, w.cost]),
     [],
     [tr('আয়তন', 'Volume'), tr('পরিমাণ (অপচয় ছাড়া)', 'Amount (before waste)'), tr('একক', 'Unit')],
     ...elementIds.map((id) => [ELEMENTS[id][lang], round(r.volumes.concrete[id]), m3]),
@@ -86,8 +148,9 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
     [tr('মোট মালামাল', 'Total materials'), cost.materials],
     [`${tr('শ্রমিক ও অন্যান্য', 'Labour and other')} (${inputs.labourPct}%)`, cost.labour],
     [tr('পাইলিং কাজ', 'Piling work'), r.cost.pileRateMissing ? tr('দর দেওয়া হয়নি', 'rate not entered') : cost.pilingWork],
+    [tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes'), cost.works.total],
     [tr('ভবনের মূল কাঠামো', 'Building shell'), cost.shell],
-    [tr('ভেতরের কাজ (টাইলস)', 'Interior (tiles)'), cost.interior],
+    [tr('ভেতরের কাজ (টাইলস, রং, দরজা-জানালা, স্যানিটারি, বিদ্যুৎ)', 'Interior (tiles, paint, doors and windows, sanitary, electrical)'), cost.interior],
     [costName(r, lang), cost.total],
     [tr('নির্মিত এলাকার প্রতি বর্গফুটে', 'For each sq ft of built-up area'), round(r.cost.perSqft)],
     [tr('কার্পেট এরিয়ার প্রতি বর্গফুটে', 'For each sq ft of carpet area'), r.cost.perCarpetSqft === null ? '—' : round(r.cost.perCarpetSqft)],

@@ -17,7 +17,7 @@ const SITE = 5199;
 const DEV = 5190;
 /** What each test needs: an empty trial site, or the developers' browser-only version. */
 const TESTS = {
-  user: ['site'], estimate: ['site'], approvals: ['site'], build: ['site'], server: ['site'], view: ['site'], market: ['dev'], erp: ['dev'],
+  user: ['site'], estimate: ['site'], approvals: ['site'], build: ['site'], server: ['site'], view: ['site'], erp: ['dev'],
 };
 const asked = process.argv.slice(2);
 const unknown = asked.find((t) => !TESTS[t]);
