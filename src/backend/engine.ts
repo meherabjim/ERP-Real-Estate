@@ -81,14 +81,25 @@ export function createEngine(db: PGlite, phoneDomain: string, rounds = 6) {
       if (rows[0]?.ok !== true) throw new BackendError('wrong_password');
     },
 
-    async createAccount(email: string, password: string, name: string, nameEn: string): Promise<string> {
+    /**
+     * A new account. With `agree`, the sign-up form's checkbox, the terms and the use of data are accepted, and then the
+     * mobile number is kept, all in one transaction, so a refused number leaves no account behind.
+     */
+    async createAccount(email: string, password: string, name: string, nameEn: string, extra: { phone?: string; agree?: boolean } = {}): Promise<string> {
+      const phone = (extra.phone ?? '').trim();
       const address = email.trim().toLowerCase();
       // Nobody may claim the login address that belongs to someone else's phone number.
       if (!validEmail(address) || address.endsWith(`@${phoneDomain}`)) throw new BackendError('invalid_email');
       checkPassword(password);
       if (name.trim().length < 2 || name.length > 120 || nameEn.length > 120) throw new BackendError('name_required');
       try {
-        return await createLogin(db, address, password, name.trim(), nameEn.trim(), rounds);
+        return await db.transaction(async (tx) => {
+          const id = await createLogin(tx, address, password, name.trim(), nameEn.trim(), rounds);
+          if (extra.agree || phone) await actAs(tx, 'authenticated', id);
+          if (extra.agree) await callFunction(tx, 'accept_legal');
+          if (phone) await callFunction(tx, 'save_my_details', { p_user: id, p_full_name: '', p_full_name_en: '', p_phone: phone, p_nid: '', p_bank: '' });
+          return id;
+        });
       } catch (e) {
         throw (e as { code?: string }).code === '23505' ? new BackendError('email_in_use') : fromDatabase(e as { code?: string });
       }

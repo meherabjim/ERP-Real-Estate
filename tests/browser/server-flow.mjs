@@ -57,7 +57,12 @@ await group('a customer in another browser', async () => {
   ok('it does not let anyone in without a login', await U.locator('[data-app]').count() === 0);
   await U.getByText('New account', { exact: true }).click();
   await U.fill('#auth-name', 'করিম উদ্দিন'); await U.fill('#auth-name_en', 'Karim Uddin'); await U.fill('#auth-email', 'karim@example.com'); await U.fill('#auth-password', 'customer-pass-1');
-  await U.locator('form input[type=checkbox]').check(); await U.locator('form button[type=submit]').click();
+  await U.locator('form input[type=checkbox]').check();
+  // The new account form asks for a mobile number, and refuses one that is not a Bangladesh mobile number.
+  ok('the new account form asks for a mobile number', await U.locator('#auth-phone').count() === 1);
+  await U.fill('#auth-phone', '12345'); await U.locator('form button[type=submit]').click(); await U.waitForTimeout(800);
+  ok('a wrong mobile number is refused', (await U.locator('form').innerText()).includes('valid mobile number'), await U.locator('form').innerText());
+  await U.fill('#auth-phone', '01700000031'); await U.locator('form button[type=submit]').click();
   await agree(U); await U.waitForSelector('[data-app=site]'); await U.waitForTimeout(1500);
   const t = await text(U);
   ok('the customer page has everything a customer can do, all in English', ['Apply to sell land', 'Buy a flat', 'Rent a flat', 'Building estimate', 'Make a payment', 'All my applications', 'My estimates', 'How to buy', 'Common questions'].every((x) => t.includes(x)) && !bangla(t) && !DEMO.test(t), bangla(t) || t.match(DEMO)?.[0] || t);
@@ -153,7 +158,7 @@ await group('Bangla on a phone, in dark mode', async () => {
   await P.addInitScript(() => localStorage.setItem('erp:theme', 'dark'));
   await P.goto(base); await P.waitForSelector('#auth-user'); await P.waitForTimeout(600); await P.screenshot({ path: 'sf-phone-login.png', fullPage: true });
   await P.getByText('নতুন অ্যাকাউন্ট', { exact: true }).click();
-  await P.fill('#auth-name', 'রহিমা খাতুন'); await P.fill('#auth-name_en', 'Rahima Khatun'); await P.fill('#auth-email', 'rahima@example.com'); await P.fill('#auth-password', 'customer-pass-2');
+  await P.fill('#auth-name', 'রহিমা খাতুন'); await P.fill('#auth-name_en', 'Rahima Khatun'); await P.fill('#auth-phone', '০১৭০০০০০০৩২'); await P.fill('#auth-email', 'rahima@example.com'); await P.fill('#auth-password', 'customer-pass-2');
   await P.locator('form input[type=checkbox]').check(); await P.locator('form button[type=submit]').click(); await agree(P); await P.waitForSelector('[data-app=site]'); await P.waitForTimeout(1500);
   const t = await text(P); const latin = t.split('\n').filter((l) => /[A-Za-z]{2,}/.test(l.replace(/English|NID|PDF|SMS/g, '')));
   ok('the Bangla page has no English or demo words', !latin.length && !DEMO.test(t), latin.join(' | ') || t.match(DEMO)?.[0]);

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { HardHat, Home, Landmark, MapPinned, ShieldCheck, UserCog, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { DemoInboxButton } from './Demo';
-import { BackendError, type SetupStatus } from '../backend/types';
+import { BackendError, normalizePhone, type SetupStatus } from '../backend/types';
 import type { LegalDoc } from '../lib/models';
 import AuthFrame from '../components/AuthFrame';
 import { useLogOut } from '../components/shell';
@@ -277,6 +277,7 @@ function Register({ onDone }: { onDone: () => void }) {
         fields={[
           { name: 'name', label: tr('পুরো নাম, NID অনুযায়ী (বাংলায়)', 'Full name in Bangla, as on your NID'), autoComplete: 'name', required: true },
           { name: 'name_en', label: tr('পুরো নাম, NID অনুযায়ী (ইংরেজিতে)', 'Full name in English, as on your NID'), required: true },
+          { name: 'phone', label: tr('মোবাইল নম্বর', 'Mobile number'), type: 'tel', autoComplete: 'tel', required: true, hint: tr('যেমন ০১৭১১২২৩৩৪৪', 'Such as 01711223344') },
           { name: 'email', label: tr('ইমেইল', 'Email'), type: 'email', autoComplete: 'email', required: true },
           { name: 'password', label: tr('পাসওয়ার্ড (কমপক্ষে 8 অক্ষর)', 'Password (at least 8 characters)'), type: 'password', autoComplete: 'new-password', required: true },
           { name: 'agree', label: tr('আমি শর্ত, গোপনীয়তা নীতি ও তথ্য ব্যবহারে সম্মত', 'I agree to the terms, privacy policy and use of my data'), type: 'checkbox', required: true },
@@ -285,8 +286,9 @@ function Register({ onDone }: { onDone: () => void }) {
           if (String(v.name ?? '').trim().length < 2 || String(v.name_en ?? '').trim().length < 2) throw new BackendError('name_required');
           if (/[ঀ-৿]/.test(v.name_en)) throw new BackendError('english_name');
           if (!v.agree) throw new BackendError('consent_required');
+          if (!normalizePhone(v.phone ?? '')) throw new BackendError('invalid_phone');
           if ((v.password ?? '').length < 8) throw new BackendError('weak_password');
-          if (await backend.signUp(v.email ?? '', v.password, v.name, v.name_en) === 'check_email') {
+          if (await backend.signUp(v.email ?? '', v.password, v.name, v.name_en, v.phone ?? '') === 'check_email') {
             notify(tr('ইমেইলে পাঠানো লিংকে চাপ দিন, তারপর লগইন করুন।', 'Use the link we emailed you, then log in.'));
             onDone();
           }

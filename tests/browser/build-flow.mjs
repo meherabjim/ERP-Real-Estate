@@ -157,7 +157,7 @@ await group('the dashboard and the projects page show the project', async () => 
 });
 await group('a customer sees progress but no money', async () => {
   const U = await open('en'); await U.goto(base); await U.getByText('New account', { exact: true }).click();
-  await U.fill('#auth-name', 'গ্রাহক'); await U.fill('#auth-name_en', 'Customer'); await U.fill('#auth-email', 'c@example.com'); await U.fill('#auth-password', 'customer-pass-1');
+  await U.fill('#auth-name', 'গ্রাহক'); await U.fill('#auth-name_en', 'Customer'); await U.fill('#auth-phone', '01700000011'); await U.fill('#auth-email', 'c@example.com'); await U.fill('#auth-password', 'customer-pass-1');
   await U.locator('form input[type=checkbox]').check(); await U.locator('form button[type=submit]').click();
   // The sign-up checkbox already agreed to the terms, so the user goes straight to their dashboard.
   await U.waitForSelector('[data-app=site]');

@@ -27,7 +27,7 @@ export function createSupabaseBackend(url: string, anonKey: string, phoneDomain:
       if (error.code === 'over_request_rate_limit') throw new BackendError('too_many_tries');
       throw new BackendError(error.status === 400 ? 'wrong_login' : 'network');
     },
-    async signUp(email, password, fullName, fullNameEn) {
+    async signUp(email, password, fullName, fullNameEn, phone = '') {
       const { data, error } = await client.auth.signUp({
         email: email.trim().toLowerCase(),
         password,
@@ -39,6 +39,10 @@ export function createSupabaseBackend(url: string, anonKey: string, phoneDomain:
         if (error.code === 'user_already_exists') throw new BackendError('email_in_use');
         if (error.status === 429) throw new BackendError('too_many_tries');
         throw new BackendError('network');
+      }
+      // With a session the number is saved now; otherwise the person adds it on their profile after the email link.
+      if (data.session && data.user && phone.trim()) {
+        await client.rpc('save_my_details', { p_user: data.user.id, p_full_name: '', p_full_name_en: '', p_phone: phone.trim(), p_nid: '', p_bank: '' });
       }
       return data.session ? 'signed_in' : 'check_email';
     },

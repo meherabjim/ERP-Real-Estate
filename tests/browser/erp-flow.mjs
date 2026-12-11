@@ -330,11 +330,11 @@ await step('second-tab', async () => {
 });
 await step('register', async () => {
   await logout(); await btn('New account').click();
-  await p.fill('#auth-name', 'নতুন মানুষ'); await p.fill('#auth-name_en', 'New Person'); await p.fill('#auth-email', 'new@example.com'); await p.fill('#auth-password', 'demo-pass-1'); await p.click('form button[type=submit]'); await wait(600);
+  await p.fill('#auth-name', 'নতুন মানুষ'); await p.fill('#auth-name_en', 'New Person'); await p.fill('#auth-phone', '01700000021'); await p.fill('#auth-email', 'new@example.com'); await p.fill('#auth-password', 'demo-pass-1'); await p.click('form button[type=submit]'); await wait(600);
   ok('must agree to register', (await p.locator('form').innerText()).includes('must be accepted'));
   await p.locator('form input[type=checkbox]').check(); await p.click('form button[type=submit]'); await wait(1200);
-  for (const c of await p.locator('main input[type=checkbox]').all()) await c.check();
-  await btn('Continue').click(); await wait(1200);
+  // The sign-up checkbox already agreed to the terms, so there is no second page asking for it.
+  ok('no second page asks to agree again', await btn('Continue').count() === 0);
   await wait(2500); ok('new landowner sees only their own (empty) data', (await main()).includes('no applications yet') && !(await main()).includes('LA-0'));
 });
 console.log('console problems:', errs.length ? [...new Set(errs)].join('\n') : 'none');

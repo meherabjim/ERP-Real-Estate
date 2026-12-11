@@ -110,8 +110,9 @@ export async function createDemoBackend(): Promise<Backend> {
       await engine.recordLogin(id, navigator.userAgent);
       setUser(id);
     },
-    async signUp(email, password, fullName, fullNameEn) {
-      const id = await engine.createAccount(email, password, fullName, fullNameEn);
+    async signUp(email, password, fullName, fullNameEn, phone = '') {
+      // Only the sign-up form calls this, after its checkbox agreeing to the terms is ticked.
+      const id = await engine.createAccount(email, password, fullName, fullNameEn, { phone, agree: true });
       await engine.recordLogin(id, navigator.userAgent);
       setUser(id);
       return 'signed_in';

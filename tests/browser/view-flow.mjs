@@ -39,8 +39,10 @@ const agree = async (p) => {
   await p.locator('main button.btn-primary').click();
 };
 const group = async (name, fn) => { console.log(`== ${name}`); try { await fn(); } catch (e) { ok(`${name} finished`, false, e.message); let n = 0; for (const c of b.contexts()) for (const q of c.pages()) await q.screenshot({ path: `vf-fail-${n++}.png` }).catch(() => {}); } };
+let phones = 0;
 const signUp = async (p, n, en) => {
   await p.goto(base); await p.getByText(/^(New account|নতুন অ্যাকাউন্ট)$/).click();
+  phones += 1; await p.fill('#auth-phone', `0170000000${phones}`); // made-up numbers
   await p.fill('#auth-name', n); await p.fill('#auth-name_en', en); await p.fill('#auth-email', `${en.split(' ')[0].toLowerCase()}@example.com`); await p.fill('#auth-password', 'customer-pass-1');
   await p.locator('form input[type=checkbox]').check(); await p.locator('form button[type=submit]').click();
   await agree(p); await p.waitForSelector('[data-app=site]');

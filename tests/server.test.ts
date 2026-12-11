@@ -429,6 +429,24 @@ describe('moving a database folder', () => {
   });
 });
 
+describe('the mobile number on a new account', () => {
+  it('is kept when the account is opened, and a wrong one opens no account', async () => {
+    // Its own server, so these sign-ups do not use up the sign-up limit of the tests above.
+    const db = await openServerDatabase(folder());
+    const app = await start(db);
+    const wrong = app.browser();
+    expect((await wrong.post('sign-up', { ...person('phone-bad'), phone: '12345', agree: true })).body.error).toBe('invalid_phone');
+    expect((await db.query('select 1 from auth.users where email = $1', ['phone-bad@example.com'])).rows).toHaveLength(0);
+    const right = app.browser();
+    await right.post('sign-up', { ...person('phone-ok'), phone: '01700000041', agree: true });
+    expect((await right.post('rpc', { name: 'my_profile' })).body.data.has_phone).toBe(true);
+    // The same number cannot open a second account.
+    expect((await app.browser().post('sign-up', { ...person('phone-again'), phone: '01700000041', agree: true })).body.error).toBe('phone_in_use');
+    expect((await db.query('select 1 from auth.users where email = $1', ['phone-again@example.com'])).rows).toHaveLength(0);
+    await app.stop(); await db.close();
+  });
+});
+
 describe('rules checked by the server, not only by the screens', () => {
   it('refuses skipped construction steps and other people’s details over HTTP, and never puts details in an answer', async () => {
     const db = await openServerDatabase(folder());

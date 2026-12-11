@@ -40,9 +40,9 @@ export function createServerBackend(): Backend {
       await call('sign-in', { identifier, password });
       changed();
     },
-    async signUp(email, password, name, nameEn) {
+    async signUp(email, password, name, nameEn, phone = '') {
       // Only the sign-up form calls this, after its checkbox agreeing to the terms is ticked.
-      await call('sign-up', { email, password, name, name_en: nameEn, agree: true });
+      await call('sign-up', { email, password, name, name_en: nameEn, phone, agree: true });
       changed();
       return 'signed_in';
     },

@@ -13,7 +13,7 @@ export interface Backend {
   /** Runs when the user logs in or out. Returns an unsubscribe function. */
   onAuthChange(fn: () => void): () => void;
   signIn(identifier: string, password: string): Promise<void>;
-  signUp(email: string, password: string, fullName: string, fullNameEn: string): Promise<'signed_in' | 'check_email'>;
+  signUp(email: string, password: string, fullName: string, fullNameEn: string, phone?: string): Promise<'signed_in' | 'check_email'>;
   signOut(): Promise<void>;
   /**
    * Starts a password reset. Supabase emails a code. The project's own server tells the admins,

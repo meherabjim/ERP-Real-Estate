@@ -328,9 +328,9 @@ export function createApp(db: PGlite, options: ServerOptions): RequestListener {
     async 'sign-up'(c) {
       if (options.adminOnly) throw new BackendError('access_denied');
       limits.check(`sign-up:${address(c.req)}`, 10, 60);
-      const id = await engine.createAccount(realEmail(c.body.email), c.body.password, text(c.body.name), text(c.body.name_en));
       // The sign-up form's one checkbox agrees to the terms, privacy policy and use of data, so nobody is asked again.
-      if (c.body.agree === true) await engine.rpc(id, 'accept_legal');
+      const id = await engine.createAccount(realEmail(c.body.email), c.body.password, text(c.body.name), text(c.body.name_en),
+        { phone: text(c.body.phone ?? '', 40), agree: c.body.agree === true });
       await startSession(c.req, c.res, id);
       await engine.recordLogin(id, device(c.req));
       return id;
