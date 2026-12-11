@@ -70,6 +70,9 @@ export default function EstimatePage() {
   );
 }
 
+/** The parts of the finishes, shown only while the finishes are ticked. */
+const FINISH_PARTS = ['withPaint', 'withDoors', 'withTiles'];
+
 /** Opens the part of the form that holds an input, then moves to it. */
 function goTo(field: { key: string; section: string }) {
   const section = document.getElementById(`part-${field.section}`) as HTMLDetailsElement | null;
@@ -86,7 +89,16 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const navigate = useNavigate();
   // The editor keeps its own copy of the saved version, so a reload cannot change the numbers while you type.
   const [saved, setSaved] = useState(loaded);
-  const [draft, setDraft] = useState<Partial<Draft>>(() => drafts.get(draftKey) ?? storedDraft(draftKey) ?? {});
+  // A soil report uploaded for a new estimate stays with it while the person moves around the app. After a reload or a
+  // new login the unsaved estimate keeps its values but not the report, which is taken off the list below.
+  const [draft, setDraft] = useState<Partial<Draft>>(() => {
+    const inMemory = drafts.get(draftKey);
+    if (inMemory) return inMemory;
+    const kept = storedDraft(draftKey) ?? {};
+    if (loaded || !kept.soil) return kept;
+    const { soil: _, ...rest } = kept;
+    return rest;
+  });
   const [copyFallback, setCopyFallback] = useState<string | null>(null);
   const [asking, setAsking] = useState<'discard' | 'rates' | 'soil' | 'prices' | 'percents' | null>(null);
 
@@ -134,7 +146,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The fields shown in a part. Each switch is followed by its price, so the price is easy to find and change.
   const shownFields = (fields: InputField[]): InputField[] => fields
     .filter((f) => !f.hidden && !auto.includes(f.key) && !(soil && (f.key === 'soilBearing' || f.key === 'pileWithoutTest')) && !NEAR_SWITCH.has(f.key))
-    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).map((k) => FIELD_BY_KEY[k])]);
+    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || (raw.groundUse ?? 'flats') === 'flats') && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
   const roomPlan = useMemo(() => (valid ? roomPlanText(fitRooms(entered), entered) : carpetWarning(parsed)), [valid, entered, parsed]);
   // Without a report there are no piles, unless the user asks for a rough pile estimate on an assumed soil friction.
   const guessPiles = !soil && !design && fitted.pileWithoutTest === true;
@@ -174,6 +186,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     && Math.abs(inputs.pileDia - design.diameter_m) < 0.001 && Math.abs(inputs.pileLength - design.length_m) < 0.01;
   const chooseSoil = (id: string) => setDraft((d) => ({ ...d, soil: id }));
 
+  // Once, when a new estimate is opened: never again while it is open, so a report uploaded now stays.
+  const forgot = useRef(false);
+  const forgetUnsaved = () => { if (!backend.viewing) backend.rpc('forget_unsaved_soil_reports').catch(() => { /* tried again next time */ }); };
+  useEffect(() => {
+    if (forgot.current || loaded || draft.soil) return;
+    forgot.current = true;
+    forgetUnsaved();
+  }, [loaded, draft.soil]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (dirty) drafts.set(draftKey, draft);
     else drafts.delete(draftKey);
@@ -231,9 +251,20 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         // The rooms asked for are kept, so a larger area later gets them back.
         p_inputs: { ...inputs, bedrooms: entered.bedrooms, washrooms: entered.washrooms, kitchens: entered.kitchens, balconies: entered.balconies }, p_confirmed: confirmed, p_soil_report: soil || null,
       });
+      // The prices the admin changed here become the market price from today, for the estimates made after this one.
+      const prices = me!.role === 'super_admin' && !backend.viewing
+        ? Object.keys(draft.raw ?? {}).filter((k) => /^rate/.test(k) && FIELD_BY_KEY[k]?.type === 'number' && typeof inputs[k] === 'number'
+          && defaults[k] && !same(inputs[k], defaults[k].value))
+        : [];
+      let kept = true;
+      for (const k of prices) {
+        try { await backend.rpc('set_market_rate', { p_key: k, p_value: inputs[k] }); } catch { kept = false; }
+      }
       drafts.delete(draftKey);
       keepDraft(draftKey, null);
-      notify(tr('এস্টিমেট সেভ হয়েছে।', 'Estimate saved.'));
+      notify(!prices.length ? tr('এস্টিমেট সেভ হয়েছে।', 'Estimate saved.')
+        : kept ? tr(`এস্টিমেট সেভ হয়েছে। নতুন ${prices.length}টি দাম আজকের বাজারদর হিসেবে রাখা হয়েছে, পরের এস্টিমেটে এগুলোই বসবে।`, `Estimate saved. The ${prices.length} new price${prices.length === 1 ? '' : 's'} are kept as today's market price, for the next estimates.`)
+          : tr('এস্টিমেট সেভ হয়েছে, কিন্তু সব নতুন দাম বাজারদর হিসেবে রাখা যায়নি। সেটিংসে দেখুন।', 'Estimate saved, but not every new price could be kept as the market price. Check Settings.'), kept ? undefined : 'bad');
       if (!saved) {
         setDraft({});
         refresh();
@@ -282,7 +313,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   return (
     <>
     <EstimateReport
-      title={printedPart === 'building' ? shownTitle : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} saved={Boolean(saved) && !dirty} valid={valid} inputs={inputs} result={result}
+      title={printedPart === 'building' ? shownTitle : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} valid={valid} inputs={inputs} result={result}
       capacity={capacity} part={printedPart} built={built} roomPlan={roomPlan}
       guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(soil && planned), soil: soilFacts }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
@@ -443,7 +474,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       {asking === 'discard' && (
         <FormDialog
           title={tr('পরিবর্তন বাদ দিন', 'Discard changes')} danger saveLabel={tr('বাদ দিন', 'Discard')} success={tr('পরিবর্তন বাদ দেওয়া হয়েছে।', 'Changes discarded.')}
-          fields={[]} onClose={() => setAsking(null)} onSave={async () => setDraft({})}
+          fields={[]} onClose={() => setAsking(null)} onSave={async () => { setDraft({}); if (!loaded && draft.soil) forgetUnsaved(); }}
         >
           <p className="text-sm">{tr('সেভ না করা সব পরিবর্তন মুছে যাবে।', 'All unsaved changes will be lost.')}</p>
         </FormDialog>

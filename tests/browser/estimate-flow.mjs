@@ -97,7 +97,7 @@ try {
   await p.emulateMedia({ media: 'print' });
   const paper = await report.innerText();
   ok('the print has its own layout, with no buttons or closed boxes', await p.locator('main button:visible, main details:visible, main input:visible').count() === 0 && !/Details|Go there/.test(paper), paper.slice(0, 300));
-  ok('the print has no lists of things to sort out', !/Needed before construction|To get from the engineer/.test(paper) && paper.includes('Not saved'), paper.slice(0, 600));
+  ok('the print has no lists of things to sort out', !/Needed before construction|To get from the engineer/.test(paper) && !paper.includes('Not saved'), paper.slice(0, 600));
   const money = (label) => Number(paper.match(new RegExp(`${label}[^\\n]*?৳([\\d,]+)`))?.[1].replace(/,/g, ''));
   ok('the printed total is exactly the sum of its lines', money('Total materials') > 1e6 && money('Total materials') + money('Labour and other') + money('Other work and finishes') === Number(paper.match(/৳([\d,]+)/)[1].replace(/,/g, '')), [money('Total materials'), money('Labour and other'), money('Other work and finishes'), paper.match(/৳([\d,]+)/)[1]].join());
   ok('the print keeps what the cost leaves out', ['without piles', 'Not included in this cost', 'Piles and pile caps (added once there is a soil report)'].every((x) => paper.includes(x)));
@@ -204,8 +204,26 @@ try {
     ok('piles without a soil test, when ticked, even for 1 floor', /Piles \d+, \d+ mm/.test(text) && text.includes('no soil test') && await p.locator('section.card', { hasText: 'Piling estimate' }).count() === 1, text);
     ok('the assumed friction is shown under its switch', await p.locator('#est-pileFriction').count() === 1);
   }
+  // The ground floor's use: parking asks for no number of flats and is shown with the foundation.
+  ok('flats on the ground floor ask how many', await p.locator('#est-groundUnits').count() === 1);
+  await p.locator('#est-groundUse').selectOption('parking'); await p.waitForTimeout(1000);
+  {
+    const text = (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).replace(/\s+/g, ' ');
+    ok('parking on the ground floor is shown, and no number of flats is asked', text.includes('Car parking') && await p.locator('#est-groundUnits').count() === 0, text);
+  }
+  ok('every work priced on its own has a switch', await p.locator('#est-withEarthwork, #est-withShuttering, #est-withRoof, #est-withCarting, #est-withFees').count() === 5);
   await p.getByRole('button', { name: 'Discard', exact: true }).click();
   await p.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click(); await p.waitForTimeout(600);
+
+  // A price the admin types and saves becomes the market price: the next new estimate starts with it.
+  await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
+  await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
+  await p.locator('#est-rateLift').fill('3900000'); await p.fill('#est-name', 'Market price estimate'); await p.waitForTimeout(600);
+  await p.getByRole('button', { name: 'Save', exact: true }).click(); await p.waitForTimeout(2000);
+  ok('saving a new price keeps it as the market price', (await p.locator('body').innerText()).includes("kept as today's market price"));
+  await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
+  await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
+  ok('the next estimate starts with the new price', (await p.locator('#est-rateLift').inputValue()).replace(/\D/g, '') === '3900000', await p.locator('#est-rateLift').inputValue());
 
   // Which cost: one floor, one flat, or floors added on a built building
   await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();

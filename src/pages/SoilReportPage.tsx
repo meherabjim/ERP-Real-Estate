@@ -1,12 +1,11 @@
 import { SoilDetailsCard, detailFindings, type Details, type HoleRow } from '../components/SoilDetails';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, Download, MessageSquarePlus, Pencil, Printer } from 'lucide-react';
+import { Archive, ArrowLeft, MessageSquarePlus, Pencil, Printer } from 'lucide-react';
 import { ReadingSteps, SoilSummary } from '../components/SoilSummary';
 import { useApp, useData } from '../context/App';
 import type { FileRow, Project } from '../lib/models';
-import { formatDate, formatNumber, saveBlob } from '../lib/format';
-import { toSoilFile } from '../soil/transfer';
+import { formatDate, formatNumber } from '../lib/format';
 import { checkReport, PILE_NAMES, UNIT_NAMES, type LoadTest, type Question, type SoilDoc, type SoilReport } from '../soil/model';
 import { ActionButton, AddButton, Badge, Card, Empty, FileButton, IconButton, Notice, PageHeader, Ready, UploadButton } from '../components/ui';
 import { EngineerNotice, SignatureBadge } from './SoilReports';
@@ -80,12 +79,6 @@ function Report({ data }: { data: Data }) {
         <button type="button" className="btn btn-primary" onClick={() => window.print()}>
           <Printer size={16} aria-hidden />{tr('সারসংক্ষেপ PDF / প্রিন্ট', 'Summary PDF / print')}
         </button>
-        {(staff || own) && (
-          <button type="button" className="btn" title={tr('এই অ্যাপে আবার আপলোড করার জন্য রিপোর্টের সব তথ্য একটি ফাইলে। পড়ার জন্য নয়।', 'All the report’s data in one file, to upload into this app again. Not for reading.')}
-            onClick={() => saveBlob(new Blob([JSON.stringify(toSoilFile(doc, report.title_en, questions), null, 1)], { type: 'application/json' }), `${report.ref_no}.json`)}>
-            <Download size={16} aria-hidden />{tr('তথ্যের ফাইল (আবার আপলোডের জন্য)', 'Data file (to upload again)')}
-          </button>
-        )}
         {canEdit && <button type="button" className="btn" onClick={() => setDialog({ kind: 'details' })}><Pencil size={16} aria-hidden />{tr('তথ্য বদলান', 'Edit details')}</button>}
         {admin && canEdit && <button type="button" className="btn btn-primary" onClick={() => setDialog({ kind: 'accept' })}>{tr('সই করা রিপোর্ট গ্রহণ করুন', 'Accept signed report')}</button>}
         {(admin || (own && canEdit)) && <IconButton icon={Archive} label={tr('তালিকা থেকে সরান', 'Remove from list')} onClick={() => setDialog({ kind: 'archive' })} />}

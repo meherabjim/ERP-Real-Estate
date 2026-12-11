@@ -66,9 +66,17 @@ export const SECTIONS: Section[] = [
     id: 'layout', name: { bn: 'লেআউট', en: 'Layout' },
     fields: [
       f('floors', 1, 1, 20, '', 'architect', ['কত তলা', 'Number of floors'],
-        ['অনুমোদিত নকশা অনুযায়ী তলার সংখ্যা। বিম, কলাম, স্ল্যাব, দেয়াল, প্লাস্টার ও টাইলস এই সংখ্যা দিয়ে গুণ হয়, কিন্তু পাইল ও পাইল ক্যাপ হয় না। ভুল হলে পুরো হিসাব ভুল হবে।', 'Number of floors in the approved drawing. Beams, columns, slabs, walls, plaster and tiles are multiplied by it, but piles and pile caps are not. If wrong, the whole estimate is wrong.'], INT),
+        ['অনুমোদিত নকশা অনুযায়ী তলার সংখ্যা, নিচতলাসহ। বিম, কলাম, স্ল্যাব, দেয়াল, প্লাস্টার ও টাইলস এই সংখ্যা দিয়ে গুণ হয়, কিন্তু পাইল ও পাইল ক্যাপ হয় না। ভুল হলে পুরো হিসাব ভুল হবে।', 'Number of floors in the approved drawing, with the ground floor. Beams, columns, slabs, walls, plaster and tiles are multiplied by it, but piles and pile caps are not. If wrong, the whole estimate is wrong.'], INT),
       f('units', 2, 1, 20, '', 'architect', ['প্রতি তলায় ইউনিট', 'Units per floor'],
         ['প্রতি তলায় পাশাপাশি কয়টি ইউনিট আছে। ভুল হলে মেঝে, স্ল্যাব ও টাইলসের হিসাব সরাসরি ভুল হবে।', 'How many units sit side by side on each floor. If wrong, floor, slab and tile quantities are all wrong.'], INT),
+      f('groundUse', 'flats', 0, 0, '', 'architect', ['নিচতলায় কী থাকবে', 'What the ground floor is for'],
+        ['ফ্ল্যাট: ওপরের তলার মতো (সংখ্যা নিচে বদলানো যায়)। পার্কিং: ভেতরের দেয়াল, টাইলস ও ফ্ল্যাটের কাজ থাকে না, শুধু একটি গার্ড রুম ও টয়লেট; তখন পার্কিংয়ের খরচ ফ্ল্যাটগুলোর দামে ভাগ হয়। নিজের বাসা: পুরো তলা একটি বাসা।', 'Flats: like the floors above (the number can be changed below). Parking: no inner walls, tiles or flat work, only a guard room and a toilet; the parking is then paid for by the flats. A house: the whole floor is one home.'],
+        { type: 'select', noConfirm: true, options: {
+          flats: { bn: 'ফ্ল্যাট', en: 'Flats' }, parking: { bn: 'গাড়ি রাখার জায়গা (পার্কিং)', en: 'Car parking' }, house: { bn: 'নিজের বাসা (একটি)', en: 'A house (one home)' },
+        } }),
+      f('groundUnits', null, 1, 20, '', 'architect', ['নিচতলায় ফ্ল্যাটের সংখ্যা', 'Flats on the ground floor'],
+        ['খালি রাখলে ওপরের তলার সমান। কম ফ্ল্যাট দিলে প্রতিটি বড় হয়, আর তার দাম তার আয়তন অনুযায়ী ভাগ হয়।', 'Left empty, the same as the floors above. Fewer flats are larger, and each pays a share by its area.'],
+        { ...INT, optional: true, noConfirm: true }),
       f('unitArea', 1500, 100, 10000, 'sq ft', 'architect', ['প্রতি ইউনিটের আয়তন', 'Area per unit'],
         ['একটি ইউনিটের মোট আয়তন। ভুল হলে স্ল্যাব, টাইলস ও প্রতি বর্গফুট খরচ ভুল হবে।', 'Total area of one unit. If wrong, slab, tiles and cost per sq ft are wrong.']),
       f('carpetArea', null, 50, 10000, 'sq ft', 'architect', ['প্রতি ইউনিটের কার্পেট এরিয়া', 'Carpet area per unit'],
@@ -154,6 +162,10 @@ export const SECTIONS: Section[] = [
         { type: 'checkbox', noConfirm: true }),
       f('pileFriction', 15, 5, 60, 'kN/m²', 'engineer', ['ধরে নেওয়া মাটির ঘর্ষণ (মাটি পরীক্ষা ছাড়া পাইলের জন্য)', 'Assumed soil friction (for piles without a soil test)'],
         ['পাইলের গায়ে প্রতি বর্গমিটারে মাটি কত ভার ধরে রাখে, নিরাপত্তাসহ। ১৫ নরম মাটির জন্য; পাইলের তলার ভার ধরা হয় না। বেশি দিলে পাইল কম আসবে, কিন্তু ঝুঁকি বাড়বে।', 'How much load the soil holds on each square metre of the pile side, with the safety margin. 15 is for soft ground, and nothing is taken for the pile tip. A higher value gives fewer piles, but more risk.'], ASSUMED),
+      f('withPileHead', true, 0, 0, '', 'contractor', ['পাইলের মাথা ভাঙা ধরুন', 'Include breaking the pile heads'],
+        ['ঢালাইয়ের পর পাইলের ওপরের দুর্বল কংক্রিট ভেঙে ক্যাপের লেভেলে আনা হয়। প্রায় সব পাইলে লাগে।', 'After casting, the weak concrete at the top of each pile is broken down to the cap level. Nearly every pile needs it.'], { type: 'checkbox', noConfirm: true }),
+      f('withIntegrity', false, 0, 0, '', 'engineer', ['পাইল ইন্টিগ্রিটি টেস্ট ধরুন', 'Include pile integrity tests'],
+        ['প্রতিটি পাইল ভাঙা বা ফাঁপা কি না, ছোট হাতুড়ির পরীক্ষায় দেখা হয়।', 'A small hammer test on every pile shows if it is broken or has gaps.'], { type: 'checkbox', noConfirm: true }),
     ],
   },
   {
@@ -351,6 +363,22 @@ SECTIONS.push({
   id: 'works', name: { bn: 'অন্যান্য কাজ ও ফিনিশিং', en: 'Other work and finishes' },
   note: { bn: 'এই দরে শ্রমিকসহ পুরো কাজ ধরা। 0 দিলে সেই কাজ বাদ যাবে। যাচাই না করা দর, ঠিকাদারের কোটেশন দিয়ে বদলান।', en: 'These rates include labour. 0 leaves the work out. Not verified: replace them with contractor quotes.' },
   fields: [
+    f('withPaint', true, 0, 0, '', 'architect', ['রং ধরুন', 'Include paint'],
+      ['ভেতরে ও বাইরের দেয়াল আর ছাদের নিচে রং। ফিনিশিং চালু থাকলে কাজ করে।', 'Paint on the walls inside and out and on the ceilings. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
+    f('withDoors', true, 0, 0, '', 'architect', ['দরজা-জানালা ধরুন', 'Include doors and windows'],
+      ['সব দরজা ও জানালা। ফিনিশিং চালু থাকলে কাজ করে।', 'All doors and windows. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
+    f('withTiles', true, 0, 0, '', 'architect', ['টাইলস ধরুন', 'Include tiles'],
+      ['মেঝে, বাথরুম ও রান্নাঘরের দেয়ালের টাইলস। ফিনিশিং চালু থাকলে কাজ করে।', 'Tiles on the floors and the washroom and kitchen walls. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
+    f('withEarthwork', true, 0, 0, '', 'contractor', ['মাটি কাটা ও বালি ভরাট ধরুন', 'Include excavation and sand filling'],
+      ['ভিতের জন্য মাটি কাটা, আর নিচতলার মেঝের নিচে বালি ভরাট।', 'Digging for the foundation, and sand filling under the ground floor.'], { type: 'checkbox', noConfirm: true }),
+    f('withShuttering', true, 0, 0, '', 'contractor', ['শাটারিং ধরুন', 'Include shuttering'],
+      ['কলাম, বিম, স্ল্যাব ও সিঁড়ি ঢালাইয়ের ফর্মা। ঠিকাদার নিজে দিলে বন্ধ করুন।', 'Forms for casting the columns, beams, slabs and stairs. Turn off if the contractor provides them.'], { type: 'checkbox', noConfirm: true }),
+    f('withRoof', true, 0, 0, '', 'contractor', ['ছাদের পানিরোধী কাজ ধরুন', 'Include roof waterproofing'],
+      ['ছাদে পানি চুঁইয়ে না পড়ার জন্য আলাদা স্তর।', 'A layer on the roof so rain does not leak through.'], { type: 'checkbox', noConfirm: true }),
+    f('withCarting', false, 0, 0, '', 'contractor', ['কাটা মাটি সরানো ধরুন', 'Include carting away dug soil'],
+      ['কাটা মাটি ট্রাকে করে সাইট থেকে সরানো। মাটি সাইটেই রাখা গেলে লাগে না।', 'Taking the dug soil away by truck. Not needed if the soil can stay on site.'], { type: 'checkbox', noConfirm: true }),
+    f('withFees', false, 0, 0, '', 'admin', ['রাজউক, নকশা ও অন্যান্য ফি ধরুন', 'Include RAJUK, design and other fees'],
+      ['টিক দিলে নিচে মোট টাকার অঙ্ক দিন।', 'When ticked, enter the total amount below.'], { type: 'checkbox', noConfirm: true }),
     f('fillDepth', 0.6, 0, 3, 'm', 'engineer', ['নিচতলার মেঝের নিচে বালি ভরাট', 'Sand filling under the ground floor'],
       ['রাস্তা বা বন্যার পানির ওপরে মেঝে তুলতে কত মিটার ভরাট লাগবে।', 'How many metres of filling lift the floor above the road and flood water.']),
     f('rateEarthwork', 400, 0, 100000, '৳/m³', 'contractor', ['মাটি কাটা', 'Excavation'],
@@ -402,8 +430,10 @@ SECTIONS.push({
  */
 export const PRICE_OF: Record<string, string[]> = {
   withLift: ['rateLift'], withGenerator: ['rateGenerator'], withElectrical: ['rateElectrical'],
-  withWater: ['ratePlumbing', 'rateWaterTank', 'rateSeptic'], withFinishes: ['ratePaint', 'rateDoors'],
+  withWater: ['ratePlumbing', 'rateWaterTank', 'rateSeptic'], withFinishes: ['withPaint', 'ratePaint', 'withDoors', 'rateDoors', 'withTiles', 'rateTiles'],
   withBoundary: ['rateBoundary'], withSubstation: ['rateSubstation'], withFire: ['rateFire'], pileLoadTest: ['rateLoadTest'], pileWithoutTest: ['pileFriction'],
+  groundUse: ['groundUnits'], withEarthwork: ['fillDepth', 'rateEarthwork', 'rateFilling'], withShuttering: ['rateShuttering'], withRoof: ['rateRoof'],
+  withCarting: ['rateCarting'], withFees: ['feesAmount'], withPileHead: ['ratePileHead'], withIntegrity: ['rateIntegrity'],
 };
 export const NEAR_SWITCH = new Set(Object.values(PRICE_OF).flat());
 

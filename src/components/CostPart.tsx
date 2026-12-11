@@ -1,6 +1,6 @@
 /** Choosing which part of the building to price: the whole building, one floor, one flat, or floors added on a built building. */
 import { useApp } from '../context/App';
-import { partEstimate, type CostPart, type Inputs } from '../estimator/calc';
+import { groundHomes, groundUse, hasGroundStorey, homeCount, partEstimate, type CostPart, type Inputs } from '../estimator/calc';
 import { FIELD_BY_KEY, unitName } from '../estimator/fields';
 import { boughtAmount, materialIds, MATERIALS, wholeMoney } from '../estimator/tables';
 import { formatNumber } from '../lib/format';
@@ -33,10 +33,38 @@ export function partNote(part: Exclude<CostPart, 'building'>, inputs: Inputs, tr
     `The building has 1 floor, so one floor costs the same as the whole building. Without the piles or foundation, the ground floor and shared work, the floor itself takes about ${wholeMoney(bare)}.`)
     : part === 'floor' ? tr(`পুরো ভবনের খরচ ${inputs.floors} তলায় সমান ভাগ করা হয়েছে, পাইল ও ভিতের ভাগসহ; তাই এক তলা = সেই তলার ${inputs.units}টি ফ্ল্যাট মিলে। পাইল, ভিত, নিচতলার মেঝে ও সাধারণ কাজ ছাড়া শুধু একটি তলা বানাতে লাগে প্রায় ${wholeMoney(bare)}।`,
     `The whole building shared equally between its ${inputs.floors} floor${inputs.floors === 1 ? '' : 's'}, with its share of the piles and foundation, so one floor costs the same as its ${inputs.units} flats together. Building just one floor, without the piles, foundation, ground floor and shared work, takes about ${wholeMoney(bare)}.`)
-    : part === 'flat' ? tr(`পুরো ভবনের খরচ ${inputs.units * inputs.floors}টি ফ্ল্যাটে সমান ভাগ করা হয়েছে (প্রতি তলায় ${inputs.units}টি, ${inputs.floors} তলা)। পাইল ও ভিতের ভাগও এর মধ্যে আছে।`,
-      `The whole building shared equally between ${inputs.units * inputs.floors} flats (${inputs.units} a floor, ${inputs.floors} floors). Its share of the piles and foundation is included.`)
+    : part === 'flat' ? flatNote(inputs, tr)
     : tr('পাইল, পাইল ক্যাপ, গ্রেড বিম, নিচতলার মেঝে, লিফট ও ট্যাংক আগেই করা আছে, তাই এই খরচে ধরা হয়নি।', 'The piles, pile caps, grade beams, ground floor, lift and tanks are already built, so they are not in this cost.');
   return `${note} ${tr(`মালামালে ${inputs.waste}% অপচয় ধরা আছে।`, `Includes ${inputs.waste}% waste on materials.`)}`;
+}
+
+/** How the cost of one flat is worked out, with the ground floor's use. */
+function flatNote(inputs: Inputs, tr: Tr): string {
+  const use = hasGroundStorey(inputs) ? groundUse(inputs) : 'flats';
+  const homes = homeCount(inputs);
+  const g = groundHomes(inputs);
+  const one = partEstimate(inputs, 'flat').total;
+  const floorSqft = inputs.units * inputs.unitArea;
+  const upper = inputs.floors - 1;
+  if (homes === 0) {
+    return tr('এই ভবনে কোনো ফ্ল্যাট নেই, শুধু পার্কিং। তাই খরচটি পুরো ভবনের।', 'This building has no flats, only parking, so the cost is for the whole building.');
+  }
+  if (use === 'parking') {
+    return tr(`নিচতলায় পার্কিং, তাই পুরো ভবনের খরচ (পার্কিংসহ) ${homes}টি ফ্ল্যাটে ভাগ হয়েছে (প্রতি তলায় ${inputs.units}টি, ওপরের ${upper} তলা)। পাইল ও ভিতের ভাগও এর মধ্যে আছে।`,
+      `The ground floor is parking, so the whole building, parking included, is shared between ${homes} flats (${inputs.units} a floor, on the ${upper} floor${upper === 1 ? '' : 's'} above). Its share of the piles and foundation is included.`);
+  }
+  if (use === 'house') {
+    const house = (one * floorSqft) / inputs.unitArea;
+    return tr(`পুরো ভবনের খরচ আয়তন অনুযায়ী ভাগ: নিচতলার বাসা পুরো তলার ভাগ নেয় (প্রায় ${wholeMoney(house)}), আর ওপরের প্রতিটি ফ্ল্যাট তার আয়তনের ভাগ। পাইল ও ভিতের ভাগও এর মধ্যে আছে।`,
+      `The whole building is shared by floor area: the house on the ground floor takes a whole floor's share (about ${wholeMoney(house)}), and each flat above its own area's share. The piles and foundation are included.`);
+  }
+  if (g !== inputs.units) {
+    const big = floorSqft / g;
+    return tr(`পুরো ভবনের খরচ আয়তন অনুযায়ী ভাগ (মোট ${homes}টি ফ্ল্যাট)। এটি ওপরের তলার একটি ফ্ল্যাট। নিচতলার ${g}টি ফ্ল্যাটের প্রতিটি প্রায় ${formatNumber(Math.round(big))} বর্গফুট, খরচ প্রায় ${wholeMoney((one * big) / inputs.unitArea)}।`,
+      `The whole building is shared by floor area (${homes} flats in all). This is one flat on a floor above. Each of the ${g} flats on the ground floor is about ${formatNumber(Math.round(big))} sq ft and costs about ${wholeMoney((one * big) / inputs.unitArea)}.`);
+  }
+  return tr(`পুরো ভবনের খরচ ${homes}টি ফ্ল্যাটে সমান ভাগ করা হয়েছে (প্রতি তলায় ${inputs.units}টি, ${inputs.floors} তলা)। পাইল ও ভিতের ভাগও এর মধ্যে আছে।`,
+    `The whole building shared equally between ${homes} flats (${inputs.units} a floor, ${inputs.floors} floors). Its share of the piles and foundation is included.`);
 }
 
 /** A material quantity as it is bought: whole bags of cement and whole bricks. */

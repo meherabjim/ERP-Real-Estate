@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
-import { calculateEstimate, type Inputs } from '../src/estimator/calc';
+import { calculateEstimate, homeCount, partEstimate, type Inputs } from '../src/estimator/calc';
 import { assumedPileChoices, frameOnly, planFromReport } from '../src/estimator/design';
 import { FIELDS } from '../src/estimator/fields';
 import { footingDetail, footingSize } from '../src/estimator/piling';
@@ -14,7 +14,8 @@ import { sqlFiles } from './helpers';
 
 let base: Inputs;
 beforeAll(() => {
-  base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true }; // everything ticked, as these checks were written
+  base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
+    withCarting: true, withIntegrity: true, withFees: true }; // everything ticked, as these checks were written
 });
 
 const noReport = (extra: Inputs): Inputs => {
@@ -136,5 +137,76 @@ describe('piles without a soil report', () => {
     const firm = planFromReport({ ...one, pileFriction: 40 }, assumedPileChoices({ ...one, pileFriction: 40 }))!;
     expect(firm.perPileKn).toBeGreaterThanOrEqual(plan.perPileKn);
     expect(planFromReport({ ...one, pileLoadTest: true }, assumedPileChoices(one))!.perPileKn).toBe(plan.perPileKn);
+  });
+});
+
+describe('the ground floor', () => {
+  const six = () => ({ ...base, floors: 6, units: 2, pileCount: 0, capConcrete: 0 });
+
+  it('with flats, the same as before: every floor alike', () => {
+    expect(calculateEstimate({ ...six(), groundUse: 'flats', groundUnits: null }).cost.total).toBe(calculateEstimate(six()).cost.total);
+    expect(calculateEstimate({ ...six(), groundUnits: 2 }).cost.total).toBe(calculateEstimate(six()).cost.total);
+  });
+
+  it('as parking, has no flats, inner walls or tiles there, and the flats pay for it', () => {
+    const flats = calculateEstimate(six());
+    const parking = calculateEstimate({ ...six(), groundUse: 'parking' });
+    expect(homeCount({ ...six(), groundUse: 'parking' })).toBe(10);
+    expect(parking.volumes.wall).toBeLessThan(flats.volumes.wall);
+    expect(parking.volumes.tileArea).toBeLessThan(flats.volumes.tileArea);
+    expect(parking.volumes.concrete.slab).toBe(flats.volumes.concrete.slab); // the frame is the same
+    // One flat's share: the whole building over the 10 flats above the parking.
+    expect(partEstimate({ ...six(), groundUse: 'parking' }, 'flat').total).toBeCloseTo(parking.cost.total / 10, 6);
+    // One floor is still the building over its 6 floors.
+    expect(partEstimate({ ...six(), groundUse: 'parking' }, 'floor').total).toBeCloseTo(parking.cost.total / 6, 6);
+  });
+
+  it('as one house, counts one home and shares the cost by floor area', () => {
+    const i = { ...six(), groundUse: 'house' };
+    expect(homeCount(i)).toBe(11);
+    // The house takes a whole floor (2 flats' area), so a flat pays 1/12 of the building.
+    expect(partEstimate(i, 'flat').total).toBeCloseTo(calculateEstimate(i).cost.total / 12, 6);
+  });
+
+  it('with fewer, larger flats, changes the room walls and shares by area', () => {
+    const one = { ...six(), groundUnits: 1 };
+    expect(homeCount(one)).toBe(11);
+    expect(calculateEstimate(one).volumes.wall).toBeLessThan(calculateEstimate(six()).volumes.wall);
+    expect(partEstimate(one, 'flat').total).toBeCloseTo(calculateEstimate(one).cost.total / 12, 6);
+  });
+});
+
+describe('a switch for every work priced on its own', () => {
+  it('turns each one off and lists it as not included', () => {
+    const i = { ...base, floors: 3, pileCount: 40, capConcrete: 10 };
+    const all = calculateEstimate(i).cost.works.rows.map((r) => r.id);
+    for (const id of ['earthwork', 'filling', 'shuttering', 'roof', 'carting', 'pileHead', 'integrity']) expect(all, id).toContain(id);
+    const off = calculateEstimate({ ...i, withEarthwork: false, withShuttering: false, withRoof: false, withCarting: false, withPileHead: false, withIntegrity: false, withFees: false });
+    const ids = off.cost.works.rows.map((r) => r.id);
+    for (const id of ['earthwork', 'filling', 'shuttering', 'roof', 'carting', 'pileHead', 'integrity', 'fees']) expect(ids, id).not.toContain(id);
+    const text = notIncluded(off, 'en');
+    for (const x of ['Excavation and sand filling', 'Shuttering', 'Roof waterproofing', 'Carting away dug soil', 'Breaking the pile heads', 'Pile integrity tests']) expect(text.toLowerCase()).toContain(x.toLowerCase());
+  });
+
+  it('starts new estimates without carting, integrity tests and fees', () => {
+    const v = (k: string) => FIELDS.find((f) => f.key === k)!.value;
+    expect([v('withEarthwork'), v('withShuttering'), v('withRoof'), v('withPileHead')]).toEqual([true, true, true, true]);
+    expect([v('withCarting'), v('withIntegrity'), v('withFees')]).toEqual([false, false, false]);
+  });
+});
+
+describe('the parts of the finishes', () => {
+  it('paint, doors and windows, and tiles each turn off on their own', () => {
+    const i = { ...base, floors: 3, pileCount: 0, capConcrete: 0, withFinishes: true };
+    const ids = (x: Inputs) => calculateEstimate(x).cost.works.rows.map((r) => r.id);
+    expect(ids(i)).toEqual(expect.arrayContaining(['paint', 'doors']));
+    expect(ids({ ...i, withPaint: false })).not.toContain('paint');
+    expect(ids({ ...i, withPaint: false })).toContain('doors');
+    expect(ids({ ...i, withDoors: false })).not.toContain('doors');
+    expect(calculateEstimate({ ...i, withTiles: false }).quantities.total.tiles).toBe(0);
+    expect(calculateEstimate({ ...i, withTiles: false }).cost.works.rows.map((r) => r.id)).toContain('paint');
+    expect(notIncluded(calculateEstimate({ ...i, withTiles: false }), 'en').toLowerCase()).toContain('tiles');
+    // With the finishes off, the parts do not matter.
+    expect(calculateEstimate({ ...i, withFinishes: false, withPaint: true }).cost.total).toBe(calculateEstimate({ ...i, withFinishes: false, withPaint: false }).cost.total);
   });
 });

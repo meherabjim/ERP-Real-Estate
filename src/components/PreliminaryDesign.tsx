@@ -1,6 +1,6 @@
 /** The foundation the estimate worked out: columns, loads, piles and caps, as an engineer sizes them first. */
 import { useApp } from '../context/App';
-import type { Inputs, Result } from '../estimator/calc';
+import { groundHomes, groundUse, homeCount, type Inputs, type Result } from '../estimator/calc';
 import { preliminaryDesign } from '../estimator/design';
 import { FOOTING } from '../estimator/piling';
 import { formatNumber } from '../lib/format';
@@ -18,9 +18,13 @@ export default function PreliminaryDesign({ inputs, result, perPileKn, emptyRepo
   const d = preliminaryDesign(inputs, result, perPileKn, inputs.pileDia);
   const footing = result.quantities.foundation.caps?.footing ? result.quantities.foundation.caps : null;
   const n = (x: number, digits = 0) => formatNumber(Number(x.toFixed(digits)));
+  const ground = groundUse(inputs);
   const rows: [string, string][] = [
     [tr('ভবনের মাপ', 'Building size'), tr(`প্রায় ${n(d.lengthM, 1)} × ${n(d.widthM, 1)} মিটার, ${n(d.footprintM2)} বর্গমিটার`, `about ${n(d.lengthM, 1)} × ${n(d.widthM, 1)} m, ${n(d.footprintM2)} m²`)],
-    [tr('তলা ও ফ্ল্যাট', 'Floors and flats'), tr(`${inputs.floors} তলা, প্রতি তলায় ${inputs.units}টি, মোট ${inputs.units * inputs.floors}টি ফ্ল্যাট`, `${inputs.floors} ${inputs.floors === 1 ? 'floor' : 'floors'}, ${inputs.units} a floor, ${inputs.units * inputs.floors} flats in all`)],
+    [tr('তলা ও ফ্ল্যাট', 'Floors and flats'), tr(`${inputs.floors} তলা, প্রতি তলায় ${inputs.units}টি, মোট ${homeCount(inputs)}টি ${ground === 'house' ? 'ঘর (নিচতলার বাসাসহ)' : 'ফ্ল্যাট'}`, `${inputs.floors} ${inputs.floors === 1 ? 'floor' : 'floors'}, ${inputs.units} a floor, ${homeCount(inputs)} ${ground === 'house' ? 'homes with the house on the ground floor' : 'flats in all'}`)],
+    ...(ground === 'parking' ? [[tr('নিচতলা', 'Ground floor'), tr('গাড়ি রাখার জায়গা (পার্কিং), একটি গার্ড রুম ও টয়লেট', 'Car parking, with a guard room and a toilet')]] as [string, string][] : []),
+    ...(ground === 'house' ? [[tr('নিচতলা', 'Ground floor'), tr('নিজের বাসা (পুরো তলা)', 'A house (the whole floor)')]] as [string, string][] : []),
+    ...(ground === 'flats' && groundHomes(inputs) !== inputs.units ? [[tr('নিচতলা', 'Ground floor'), tr(`${groundHomes(inputs)}টি ফ্ল্যাট`, `${groundHomes(inputs)} flats`)]] as [string, string][] : []),
     [tr('কলাম', 'Columns'), tr(`প্রতি তলায় ${inputs.columnCount}টি, ${n(inputs.columnWidth * 1000)} × ${n(inputs.columnDepth * 1000)} মিমি`, `${inputs.columnCount} a floor, ${n(inputs.columnWidth * 1000)} × ${n(inputs.columnDepth * 1000)} mm`)],
     [tr('বিম', 'Beams'), tr(`প্রতি তলায় ${n(inputs.beamLength, 1)} মিটার, ${n(inputs.beamWidth * 1000)} × ${n(inputs.beamDepth * 1000)} মিমি`, `${n(inputs.beamLength, 1)} m a floor, ${n(inputs.beamWidth * 1000)} × ${n(inputs.beamDepth * 1000)} mm`)],
     [tr('ভবনের মোট লোড', 'Total building load'), tr(`${n(d.load)} কিলোনিউটন (প্রায় ${n(d.load / 9.81)} টন)`, `${n(d.load)} kN (about ${n(d.load / 9.81)} tonnes)`)],

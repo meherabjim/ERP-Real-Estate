@@ -209,6 +209,12 @@ function separate(i: Inputs) {
       walls += i.balconies * i.wallPerBalcony;
     }
   } else walls = i.wallLength;
+  // The ground floor: parking (a guard room and a toilet: 20 m of wall, 4 m² of openings), one house (built like a
+  // floor of flats), or flats, maybe another number of them (the room walls change, the outer walls stay).
+  const use = i.groundUse === 'parking' || i.groundUse === 'house' ? i.groundUse : 'flats';
+  const groundFlats = use === 'flats' ? Math.max(1, Math.round(i.groundUnits ?? i.units)) : use === 'house' ? i.units : 0;
+  const roomWalls = (u: number) => u * (i.bedrooms * i.wallPerBedroom + i.washrooms * i.wallPerWashroom + i.kitchens * i.wallPerKitchen + i.balconies * i.wallPerBalcony);
+  const homes = i.units * (i.floors - 1) + (use === 'parking' ? 0 : use === 'house' ? 1 : groundFlats);
   // Each brick with its joints, in metres.
   const oneBrick = ((i.brickLength + i.brickJoint) / 1000) * ((i.brickWidth + i.brickJoint) / 1000) * ((i.brickHeight + i.brickJoint) / 1000);
   const bricks = i.bricksPerM3 === null ? 1 / oneBrick : i.bricksPerM3;
@@ -248,17 +254,21 @@ function separate(i: Inputs) {
       + i.stairCount * 12 * oneStair / 2.3;
 
     const height = i.wallHeight > clear ? clear : i.wallHeight;
-    const face = walls * height;
+    const flatsHere = floor === 0 ? groundFlats : i.units;
+    const parkingHere = floor === 0 && use === 'parking';
+    const wallsHere = parkingHere ? 20 : flatsHere === i.units ? walls
+      : i.autoWall ? roomWalls(flatsHere) : i.wallLength * (perimeter + roomWalls(flatsHere)) / (perimeter + roomWalls(i.units));
+    const face = wallsHere * height;
     // Doors and windows: the value entered, or the owner's sizes for each room (main 1.89, living 4.5, bedroom 1.68 + 1.8,
     // washroom 1.47 + 0.36, kitchen 1.68 + 1.08, balcony 1.89).
-    const fromRooms = i.units * (1.89 + 4.5 + i.bedrooms * 3.48 + i.washrooms * 1.83 + i.kitchens * 2.76 + i.balconies * 1.89);
-    const holes = Math.min(i.openingArea === null ? fromRooms : i.openingArea, face);
+    const fromRooms = flatsHere * (1.89 + 4.5 + i.bedrooms * 3.48 + i.washrooms * 1.83 + i.kitchens * 2.76 + i.balconies * 1.89);
+    const holes = Math.min(parkingHere ? 4 : i.openingArea === null ? fromRooms : i.openingArea * flatsHere / i.units, face);
     openings += holes;
     plaster += (face - holes) * i.plasterFaces;
     // The beam replaces the top of the wall, from the underside of the beam up to the top of the wall.
     const beamBottom = i.columnHeight - i.beamDepth;
     const hidden = height > beamBottom ? height - beamBottom : 0;
-    const beamLengthOnWall = Math.min(i.wallUnderBeam === null ? 0 : i.wallUnderBeam, walls, i.beamLength);
+    const beamLengthOnWall = Math.min(i.wallUnderBeam === null ? 0 : i.wallUnderBeam, wallsHere, i.beamLength);
     const solid = (face - holes) * i.wallThickness;
     const replaced = beamLengthOnWall * hidden * Math.min(i.beamWidth, i.wallThickness);
     wall += Math.max(0, solid - replaced);
@@ -315,7 +325,10 @@ function separate(i: Inputs) {
   const whole = (x: number) => Math.ceil(x - 1e-9);
   const stoneFrame = i.aggregate === 'stone' || (i.aggregate !== 'brick' && i.floors >= 5);
   const frameMix = mixed - pileMix;
-  const wallTiles = finishes ? i.units * i.floors * (i.washrooms * 18 + i.kitchens * 6) : 0;
+  const builtFlats = i.units * (i.floors - 1) + groundFlats;
+  const tiled = finishes && i.withTiles !== false;
+  const wallTiles = tiled ? builtFlats * (i.washrooms * 18 + i.kitchens * 6) + (use === 'parking' ? 18 : 0) : 0;
+  const floorTiles = tiled ? area - (use === 'parking' ? footprint : 0) : 0;
   const buy = {
     cement: whole((mixed * i.cementPerM3 + leanAll * 4.4 + mortar * i.mortarCement + plasterAll * i.plasterCement) * extra),
     sand: mixed * i.sandPerM3 * extra,
@@ -324,7 +337,7 @@ function separate(i: Inputs) {
     brick_chips: (leanAll * 0.92 + (stoneFrame ? 0 : frameMix * i.stonePerM3)) * extra,
     steel: steelNet * extraSteel,
     bricks: whole(((wall + parapet) * bricks + footprint * 32) * extra),
-    tiles: ((finishes ? area : 0) + wallTiles) * extra,
+    tiles: (floorTiles + wallTiles) * extra,
   };
   const materials = buy.cement * i.rateCement + buy.sand * i.rateSand + buy.local_sand * i.rateLocalSand + buy.stone * i.rateStone
     + buy.brick_chips * i.rateBrickChips + buy.steel * i.rateSteel + buy.bricks * i.rateBricks + buy.tiles * i.rateTiles;
@@ -344,29 +357,29 @@ function separate(i: Inputs) {
   for (const [cost, rate2] of parts) if (rate2 !== null) labour += (cost * rate2) / 100 - (cost * i.labourPct) / 100;
   const piling = rate === null ? 0 : rate * i.pileLength * i.pileCount;
   // Work priced as finished work.
-  const flats = i.units * i.floors;
+  const flats = homes;
   const people = flats * 5;
   const lifts = hasLift ? (flats > 40 ? 2 : 1) : 0;
   const side = i.plotKatha ? Math.sqrt(i.plotKatha * 720) * 0.3048 : 0;
   const dug = feet && i.capConcrete > 0 ? Math.max(footprint, feet.pits + footprint * 0.45)
     : footprint * (Math.max(found && i.capConcrete > 0 ? capDepth : 0, 0.85) + 0.15);
-  const works = dug * i.rateEarthwork
-    + footprint * i.fillDepth * i.rateFilling
-    + forms * i.rateShuttering
-    + footprint * i.rateRoof
-    + (finishes ? (plaster + area) * i.ratePaint + openings * i.rateDoors : 0)
-    + (water ? flats * (i.washrooms + i.kitchens) * i.ratePlumbing + people * 0.27 * i.rateWaterTank + people * i.rateSeptic : 0)
+  const on = (k: string) => i[k] !== false;
+  const works = (on('withEarthwork') ? dug * i.rateEarthwork + footprint * i.fillDepth * i.rateFilling : 0)
+    + (on('withShuttering') ? forms * i.rateShuttering : 0)
+    + (on('withRoof') ? footprint * i.rateRoof : 0)
+    + (finishes && on('withPaint') ? (plaster + area) * i.ratePaint : 0) + (finishes && on('withDoors') ? openings * i.rateDoors : 0)
+    + (water ? (builtFlats * (i.washrooms + i.kitchens) + (use === 'parking' ? 1 : 0)) * i.ratePlumbing + people * 0.27 * i.rateWaterTank + people * i.rateSeptic : 0)
     + (i.withElectrical !== false ? area / (0.3048 * 0.3048) * i.rateElectrical : 0)
     + lifts * i.rateLift + (hasGenerator ? i.rateGenerator : 0)
     + (i.withBoundary !== false ? Math.max(0, 4 * side - 4) * i.rateBoundary : 0)
     // Site costs: every pile head broken and tested, 1 load test in 100 piles when planned, all dug soil carted away,
     // a substation and fire system from 6 floors (or as chosen), and the fees as one amount.
-    + i.pileCount * (i.ratePileHead + i.rateIntegrity)
+    + i.pileCount * ((on('withPileHead') ? i.ratePileHead : 0) + (on('withIntegrity') ? i.rateIntegrity : 0))
     + (i.pileLoadTest === true && i.pileCount > 0 ? Math.ceil(i.pileCount / 100) * i.rateLoadTest : 0)
-    + dug * i.rateCarting
+    + (on('withCarting') ? dug * i.rateCarting : 0)
     + (i.withSubstation === 'yes' || (i.withSubstation !== 'no' && i.floors >= 6) ? i.rateSubstation : 0)
     + (i.withFire === 'yes' || (i.withFire !== 'no' && i.floors >= 6) ? area / (0.3048 * 0.3048) * i.rateFire : 0)
-    + i.feesAmount;
+    + (on('withFees') ? i.feesAmount : 0);
   return { concrete, wall, plaster, buy, materials, labour, piling, works, total: materials + labour + piling + works };
 }
 

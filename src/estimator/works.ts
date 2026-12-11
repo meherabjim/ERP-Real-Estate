@@ -105,33 +105,36 @@ export function serviceWarnings(i: Inputs): Text[] {
 /** The quantity of each work. Zero when it is not needed, or when its switch is off. */
 export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   const ground = !i.noGround;
-  const flats = i.units * i.floors;
+  // Homes: flats, or a house on the ground floor. A parking floor has none.
+  const flats = v.homes;
   const people = flats * PEOPLE_PER_FLAT;
   const lifts = hasLift(i) ? (flats > 40 ? 2 : 1) : 0;
   const water = isOn(i, 'withWater');
   const finishes = isOn(i, 'withFinishes');
+  const paint = finishes && isOn(i, 'withPaint');
+  const doors = finishes && isOn(i, 'withDoors');
   const plot = i.plotKatha ? 4 * Math.sqrt(i.plotKatha * 720) * FT - GATE : 0;
   return {
-    earthwork: ground ? v.excavation : 0,
-    filling: ground ? v.footprint * (i.fillDepth ?? 0) : 0,
-    shuttering: v.formwork,
-    roof: ground ? v.footprint : 0,
-    paint: finishes ? v.plasterArea + v.ceilingArea : 0,
-    doors: finishes ? Math.min(v.openings, v.wallGross) * i.floors : 0,
-    plumbing: water ? flats * ((i.washrooms ?? 0) + (i.kitchens ?? 0)) : 0,
+    earthwork: ground && isOn(i, 'withEarthwork') ? v.excavation : 0,
+    filling: ground && isOn(i, 'withEarthwork') ? v.footprint * (i.fillDepth ?? 0) : 0,
+    shuttering: isOn(i, 'withShuttering') ? v.formwork : 0,
+    roof: ground && isOn(i, 'withRoof') ? v.footprint : 0,
+    paint: paint ? v.plasterArea + v.ceilingArea : 0,
+    doors: doors ? v.doorArea : 0,
+    plumbing: water ? v.wetRooms : 0,
     electrical: isOn(i, 'withElectrical') ? v.area.sqft : 0,
     lift: ground ? lifts : 0,
     generator: ground && hasGenerator(i) ? 1 : 0,
     water: ground && water ? (people * LITRES_PER_PERSON * WATER_DAYS) / 1000 : 0,
     septic: ground && water ? people : 0,
     boundary: ground && isOn(i, 'withBoundary') ? Math.max(0, plot) : 0,
-    pileHead: ground ? i.pileCount : 0,
-    integrity: ground ? i.pileCount : 0,
+    pileHead: ground && isOn(i, 'withPileHead') ? i.pileCount : 0,
+    integrity: ground && isOn(i, 'withIntegrity') ? i.pileCount : 0,
     loadTest: ground ? loadTests(i) : 0,
-    carting: ground ? v.excavation : 0,
+    carting: ground && isOn(i, 'withCarting') ? v.excavation : 0,
     substation: ground && hasSubstation(i) ? 1 : 0,
     fire: ground && hasFire(i) ? v.area.sqft : 0,
-    fees: ground ? 1 : 0,
+    fees: ground && isOn(i, 'withFees') ? 1 : 0,
   };
 }
 
@@ -150,7 +153,16 @@ export function otherWorks(i: Inputs, v: Volumes) {
     ...(!isOn(i, 'withElectrical') ? [t('বিদ্যুতের কাজ', 'Electrical work')] : []),
     ...(!isOn(i, 'withWater') ? [t('পানি ও স্যানিটারি (পাইপ, ফিটিংস, ট্যাংক, সেপটিক)', 'Water and sanitary work (pipes, fittings, tanks, septic tank)')] : []),
     ...(!isOn(i, 'withFinishes') ? [t('ফিনিশিং (রং, দরজা-জানালা, টাইলস)', 'Finishes (paint, doors, windows and tiles)')] : []),
+    ...(isOn(i, 'withFinishes') && !isOn(i, 'withPaint') ? [t('রং', 'Paint')] : []),
+    ...(isOn(i, 'withFinishes') && !isOn(i, 'withDoors') ? [t('দরজা-জানালা', 'Doors and windows')] : []),
+    ...(isOn(i, 'withFinishes') && !isOn(i, 'withTiles') ? [t('টাইলস', 'Tiles')] : []),
     ...(!isOn(i, 'withBoundary') ? [t('সীমানা দেয়াল', 'Boundary wall')] : []),
+    ...(!isOn(i, 'withEarthwork') ? [t('মাটি কাটা ও বালি ভরাট', 'Excavation and sand filling')] : []),
+    ...(!isOn(i, 'withShuttering') ? [t('শাটারিং', 'Shuttering')] : []),
+    ...(!isOn(i, 'withRoof') ? [t('ছাদের পানিরোধী কাজ', 'Roof waterproofing')] : []),
+    ...(!isOn(i, 'withCarting') ? [t('কাটা মাটি সরানো', 'Carting away dug soil')] : []),
+    ...(i.pileCount > 0 && !isOn(i, 'withPileHead') ? [t('পাইলের মাথা ভাঙা', 'Breaking the pile heads')] : []),
+    ...(i.pileCount > 0 && !isOn(i, 'withIntegrity') ? [t('পাইল ইন্টিগ্রিটি টেস্ট', 'Pile integrity tests')] : []),
   ];
   const has = (id: WorkId) => rows.some((r) => r.id === id);
   return { rows, total, off, interior: rows.filter((r) => r.interior).reduce((a, r) => a + r.cost, 0),

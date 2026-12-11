@@ -27,8 +27,8 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   );
 }
 
-export default function EstimateReport({ title, refNo, saved, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, guide, roomPlan = null }: {
-  title: string; refNo: string; saved: boolean; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
+export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, guide, roomPlan = null }: {
+  title: string; refNo: string; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
   guide?: { perPileKn: number | null; fromReport: boolean; soil: SoilFacts | null };
@@ -103,7 +103,6 @@ export default function EstimateReport({ title, refNo, saved, project, soil, val
           {refNo && <div><dt className="text-white/60">{tr('নম্বর', 'Reference')}</dt><dd className="font-semibold">{refNo}</dd></div>}
           <div><dt className="text-white/60">{tr('তারিখ', 'Date')}</dt><dd className="font-semibold">{formatDate(today())}</dd></div>
           <div><dt className="text-white/60">{tr('ভবন', 'Building')}</dt><dd className="font-semibold">{tr(`${inputs.floors} তলা`, inputs.floors === 1 ? '1 floor' : `${inputs.floors} floors`)}</dd></div>
-          {!saved && <dd className="mt-1 rounded bg-bad px-2 py-0.5 text-center font-semibold text-white">{tr('সেভ করা হয়নি', 'Not saved')}</dd>}
         </dl>
       </header>
 

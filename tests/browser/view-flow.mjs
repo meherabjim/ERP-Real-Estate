@@ -122,6 +122,10 @@ await group('a customer uploads their own report', async () => {
   await btn(U, 'Edit details').click(); await dlg(U).getByLabel('Storeys').or(dlg(U).getByLabel('Number of storeys')).first().fill('6'); await dlg(U).getByRole('button', { name: 'Save', exact: true }).click(); await U.waitForFunction(() => !document.querySelector('dialog[open]'));
   await U.waitForTimeout(1500);
   ok('a customer can edit the details of their own report', /Storeys\s*6/.test(await text(U)), (await text(U)).slice(0, 800));
+  // After a reload, an estimate that was never saved keeps its values but not the report, which is taken off the list.
+  await go(U, 'estimates/new'); await U.waitForSelector('#est-soil'); await U.waitForTimeout(800);
+  U.once('dialog', (d) => d.accept()); await U.reload(); await U.waitForSelector('#est-soil'); await U.waitForTimeout(1500);
+  ok('after a reload, an unsaved estimate does not keep its report', (await U.locator('#est-soil').innerText()).includes('Not uploaded yet'), await U.locator('#est-soil').innerText());
   await go(A, 'notifications'); ok('the admin is told about it', (await text(A)).includes('A customer uploaded a soil report'));
 });
 await group('the admin sees how the user dashboard looks, and nobody’s own', async () => {

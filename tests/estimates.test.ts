@@ -25,7 +25,8 @@ beforeAll(async () => {
   // The hand calculations below are for solid walls, so they enter no doors or windows. Left empty, the area is assumed from the rooms.
   // The hand calculations were made without a piling work rate, so it is left empty here. The default is checked below.
   base = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), openingArea: 0, rateBoredPile: null, // everything ticked, as these checks were written
-    withElectrical: true, withWater: true, withFinishes: true, withBoundary: true };
+    withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
+    withCarting: true, withIntegrity: true, withFees: true };
   // The older hand calculations are for the frame above the ground only: no grade beams, ground floor, parapet or stairs.
   old = { ...base, pileCount: 16, bricksPerM3: 500, noGround: true, stairCount: 0 };
   limits = Object.fromEntries(rows.map((r) => [r.key, r]));
@@ -297,7 +298,7 @@ describe('inputs', () => {
     for (const f of FIELDS) {
       const row = rows.find((r) => r.key === f.key)!;
       // The hand calculations set openingArea to 0 and tick every switch, so those defaults are read from the database row itself.
-      expect(['openingArea', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary'].includes(f.key) ? row.default_value : base[f.key], f.key).toEqual(f.value);
+      expect(['openingArea', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', 'withCarting', 'withIntegrity', 'withFees'].includes(f.key) ? row.default_value : base[f.key], f.key).toEqual(f.value);
       expect(row.optional, f.key).toBe(Boolean(f.optional));
       if (f.type === 'select') expect([...row.choices].sort(), f.key).toEqual(Object.keys(f.options!).sort());
       if (f.type === 'number' || f.type === 'depths') expect([row.min_value, row.max_value], f.key).toEqual([f.min, f.max]);
@@ -360,6 +361,24 @@ describe('defaults from the configuration', () => {
       await set(admin, key, value);
       expect((await db.sql('select default_value from public.estimator_inputs where key = $1', [key]))[0].default_value).toEqual(value);
     }
+  });
+
+  it('a price the admin saves becomes the market price from today', async () => {
+    const other = await TestDb.create();
+    const boss = await other.user('super_admin');
+    const worker = await other.user('contractor');
+    const read = async () => Object.fromEntries((await other.rpc<any[]>(boss, 'estimate_defaults')).map((r) => [r.key, r]));
+    await other.rpc(boss, 'set_market_rate', { p_key: 'rateCement', p_value: 560 });
+    await other.rpc(boss, 'set_market_rate', { p_key: 'rateLift', p_value: 4000000 });
+    const now = await read();
+    expect(now.rateCement).toMatchObject({ value: 560, status: 'confirmed', source_en: 'Market price entered by the admin' });
+    expect(now.rateCement.price_date).toBeTruthy();
+    expect(now.rateLift.value).toBe(4000000);
+    await expect(other.rpc(worker, 'set_market_rate', { p_key: 'rateCement', p_value: 1 })).rejects.toThrow('access_denied');
+    await expect(other.rpc(boss, 'set_market_rate', { p_key: 'rateCement', p_value: 0 })).rejects.toThrow();
+    await expect(other.rpc(boss, 'set_market_rate', { p_key: 'slabThickness', p_value: 0.15 })).rejects.toThrow('not_found');
+    await expect(other.rpc(boss, 'set_market_rate', { p_key: 'rateLift', p_value: -5 })).rejects.toThrow();
+    await other.pg.close();
   });
 
   it.each([

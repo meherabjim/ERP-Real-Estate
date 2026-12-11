@@ -204,6 +204,18 @@ describe('one report for one estimate', () => {
     await db.rpc(person, 'archive_estimate', { p_id: first });
     await saveEstimate(person, report, { p_name: 'Another house' });
   });
+
+  it('a report uploaded for an estimate that was never saved is taken off the list, and only that one', async () => {
+    const person = await db.user('landowner');
+    const someone = await db.user('landowner');
+    const unsaved = await add(person);
+    const used = await add(person);
+    await saveEstimate(person, used);
+    const theirs = await add(someone);
+    expect(await db.rpc(person, 'forget_unsaved_soil_reports', {})).toBe(1);
+    const archived = async (id: string) => (await db.sql<{ archived: boolean }>('select archived from public.soil_reports where id = $1', [id]))[0].archived;
+    expect([await archived(unsaved), await archived(used), await archived(theirs)]).toEqual([true, false, false]);
+  });
 });
 
 describe('the engineer’s bars', () => {

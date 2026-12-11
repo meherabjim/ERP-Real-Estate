@@ -84,6 +84,26 @@ export function calculateAreas(i: Inputs) {
   return { floor, sqft, m2: sqft * SQFT_TO_M2 };
 }
 
+/** What the ground floor is used for. Older estimates have flats there, the same as on the floors above. */
+export type GroundUse = 'flats' | 'parking' | 'house';
+export const groundUse = (i: Inputs): GroundUse => (i.groundUse === 'parking' || i.groundUse === 'house' ? i.groundUse : 'flats');
+/** Whether this calculation has the ground floor in it (not when only floors above are priced). */
+export const hasGroundStorey = (i: Inputs) => !i.noGround && i.floors >= 1;
+/** Homes on the ground floor: the flats entered (as many as above if left empty), one house, or none with parking. */
+export const groundHomes = (i: Inputs) => {
+  const use = groundUse(i);
+  return use === 'parking' ? 0 : use === 'house' ? 1 : Math.max(1, Math.round(Number(i.groundUnits ?? i.units) || i.units));
+};
+/** Homes in the building: the flats on the floors above the ground floor and the ground floor's homes. */
+export const homeCount = (i: Inputs) => (hasGroundStorey(i) ? i.units * (i.floors - 1) + groundHomes(i) : i.units * i.floors);
+/** Floor area of the homes, in sq ft. A parking floor has none; flats or a house on the ground floor use the whole floor. */
+export const homeArea = (i: Inputs) => {
+  const floor = i.units * i.unitArea;
+  return floor * (hasGroundStorey(i) && groundUse(i) === 'parking' ? i.floors - 1 : i.floors);
+};
+/** A parking ground floor: walls, doors and windows for a guard room and one toilet [VERIFY with the architect]. */
+export const PARKING = { wall: 20, openings: 4, washrooms: 1 };
+
 /** Wall length on one floor, worked out only from the rooms. */
 export const wallFromRooms = (i: Inputs): number => i.units * (i.bedrooms * i.wallPerBedroom
   + i.washrooms * i.wallPerWashroom + i.kitchens * i.wallPerKitchen + i.balconies * i.wallPerBalcony);
@@ -125,6 +145,35 @@ export const gradeBeamSize = (i: Inputs) => ({
   width: Math.max(FRAME.gradeBeam.width, i.beamWidth ?? 0), depth: Math.max(FRAME.gradeBeam.depth, i.beamDepth ?? 0),
 });
 
+interface StoreyWalls { length: number; gross: number; openings: number; net: number }
+/**
+ * The brick walls of one floor: their length, the wall face, the doors and windows, and the face left after the
+ * openings and the parts under the beams. `units` is the number of flats on it, or a parking floor. Another number of
+ * flats than the typical floor changes the room walls only: the outer walls stay.
+ */
+function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number): StoreyWalls {
+  let length: number;
+  let open: number;
+  if (units === 'parking') {
+    length = PARKING.wall; open = PARKING.openings;
+  } else if (units === i.units) {
+    length = i.autoWall ? wallFromRooms(i) : i.wallLength; open = openingArea(i);
+  } else {
+    const rooms = (u: number) => wallFromRooms({ ...i, units: u });
+    length = i.autoWall ? rooms(units) : (i.wallLength * (perimeter + rooms(units))) / Math.max(1e-9, perimeter + rooms(i.units));
+    open = i.openingArea != null ? (i.openingArea * units) / Math.max(1, i.units) : openingsFromRooms({ ...i, units });
+  }
+  // A wall stops at the underside of the slab, or of the beam where there is one above it.
+  const wallHeight = Math.min(i.wallHeight, i.columnHeight - i.slabThickness);
+  const gross = length * wallHeight;
+  const openings = Math.min(open, gross);
+  const beamOverlap = Math.max(0, wallHeight - (i.columnHeight - i.beamDepth));
+  // A beam narrower than the wall fills only part of the wall's thickness.
+  const beamShare = Math.min(1, i.beamWidth / i.wallThickness);
+  const underBeams = Math.min(Math.min(i.wallUnderBeam ?? 0, length, i.beamLength) * beamOverlap * beamShare, gross - openings);
+  return { length, gross, openings, net: gross - openings - underBeams };
+}
+
 export function calculateVolumes(i: Inputs) {
   const area = calculateAreas(i);
   // Ground work (grade beams, ground-floor slab, parapet and the rest) is left out when only floors are added.
@@ -152,25 +201,31 @@ export function calculateVolumes(i: Inputs) {
   /** Lean concrete under the grade beams and the ground-floor slab (the caps have their own, in the foundation). */
   const lean = ground ? (gb.width + 0.15) * LEAN.thickness * i.beamLength + footprint * LEAN.thickness : 0;
   const parapet = ground ? perimeter * PARAPET.height * PARAPET.thickness : 0;
-  // Only one of these is ever used.
-  const wallLength: number = i.autoWall ? wallFromRooms(i) : i.wallLength;
-  // A wall stops at the underside of the slab, or of the beam where there is one above it.
-  const wallHeight = Math.min(i.wallHeight, i.columnHeight - i.slabThickness);
-  const gross = wallLength * wallHeight;
-  const openings = Math.min(openingArea(i), gross);
-  const beamOverlap = Math.max(0, wallHeight - (i.columnHeight - i.beamDepth));
-  // A beam narrower than the wall fills only part of the wall's thickness.
-  const beamShare = Math.min(1, i.beamWidth / i.wallThickness);
-  const underBeams = Math.min(Math.min(i.wallUnderBeam ?? 0, wallLength, i.beamLength) * beamOverlap * beamShare, gross - openings);
-  const wall = boxVolume(i.floors, gross - openings - underBeams, i.wallThickness, 1);
+  // The walls of a typical floor, and of the ground floor when it is used differently (parking, a house, or another
+  // number of flats).
+  const typical = storeyWalls(i, i.units, perimeter);
+  const groundStorey = hasGroundStorey(i);
+  const use = groundUse(i);
+  const low = groundStorey && !(use === 'flats' && groundHomes(i) === i.units)
+    ? storeyWalls(i, use === 'parking' ? 'parking' : use === 'house' ? i.units : groundHomes(i), perimeter) : null;
+  const upper = i.floors - (low ? 1 : 0);
+  const storeys = (f: (w: StoreyWalls) => number) => upper * f(typical) + (low ? f(low) : 0);
+  const wall = storeys((w) => w.net) * i.wallThickness;
   /** Volume in m3 that would be counted twice, or is not wall, without these corrections. */
   const removed = {
     beam: boxVolume(i.floors, i.beamLength, i.beamWidth, Math.min(i.beamDepth, i.slabThickness)),
     column: stages.reduce((a, s) => a + boxVolume(i.columnCount * s.floors, s.width, s.depth, i.slabThickness), 0),
-    wall: boxVolume(i.floors, wallLength, i.wallHeight, i.wallThickness) - wall,
+    wall: storeys((w) => w.length) * i.wallHeight * i.wallThickness - wall,
     /** The doors and windows, part of `wall` above. */
-    openings: boxVolume(i.floors, openings, i.wallThickness, 1),
+    openings: storeys((w) => w.openings) * i.wallThickness,
   };
+  // Washrooms and kitchens: in every flat, and in a parking floor's toilet.
+  const wetRoom = (i.washrooms ?? 0) + (i.kitchens ?? 0);
+  const wetTiles = (i.washrooms ?? 0) * WALL_TILES.washroom + (i.kitchens ?? 0) * WALL_TILES.kitchen;
+  const lowUnits = !low ? 0 : use === 'parking' ? 0 : use === 'house' ? i.units : groundHomes(i);
+  const flatsBuilt = upper * i.units + lowUnits;
+  const parkingFloor = Boolean(low) && use === 'parking';
+  const tiles = isOn(i, 'withFinishes') && isOn(i, 'withTiles');
   const caps = foundation(i).caps;
   const capDepth = caps ? Math.max(...caps.groups.map((g) => g.h)) : 0;
   // Footings sit 1.5 m down; pile caps as deep as they are.
@@ -194,21 +249,30 @@ export function calculateVolumes(i: Inputs) {
     concrete,
     concreteTotal: Object.values(concrete).reduce((a, b) => a + b, 0),
     lean,
-    wallLength,
+    /** Wall length on a typical floor. */
+    wallLength: typical.length,
     wall,
     parapet,
-    /** Door and window area on one floor, and the wall it is cut from. */
-    openings,
-    wallGross: gross,
+    /** Door and window area on a typical floor, and the wall it is cut from. */
+    openings: typical.openings,
+    wallGross: typical.gross,
+    /** Door and window area on all floors. */
+    doorArea: storeys((w) => w.openings),
+    /** Homes, and washrooms and kitchens with fittings, in the whole building. */
+    homes: homeCount(i),
+    wetRooms: flatsBuilt * wetRoom + (parkingFloor ? PARKING.washrooms : 0),
+    /** The ground floor's use, when it differs from the floors above. */
+    ground: low ? { use, homes: groundHomes(i) } : null,
     // The mortar ratio is dry mortar. Cement and sand per m3 are for wet mortar, which is what fills the joints:
     // 0.30 dry is 0.226 wet, the space left by 402 bricks of 241 x 114 x 70 mm with 10 mm joints.
     mortar: (wall + parapet) * i.mortarRatio / DRY_MORTAR,
     // The sides of a beam above a wall are plastered too, so only openings are deducted. The parapet on both faces.
-    plasterArea: (gross - openings) * i.plasterFaces * i.floors + (ground ? 2 * perimeter * PARAPET.height : 0),
+    plasterArea: storeys((w) => w.gross - w.openings) * i.plasterFaces + (ground ? 2 * perimeter * PARAPET.height : 0),
     /** Every ceiling, plastered thinner than a wall. */
     ceilingArea: area.m2,
-    tileArea: isOn(i, 'withFinishes') ? area.m2 : 0,
-    wallTileArea: !isOn(i, 'withFinishes') ? 0 : i.units * i.floors * ((i.washrooms ?? 0) * WALL_TILES.washroom + (i.kitchens ?? 0) * WALL_TILES.kitchen),
+    // A parking floor gets a plain cement floor, not tiles [VERIFY].
+    tileArea: tiles ? area.m2 - (parkingFloor ? footprint : 0) : 0,
+    wallTileArea: !tiles ? 0 : flatsBuilt * wetTiles + (parkingFloor ? PARKING.washrooms * WALL_TILES.washroom : 0),
     soling: ground ? footprint : 0,
     // As deep as the pile caps, and at least 1 m in all for the grade beams.
     // Footings: a pit for each, 300 mm wider all round, plus the top 450 mm everywhere for the grade beams and soling;
@@ -330,7 +394,7 @@ export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantitie
   return { rates, byMaterial, materials, labour, labourNotRepeated, pilingWork, pileWork, pileRateMissing, total, piles, works,
     interior, shell: total - interior, labourByTask, perSqft: sqft > 0 ? total / sqft : 0,
     /** Cost for each sq ft of usable area, if the carpet area is known. */
-    perCarpetSqft: i.carpetArea ? total / (i.carpetArea * i.units * i.floors) : null };
+    perCarpetSqft: i.carpetArea && homeArea(i) > 0 ? total / ((i.carpetArea * homeArea(i)) / i.unitArea) : null };
 }
 
 /**
@@ -439,8 +503,10 @@ export function partEstimate(i: Inputs, part: Exclude<CostPart, 'building'>, bui
   if (part === 'flat' || part === 'floor') {
     // The whole building, piles and foundation included, shared equally: between all flats, or between the floors.
     // So one floor always costs the same as its flats together.
+    // A flat's share follows its floor area, so a parking ground floor is paid for by the flats, and flats of another
+    // size on the ground floor take their own share.
     const r = calculateEstimate(i);
-    const n = part === 'flat' ? Math.max(1, i.units * i.floors) : Math.max(1, i.floors);
+    const n = part === 'flat' ? Math.max(1, homeArea(i) / i.unitArea) : Math.max(1, i.floors);
     const share = (a: Amounts) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v / n])) as Amounts;
     // One floor built on its own, without the piles, foundation and ground floor work: the lowest floor, the
     // largest columns.

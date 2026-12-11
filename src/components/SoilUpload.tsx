@@ -133,7 +133,7 @@ export default function SoilUpload({ project, projects = [], needProject = false
         <label className="relative flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line bg-sunken p-4 text-center focus-within:border-accent hover:border-accent">
           {chosen ? <FileText size={28} className="text-accent" aria-hidden /> : <Upload size={28} className="text-accent" aria-hidden />}
           <span className="font-semibold break-all">{chosen?.name ?? tr('ফাইল বেছে নিন', 'Choose a file')}</span>
-          <span className="text-xs text-muted">{tr('PDF, ছবি বা তথ্যের ফাইল, সর্বোচ্চ 25 MB', 'PDF, photo or data file, up to 25 MB')}</span>
+          <span className="text-xs text-muted">{tr('PDF বা ছবি, সর্বোচ্চ 25 MB', 'PDF or photo, up to 25 MB')}</span>
           <input
             type="file" className="sr-only" disabled={busy} accept="application/pdf,image/jpeg,image/png,image/webp,.json,application/json"
             onChange={(e) => {

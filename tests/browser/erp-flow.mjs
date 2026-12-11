@@ -218,7 +218,9 @@ await step('estimate', async () => {
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
   await p.fill('#est-units', '3'); await btn('Save').click(); await wait(1000); await p.fill('#est-units', '2'); await btn('Save').click(); await wait(1000);
   ok('can be saved again and again', await btn('Save').isDisabled() && await p.locator('#est-units').inputValue() === '2', await toast());
-  await btn('Use current rates').click(); await saveDlg('Use them'); await wait(600); ok('current rates are used', await p.locator('#est-rateCement').inputValue() === '520');
+  await p.fill('#est-rateCement', '530'); await wait(300);
+  await btn('Use current rates').click(); await saveDlg('Use them'); await wait(600); ok('current rates are used: the price the admin saved with the estimate is now the market price', await p.locator('#est-rateCement').inputValue() === '500');
+  await p.fill('#est-rateCement', '530'); await wait(300);
   await btn('Discard').click(); await saveDlg('Discard'); ok('changes can be discarded', await p.locator('#est-rateCement').inputValue() === '500');
   const [dl] = await Promise.all([p.waitForEvent('download'), btn('CSV').click()]);
   const csv = fs.readFileSync(await dl.path(), 'utf8'); ok('estimate CSV', csv.includes('My house') && csv.includes('Building shell'));
@@ -229,13 +231,15 @@ await step('estimate', async () => {
 });
 await step('soil', async () => {
   await go('config?page=rates'); await btn('Cement (50 kg): edit').click();
-  await dlg().getByLabel('Is it confirmed?').selectOption('confirmed'); await saveDlg();
+  // The price the admin saved with an estimate is already confirmed with today's date; without a date it cannot be.
+  await dlg().getByLabel('Is it confirmed?').selectOption('confirmed'); await dlg().getByLabel('Date of this price').fill(''); await saveDlg();
   ok('a confirmed rate needs a date', (await dlg().innerText()).includes('enter the price date'));
   await dlg().getByLabel('Date of this price').fill('2026-11-30'); await saveDlg(); ok('dated rate confirmed', (await main()).includes('Price date: 30/11/2026'));
 
   await go('soil'); await p.locator('main li a', { hasText: 'Soil report A' }).click(); await wait(2500);
   let t = (await main()).replace(/\s+/g, ' ');
   ok('lowest borehole and 50% are shown', t.includes('BH-6') && t.includes('627.6') && t.includes('313.8') && t.includes('261.5'), t.slice(0, 600));
+  ok('the report page has a summary to print, and no data file to download', await btn('Summary PDF / print').count() === 1 && !t.includes('Data file'));
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
   t = (await main()).replace(/\s+/g, ' ');
   // 15 checks of the paper itself, and 7 for missing borehole dates and lab results.

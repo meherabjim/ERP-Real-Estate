@@ -18,7 +18,8 @@ import { sqlFiles } from './helpers';
 
 let base: Inputs;
 beforeAll(() => {
-  base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true }; // everything ticked, as these checks were written
+  base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
+    withCarting: true, withIntegrity: true, withFees: true }; // everything ticked, as these checks were written
 });
 const rows = (i: Inputs) => Object.fromEntries(calculateEstimate(i).cost.works.rows.map((r) => [r.id, r]));
 const cap = (strict: number, tested = false): Capacity => ({ complete: true, boreholes: 2, missing: [], strict_kn: strict, design_kn: strict * 2, load_tested: tested });

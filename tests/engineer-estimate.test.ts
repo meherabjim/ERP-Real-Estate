@@ -15,7 +15,8 @@ import { sqlFiles } from './helpers';
 
 let base: Inputs;
 beforeAll(() => {
-  base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true }; // everything ticked, as these checks were written
+  base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
+    withCarting: true, withIntegrity: true, withFees: true }; // everything ticked, as these checks were written
 });
 
 describe('beam bars', () => {
