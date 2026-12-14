@@ -1,3 +1,4 @@
+import { ClipboardList } from 'lucide-react';
 /** Choosing which part of the building to price: the whole building, one floor, one flat, or floors added on a built building. */
 import { useApp } from '../context/App';
 import { groundHomes, groundUse, hasGroundStorey, homeCount, partEstimate, type CostPart, type Inputs } from '../estimator/calc';
@@ -142,7 +143,7 @@ export function PartCost({ inputs, part, built, onBuilt, onNewFloors }: {
         </Notice>
       )}
       {p.pileRateMissing && <Notice tone="bad">{tr('পাইলিং কাজের দর নেই, তাই এই খরচ আসলের চেয়ে কম।', 'The piling rate is missing, so this cost is too low.')}</Notice>}
-      <Card title={tr('কোনটায় কত লাগবে', 'What it needs')}>
+      <Card icon={ClipboardList} title={tr('কোনটায় কত লাগবে', 'What it needs')}>
         <table className="table">
           <thead><tr><th>{tr('মালামাল', 'Material')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
           <tbody>

@@ -28,7 +28,9 @@ const profile = async (lang, size = { width: 1400, height: 900 }) => {
   return watch(await c.newPage());
 };
 const text = (p) => p.locator('body').innerText();
-const go = async (p, r) => { await p.evaluate((x) => { location.hash = `#/${x}`; }, r); await p.waitForTimeout(1000); };
+/** A new estimate asks for the land area first; the checks use 20 katha, where the flats always fit. */
+const land = async (p) => { const f = p.locator('#est-plotKatha'); await f.waitFor({ timeout: 10000 }).catch(() => {}); if (await f.count() && await f.isEditable().catch(() => false) && !(await f.inputValue())) { await f.fill('20'); await p.waitForTimeout(400); } };
+const go = async (p, r) => { await p.evaluate((x) => { location.hash = `#/${x}`; }, r); await p.waitForTimeout(1000); if (r === 'estimates/new') await land(p); };
 const btn = (p, n) => p.getByRole('button', { name: n, exact: true });
 const dlg = (p) => p.locator('dialog[open]').last();
 const agree = async (p) => {

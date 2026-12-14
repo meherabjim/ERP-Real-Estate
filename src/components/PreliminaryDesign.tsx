@@ -1,8 +1,9 @@
+import { Columns3 } from 'lucide-react';
 /** The foundation the estimate worked out: columns, loads, piles and caps, as an engineer sizes them first. */
 import { useApp } from '../context/App';
 import { groundHomes, groundUse, homeCount, type Inputs, type Result } from '../estimator/calc';
 import { preliminaryDesign } from '../estimator/design';
-import { FOOTING } from '../estimator/piling';
+import { capDetail, FOOTING } from '../estimator/piling';
 import { formatNumber } from '../lib/format';
 import { Card } from './ui';
 
@@ -33,13 +34,15 @@ export default function PreliminaryDesign({ inputs, result, perPileKn, emptyRepo
       ...(perPileKn ? [[tr('একটি পাইলের ভার', 'Load on one pile'), guessed
         ? tr(`${n(perPileKn)} কিলোনিউটন (মাটি পরীক্ষা ছাড়া, ধরে নেওয়া ঘর্ষণ ${n(inputs.pileFriction ?? 15)} কিলোনিউটন/বর্গমিটার; শুধু ধারণার জন্য)`, `${n(perPileKn)} kN (no soil test: assumed friction of ${n(inputs.pileFriction ?? 15)} kN/m², only a guide)`)
         : tr(`${n(perPileKn)} কিলোনিউটন (মাটির রিপোর্ট থেকে)`, `${n(perPileKn)} kN (from the soil report)`)]] : []),
-      [tr('পাইল ক্যাপের কংক্রিট', 'Pile cap concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
+      [capDetail(inputs)?.raft ? tr('পাইল র‍্যাফটের কংক্রিট (আলাদা ক্যাপ গায়ে গায়ে লেগে যেত)', 'Pile raft concrete (separate caps would almost touch)') : tr('পাইল ক্যাপের কংক্রিট', 'Pile cap concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
     ] as [string, string][] : footing ? [
+      footing.raft ? [tr('র‍্যাফট ফাউন্ডেশন', 'Raft foundation'), tr(`আলাদা ফুটিং কলামের মাঝে আঁটে না, তাই পুরো ভবনের নিচে একটি ঢালাই: ${n(footing.groups[0].a, 1)} × ${n(footing.groups[0].b, 1)} মিটার, ${n(footing.groups[0].h * 1000)} মিমি পুরু`,
+        `Separate footings would not fit between the columns, so one slab under the whole building: ${n(footing.groups[0].a, 1)} × ${n(footing.groups[0].b, 1)} m, ${n(footing.groups[0].h * 1000)} mm thick`)] :
       [tr('ফুটিং', 'Footings'), tr(`প্রতি কলামের নিচে একটি, মোট ${footing.caps}টি; ${footing.groups.map((g) => `${n(g.a, 2)} মি`).join(', ')} চওড়া`,
         `one under each column, ${footing.caps} in all; ${footing.groups.map((g) => `${n(g.a, 2)} m`).join(', ')} wide`)],
       ...(emptyReport ? [[tr('পাইল', 'Piles'), tr('মাটির রিপোর্টে পাইলের ভার নেই, তাই আপাতত ফুটিং ধরা হয়েছে', 'The soil report gives no pile capacity, so footings are used for now')]] as [string, string][] : []),
       [tr('ধরে নেওয়া মাটির ভারবহন ক্ষমতা', 'Assumed soil bearing capacity'), tr(`${n(inputs.soilBearing)} কিলোনিউটন/বর্গমিটার (মাটি পরীক্ষা ছাড়া)`, `${n(inputs.soilBearing)} kN/m² (no soil test)`)],
-      [tr('ফুটিংয়ের কংক্রিট', 'Footing concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
+      [footing.raft ? tr('র‍্যাফটের কংক্রিট', 'Raft concrete') : tr('ফুটিংয়ের কংক্রিট', 'Footing concrete'), tr(`${n(inputs.capConcrete, 1)} ঘনমিটার`, `${n(inputs.capConcrete, 1)} m³`)],
     ] as [string, string][] : [[tr('পাইল ও পাইল ক্যাপ', 'Piles and pile caps'), emptyReport
       ? tr('মাটির রিপোর্টে পাইলের ভার নেই, তাই হিসাবে ধরা হয়নি', 'Not in the estimate: the soil report gives no pile capacity')
       : inputs.floors > FOOTING.maxFloors
@@ -47,7 +50,7 @@ export default function PreliminaryDesign({ inputs, result, perPileKn, emptyRepo
         : tr('ফুটিং এত বড় হয় যে কলামের মাঝে জায়গা থাকে না; মাটির রিপোর্ট দিলে হিসাব হবে', 'Worked out once there is a soil report: footings would be too wide to fit between the columns')]] as [string, string][]),
   ];
   return (
-    <Card title={tr('ভিত্তি ও কাঠামো', 'Foundation and frame')}>
+    <Card icon={Columns3} title={tr('ভিত্তি ও কাঠামো', 'Foundation and frame')}>
       <dl className="divide-y divide-line text-sm">
         {rows.map(([k, v]) => (
           <div key={k} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">

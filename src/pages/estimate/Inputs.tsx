@@ -1,6 +1,9 @@
 /** The input sections of the estimate page: one box per value, the soil help and the piles' share of the cost. */
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, Info } from 'lucide-react';
+import {
+  ArrowDownToLine, BrickWall, ChevronDown, Columns3, FlaskConical, Grid3x3, HardHat, Info, Layers, LayoutGrid, Paintbrush, SlidersHorizontal, Tags,
+  type LucideIcon,
+} from 'lucide-react';
 import { useApp } from '../../context/App';
 import { BORING_SPACING, LARGE_BUILDING_FLOORS, soilGuidance, type Inputs, type Result, type SoilWarning } from '../../estimator/calc';
 import { SOURCES, unitName, type InputField, type Text } from '../../estimator/fields';
@@ -24,13 +27,26 @@ export function PileShare({ cost, count }: { cost: Result['cost']; count: number
   );
 }
 
-export function Part({ id, title, note, open, problems, children }: {
+/** A picture for each group of values, so the long form is easy to find one's way in. */
+const PART_ICONS: Record<string, LucideIcon> = {
+  layout: LayoutGrid, soil: Layers, piling: ArrowDownToLine, structure: Columns3, walls: BrickWall, mix: FlaskConical,
+  rates: Tags, labour: HardHat, bars: Grid3x3, works: Paintbrush,
+};
+
+export function Part({ id, title, note, open, problems, children, n }: {
   id: string; title: string; note?: string; open: boolean; problems: number; children: ReactNode;
+  /** Its place in the form, shown as a number. */
+  n?: number;
 }) {
   const { tr } = useApp();
+  const Icon = PART_ICONS[id] ?? SlidersHorizontal;
   return (
-    <details id={`part-${id}`} open={open} className="group card p-0!">
-      <summary className="flex min-h-12 list-none items-center gap-2 px-4 py-2 font-semibold [&::-webkit-details-marker]:hidden">
+    <details id={`part-${id}`} open={open} className="group card overflow-hidden p-0!">
+      <summary className="flex min-h-14 list-none items-center gap-3 px-4 py-2.5 font-semibold transition-colors hover:bg-sunken group-open:bg-accent-soft/60 [&::-webkit-details-marker]:hidden">
+        <span className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent group-open:bg-accent group-open:text-on-accent" aria-hidden>
+          <Icon size={18} />
+          {n !== undefined && <span className="absolute -end-1.5 -top-1.5 grid size-4.5 place-items-center rounded-full bg-surface text-[10px] font-bold text-accent ring-1 ring-line">{n}</span>}
+        </span>
         {title}
         {problems > 0 && <Badge tone="bad">{tr(`${problems}টি ঠিক করুন`, `${problems} to fix`)}</Badge>}
         <ChevronDown size={18} className="ml-auto shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />

@@ -15,7 +15,9 @@ p.setDefaultTimeout(15000);
 p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errs.push(m.text().slice(0, 300)); });
 p.on('pageerror', (e) => errs.push(`PAGEERROR ${e.message}`));
 const wait = (n) => p.waitForTimeout(n * 2);
-const go = async (r) => { await p.evaluate((x) => { location.hash = `#/${x}`; }, r); await wait(800); };
+/** A new estimate asks for the land area first; the checks use 20 katha, where the flats always fit. */
+const land = async (p) => { const f = p.locator('#est-plotKatha'); await f.waitFor({ timeout: 10000 }).catch(() => {}); if (await f.count() && await f.isEditable().catch(() => false) && !(await f.inputValue())) { await f.fill('20'); await p.waitForTimeout(400); } };
+const go = async (r) => { await p.evaluate((x) => { location.hash = `#/${x}`; }, r); await wait(800); if (r === 'estimates/new') await land(p); };
 const btn = (name, exact = true) => p.getByRole('button', { name, exact });
 const dlg = () => p.locator('dialog[open]').last();
 const main = () => p.locator('main').innerText();
@@ -169,7 +171,7 @@ await step('config', async () => {
   await go('config?page=estimator_inputs'); await btn('Slab thickness: edit').click(); await dlg().getByLabel('Slab thickness').fill('0.5'); await saveDlg();
   ok('a default outside its limits is refused', (await dlg().innerText()).includes('not valid'));
   await dlg().getByLabel('Slab thickness').fill('0.15'); await saveDlg(); ok('default changed', (await main()).includes('0.15 m'));
-  await btn('Plot area: edit').click(); await dlg().getByLabel('Plot area').fill('5'); await saveDlg(); await btn('Plot area: edit').click(); await dlg().getByLabel('Plot area').fill(''); await saveDlg();
+  await btn('Land area: edit').click(); await dlg().getByLabel('Land area').fill('5'); await saveDlg(); await btn('Land area: edit').click(); await dlg().getByLabel('Land area').fill(''); await saveDlg();
   ok('a default can be cleared', (await main()).includes('Empty'));
 
   await go('config?page=app_settings');
@@ -190,7 +192,7 @@ await step('config', async () => {
   await btn('Personal data access').click(); await wait(600); ok('access log has the reason', (await main()).includes('Checking with NID'));
 });
 await step('estimate', async () => {
-  await go(''); await p.locator('main').getByRole('link', { name: 'Building estimate', exact: true }).click(); await p.getByTestId('total').waitFor();
+  await go(''); await p.locator('main').getByRole('link', { name: 'Building estimate', exact: true }).click(); await land(p); await p.getByTestId('total').waitFor();
   const total = () => p.getByTestId('total').innerText();
   ok('dashboard button opens the estimator with the new defaults', (await p.locator('#est-slabThickness').inputValue()) === '0.15' && (await p.locator('#est-rateCement').inputValue()) === '520');
   await p.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
@@ -323,7 +325,7 @@ await step('second-tab', async () => {
   await q.waitForSelector('#auth-user', { timeout: 20000 }); ok('the new tab works', true);
   await p.getByText('now running in another tab').waitFor(); ok('the old tab explains what happened', true);
   await q.locator('[data-user=tenant]').click(); await q.getByText('Welcome').first().waitFor(); await q.locator('main').getByText('My projects').first().waitFor({ timeout: 30000 }).catch(() => {}); ok('one-press demo login', (await q.locator('main').innerText()).includes('My projects'));
-  await q.evaluate(() => { location.hash = '#/estimates/new'; }); await q.getByTestId('total').waitFor(); ok('every customer can make an estimate', (await q.locator('main').innerText()).includes('floor building estimate'));
+  await q.evaluate(() => { location.hash = '#/estimates/new'; }); await land(q); await q.getByTestId('total').waitFor(); ok('every customer can make an estimate', (await q.locator('main').innerText()).includes('floor building estimate'));
   await p.getByRole('button', { name: /Use it here/ }).click();
   await p.waitForSelector('[data-app]', { state: 'attached', timeout: 30000 }); await q.getByText('now running in another tab').waitFor();
   await go('projects'); await p.locator('main').getByText('Badda Project').first().waitFor({ timeout: 30000 }).catch(() => {}); ok('the old tab can take it back, with its data', (await main()).includes('Badda Project')); await q.close();

@@ -5,11 +5,11 @@
  *
  * Quantities [VERIFY with the engineer and the contractor]:
  * - excavation over the footprint, as deep as the pile caps plus 150 mm (1 m without caps); sand filling under the
- *   ground floor as deep as entered
+ *   ground floor to raise the floor as much as entered, less the slab, lean concrete, soling and grade beams on it
  * - shuttering on every concrete face that is cast against a form
  * - paint on every plastered wall face and every ceiling
- * - a lift from 6 floors (BNBC asks for one in taller buildings), a second when there are more than 40 flats,
- *   and a generator with the lift; the user can ask for them in a smaller building, or leave them out
+ * - a lift only when the user chooses one (a building of 6 floors or more is warned that BNBC asks for one), a
+ *   second when there are more than 40 flats, and a generator with the lift
  * - switches leave out electrical work, water and sanitary work, finishes (paint, doors, windows and tiles) and the
  *   boundary wall, for an estimate of only what the user wants
  * - water: 5 people a flat, 135 litres a person a day, tanks for 2 days in all (underground and on the roof)
@@ -24,12 +24,17 @@
  */
 import type { Inputs, Volumes } from './calc';
 import type { Text } from './fields';
+import { landSqft } from './land';
 
 export type WorkId = 'earthwork' | 'filling' | 'shuttering' | 'roof' | 'paint' | 'doors' | 'plumbing' | 'electrical'
   | 'lift' | 'generator' | 'water' | 'septic' | 'boundary' | 'pileHead' | 'integrity' | 'loadTest' | 'carting'
   | 'substation' | 'fire' | 'fees';
 
-export interface WorkRow { id: WorkId; name: Text; quantity: number; unit: string; rate: number; cost: number; interior: boolean }
+export interface WorkRow {
+  id: WorkId; name: Text; quantity: number; unit: string; rate: number; cost: number; interior: boolean;
+  /** How the quantity was worked out, where it is not plain. */
+  basis?: Text;
+}
 
 const t = (bn: string, en: string): Text => ({ bn, en });
 export const WORKS: Record<WorkId, { name: Text; unit: string; rate: string; interior: boolean }> = {
@@ -91,13 +96,13 @@ export function hasGenerator(i: Inputs) {
 }
 
 /**
- * Warnings when a building of 6 floors or more leaves out what the rules ask for: a lift (BNBC) and a fire fighting
- * system (the fire service). The cost can still leave them out, for an estimate of only part of the work.
+ * Warnings when a building of 6 floors or more leaves out a fire fighting system (the fire service asks for one). The
+ * cost can still leave it out, for an estimate of only part of the work. A lift is the user's choice in an estimate,
+ * so leaving it out is not warned about; it is only listed with what the cost leaves out.
  */
 export function serviceWarnings(i: Inputs): Text[] {
   if ((i.buildingFloors ?? i.floors) < LIFT_FLOORS || i.noGround) return [];
   return [
-    ...(!hasLift(i) ? [t(`${LIFT_FLOORS} তলা বা বেশি ভবনে লিফট রাখতে হয় (জাতীয় ইমারত নির্মাণ বিধিমালা)। এই এস্টিমেটে লিফটের খরচ ধরা হয়নি।`, `A building of ${LIFT_FLOORS} floors or more must have a lift (BNBC). This estimate leaves the lift out.`)] : []),
     ...(!hasFire(i) ? [t(`${SERVICES_FLOORS} তলা বা বেশি ভবনে ফায়ার সার্ভিসের ছাড়পত্র ও অগ্নিনির্বাপণ ব্যবস্থা লাগে। এই এস্টিমেটে সেটি ধরা হয়নি।`, `A building of ${SERVICES_FLOORS} floors or more needs a fire service clearance and a fire fighting system. This estimate leaves it out.`)] : []),
   ];
 }
@@ -113,10 +118,11 @@ export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   const finishes = isOn(i, 'withFinishes');
   const paint = finishes && isOn(i, 'withPaint');
   const doors = finishes && isOn(i, 'withDoors');
-  const plot = i.plotKatha ? 4 * Math.sqrt(i.plotKatha * 720) * FT - GATE : 0;
+  const land = landSqft(i);
+  const plot = land ? 4 * Math.sqrt(land) * FT - GATE : 0;
   return {
     earthwork: ground && isOn(i, 'withEarthwork') ? v.excavation : 0,
-    filling: ground && isOn(i, 'withEarthwork') ? v.footprint * (i.fillDepth ?? 0) : 0,
+    filling: ground && isOn(i, 'withEarthwork') ? v.fill : 0,
     shuttering: isOn(i, 'withShuttering') ? v.formwork : 0,
     roof: ground && isOn(i, 'withRoof') ? v.footprint : 0,
     paint: paint ? v.plasterArea + v.ceilingArea : 0,
@@ -138,17 +144,37 @@ export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   };
 }
 
+/** How the earthwork, sand filling and roof quantities come about, shown under their names. */
+function basisOf(id: WorkId, i: Inputs, v: Volumes, quantity: number): Text | null {
+  const n = (x: number, d = 2) => String(Number(x.toFixed(d)));
+  const area = n(v.footprint, 1);
+  if (id === 'earthwork' && v.footprint > 0) {
+    return t(`ভবনের নিচে ${area} বর্গমিটার, গড়ে ${n(quantity / v.footprint)} মিটার গভীর: ভিত, গ্রেড বিম ও মেঝের নিচের স্তরের জন্য।`,
+      `${area} m² under the building, on average ${n(quantity / v.footprint)} m deep: for the foundation, the grade beams and the layers under the floor.`);
+  }
+  if (id === 'filling' && v.footprint > 0) {
+    return t(`মেঝে ${n(Number(i.fillDepth))} মিটার উঁচু; স্ল্যাব, লিন কংক্রিট ও সোলিং বাদে প্রায় ${n(quantity / v.footprint)} মিটার বালি, ${area} বর্গমিটারে। জমি আগেই উঁচু হলে লাগে না।`,
+      `The floor is raised ${n(Number(i.fillDepth))} m; less the slab, lean concrete and soling, about ${n(quantity / v.footprint)} m of sand over ${area} m². Not needed if the land is already high enough.`);
+  }
+  if (id === 'roof') {
+    return t(`ছাদের আয়তন, এক তলার সমান (${area} বর্গমিটার)। বৃষ্টির পানি চুঁইয়ে পড়া ঠেকাতে সাধারণত করা হয়; পরে তলা বাড়ানোর পরিকল্পনা থাকলে বাদ দেওয়া যায়।`,
+      `The roof area, the same as one floor (${area} m²). Usually done so rain does not leak through; it can be left out if more floors will be added later.`);
+  }
+  return null;
+}
+
 export function otherWorks(i: Inputs, v: Volumes) {
   const q = workQuantities(i, v);
   const rows: WorkRow[] = workIds.map((id) => {
     const w = WORKS[id];
     const rate = Number(i[w.rate] ?? 0) || 0;
-    return { id, name: w.name, quantity: q[id], unit: w.unit, rate, cost: q[id] * rate, interior: w.interior };
+    return { id, name: w.name, quantity: q[id], unit: w.unit, rate, cost: q[id] * rate, interior: w.interior, ...(basisOf(id, i, v, q[id]) ? { basis: basisOf(id, i, v, q[id])! } : {}) };
   }).filter((r) => r.quantity > 0 && r.rate > 0);
   const total = rows.reduce((a, r) => a + r.cost, 0);
   // What the user switched off, for the list of what the cost leaves out.
   const off: Text[] = [
-    ...(i.withLift === 'no' ? [t('লিফট', 'Lift')] : []),
+    // A lift is only listed as left out where the rules ask for one.
+    ...(!hasLift(i) && (i.buildingFloors ?? i.floors) >= LIFT_FLOORS ? [t('লিফট', 'Lift')] : []),
     ...(i.withGenerator === 'no' ? [t('জেনারেটর', 'Generator')] : []),
     ...(!isOn(i, 'withElectrical') ? [t('বিদ্যুতের কাজ', 'Electrical work')] : []),
     ...(!isOn(i, 'withWater') ? [t('পানি ও স্যানিটারি (পাইপ, ফিটিংস, ট্যাংক, সেপটিক)', 'Water and sanitary work (pipes, fittings, tanks, septic tank)')] : []),
@@ -167,7 +193,7 @@ export function otherWorks(i: Inputs, v: Volumes) {
   const has = (id: WorkId) => rows.some((r) => r.id === id);
   return { rows, total, off, interior: rows.filter((r) => r.interior).reduce((a, r) => a + r.cost, 0),
     /** Boundary wall is left out because the plot size is not known. */
-    noPlot: !i.noGround && !i.plotKatha && isOn(i, 'withBoundary') && (Number(i.rateBoundary) || 0) > 0,
+    noPlot: !i.noGround && landSqft(i) === null && isOn(i, 'withBoundary') && (Number(i.rateBoundary) || 0) > 0,
     /** Which of the usual left-out items are priced here, so the list of what is not included can drop them. */
     has: { substation: has('substation'), fire: has('fire'), fees: has('fees') } };
 }

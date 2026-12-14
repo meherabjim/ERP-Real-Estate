@@ -136,12 +136,25 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
       `The report has ${soil.boreholes.length} ${soil.boreholes.length === 1 ? 'borehole' : 'boreholes'}. The weakest, ${hole.code}, is used.`,
     ]);
     if (layers.length) soilLines.push([`${hole.code}-এর মাটি: ${layers.map((l) => l[0]).join('; ')}।`, `Soil at ${hole.code}: ${layers.map((l) => l[1]).join('; ')}.`]);
-    const water = hole.groundwater_m ?? soil.groundwater;
+    // The highest water of all the boreholes, as the whole site must be dug and kept dry.
+    const levels = [...soil.boreholes.map((b) => b.groundwater_m), soil.groundwater].filter((x): x is number => x != null && x >= 0);
+    const water = levels.length ? Math.min(...levels) : null;
     if (water != null) {
+      const high = levels.length > 1 && Math.max(...levels) - water > 0.05
+        ? [` (বোরহোলগুলোর মধ্যে সবচেয়ে ওপরে; সব মিলে ${num(water)}–${num(Math.max(...levels))} মিটার)`, ` (the highest of the boreholes; ${num(water)}–${num(Math.max(...levels))} m in all)`]
+        : ['', ''];
       soilLines.push([
-        `মাটির নিচে পানি ${num(water)} মিটারে। বোরিংয়ের সময় গর্ত বেন্টোনাইট বা পানি ভরা রেখে খাড়া রাখুন, আর ওপরে ক্যাসিং পাইপ দিন।`,
-        `Groundwater is at ${num(water)} m. Keep the bore full of bentonite or water while boring so it does not cave in, with a casing pipe at the top.`,
+        `মাটির নিচে পানি ${num(water)} মিটারে${high[0]}। বোরিংয়ের সময় গর্ত বেন্টোনাইট বা পানি ভরা রেখে খাড়া রাখুন, আর ওপরে ক্যাসিং পাইপ দিন।`,
+        `Groundwater is at ${num(water)} m${high[1]}. Keep the bore full of bentonite or water while boring so it does not cave in, with a casing pipe at the top.`,
       ]);
+      // The pit for the caps, raft or footings, with the lean concrete under them.
+      const pit = f.caps ? (f.caps.footing ? FOOTING.depth : Math.max(...f.caps.groups.map((g) => g.h))) + DETAIL.cap.lean + 0.075 : 0;
+      if (pit > water) {
+        soilLines.push([
+          `ভিতের গর্ত প্রায় ${num(pit)} মিটার গভীর, পানির স্তরের নিচে। ঢালাই শেষ না হওয়া পর্যন্ত পাম্প দিয়ে পানি সরিয়ে গর্ত শুকনো রাখতে হবে (ডিওয়াটারিং); এর খরচ ঠিকাদারের সাথে ঠিক করুন।`,
+          `The foundation pit is about ${num(pit)} m deep, below the groundwater. Pump the water out and keep the pit dry until the concrete is cast (dewatering); agree its cost with the contractor.`,
+        ]);
+      }
     }
     if (p) {
       const tip = layerAt(hole.layers, p.length);
@@ -202,15 +215,18 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
       const s = sizes.get(key);
       if (s) s.caps += g.caps; else sizes.set(key, { caps: g.caps, piles: g.piles, a: g.a, b: g.b, h: g.h });
     }
-    const lines: Line[] = [...sizes.values()].map((g) => [
+    const lines: Line[] = [...sizes.values()].map((g) => (f.caps!.raft ? [
+      `পুরো ভবনের নিচে একটাই পাইল র‍্যাফট, ${g.piles}টি পাইলের ওপর: ${num(g.a, 2)} × ${num(g.b, 2)} মিটার, ${num(g.h, 2)} মিটার গভীর। আলাদা ক্যাপ দিলে ক্যাপগুলো প্রায় গায়ে গায়ে লেগে যেত।`,
+      `One pile raft under the whole building, on ${g.piles} piles: ${num(g.a, 2)} × ${num(g.b, 2)} m, ${num(g.h, 2)} m deep. Separate caps would almost touch.`,
+    ] : [
       `${g.caps}টি ক্যাপ, প্রতিটিতে ${g.piles}টি পাইল: ${num(g.a, 2)} × ${num(g.b, 2)} মিটার, ${num(g.h, 2)} মিটার গভীর।`,
       `${g.caps} ${g.caps === 1 ? 'cap' : 'caps'} of ${g.piles} piles: ${num(g.a, 2)} × ${num(g.b, 2)} m, ${num(g.h, 2)} m deep.`,
-    ] as Line);
+    ]) as Line);
     lines.push(
       [`নিচে ${c.bottom} মিমি রড দুই দিকেই ${mm(c.bottomAt)} মিমি পরপর, দুই মাথা ওপরে বাঁকানো; ওপরে ${c.top} মিমি রড দুই দিকেই ${mm(c.topAt)} মিমি পরপর।`, `Bottom: ${c.bottom} mm bars ${mm(c.bottomAt)} mm apart both ways, bent up at the ends; top: ${c.top} mm bars ${mm(c.topAt)} mm apart both ways.`],
       [`রডের বাইরে ${mm(c.cover)} মিমি কংক্রিট; নিচে আগে ${mm(c.lean)} মিমি ঢালাই (লিন কংক্রিট) দিন। পাইলের মাথা ক্যাপের ভেতর ৭৫ মিমি ঢুকবে।`, `${mm(c.cover)} mm of concrete outside the bars; first a ${mm(c.lean)} mm layer of lean concrete. Pile heads go 75 mm into the cap.`],
     );
-    parts.push({ id: 'caps', title: ['পাইল ক্যাপ', 'Pile caps'], lines });
+    parts.push({ id: 'caps', title: f.caps.raft ? ['পাইল র‍্যাফট', 'Pile raft'] : ['পাইল ক্যাপ', 'Pile caps'], lines });
   }
 
   if (f.column) {

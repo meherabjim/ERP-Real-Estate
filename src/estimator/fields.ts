@@ -21,6 +21,11 @@ export interface InputField {
   type: 'number' | 'select' | 'text' | 'checkbox' | 'depths';
   integer?: boolean;
   optional?: boolean;
+  /**
+   * Needed in the form, though the database lets it be empty: there is no sensible default (such as the land area), and
+   * older estimates without it still open.
+   */
+  askedFirst?: boolean;
   /** Left empty, it counts as 0: a room nobody wants is simply left empty. */
   emptyIsZero?: boolean;
   noConfirm?: boolean;
@@ -65,10 +70,18 @@ export const SECTIONS: Section[] = [
   {
     id: 'layout', name: { bn: 'লেআউট', en: 'Layout' },
     fields: [
+      // The land comes first: only with it can the app tell whether the flats asked for fit.
+      f('plotKatha', null, 0.5, 100000, '', 'admin', ['জমির আয়তন', 'Land area'],
+        ['দলিল ও জরিপ থেকে নিন, পাশের ঘরে একক বেছে নিন (1 কাঠা = 720 বর্গফুট, 1 শতাংশ = 435.6 বর্গফুট)। এটি দিয়ে দেখা হয় এক তলার ফ্ল্যাটগুলো জমিতে ধরে কি না; না ধরলে এস্টিমেট হবে না।', 'Take it from the deed and survey, and choose its unit beside it (1 katha = 720 sq ft, 1 decimal = 435.6 sq ft). It is used to check that the flats of one floor fit on the land; if they do not, there is no estimate.'], { optional: true, askedFirst: true }),
+      f('landUnit', 'katha', 0, 0, '', 'admin', ['জমির মাপের একক', 'Unit of the land area'],
+        ['জমির আয়তন কোন এককে দেওয়া হয়েছে।', 'The unit the land area is given in.'],
+        { type: 'select', noConfirm: true, options: {
+          katha: { bn: 'কাঠা', en: 'Katha' }, sqft: { bn: 'বর্গফুট', en: 'Sq ft' }, decimal: { bn: 'শতাংশ (ডেসিমাল)', en: 'Decimal (shotok)' },
+        } }),
       f('floors', 1, 1, 20, '', 'architect', ['কত তলা', 'Number of floors'],
         ['অনুমোদিত নকশা অনুযায়ী তলার সংখ্যা, নিচতলাসহ। বিম, কলাম, স্ল্যাব, দেয়াল, প্লাস্টার ও টাইলস এই সংখ্যা দিয়ে গুণ হয়, কিন্তু পাইল ও পাইল ক্যাপ হয় না। ভুল হলে পুরো হিসাব ভুল হবে।', 'Number of floors in the approved drawing, with the ground floor. Beams, columns, slabs, walls, plaster and tiles are multiplied by it, but piles and pile caps are not. If wrong, the whole estimate is wrong.'], INT),
-      f('units', 2, 1, 20, '', 'architect', ['প্রতি তলায় ইউনিট', 'Units per floor'],
-        ['প্রতি তলায় পাশাপাশি কয়টি ইউনিট আছে। ভুল হলে মেঝে, স্ল্যাব ও টাইলসের হিসাব সরাসরি ভুল হবে।', 'How many units sit side by side on each floor. If wrong, floor, slab and tile quantities are all wrong.'], INT),
+      f('units', 2, 1, 20, '', 'architect', ['প্রতি তলায় ফ্ল্যাট', 'Flats per floor'],
+        ['এক তলায় কয়টি ফ্ল্যাট। ফ্ল্যাটগুলো মিলে তলার আয়তন, তাই এগুলো জমিতে ধরতে হবে। ভুল হলে মেঝে, স্ল্যাব ও টাইলসের হিসাব ভুল হবে।', 'How many flats on each floor. Together they make the floor, so they must fit on the land. If wrong, floor, slab and tile quantities are wrong.'], INT),
       f('groundUse', 'flats', 0, 0, '', 'architect', ['নিচতলায় কী থাকবে', 'What the ground floor is for'],
         ['ফ্ল্যাট: ওপরের তলার মতো (সংখ্যা নিচে বদলানো যায়)। পার্কিং: ভেতরের দেয়াল, টাইলস ও ফ্ল্যাটের কাজ থাকে না, শুধু একটি গার্ড রুম ও টয়লেট; তখন পার্কিংয়ের খরচ ফ্ল্যাটগুলোর দামে ভাগ হয়। নিজের বাসা: পুরো তলা একটি বাসা।', 'Flats: like the floors above (the number can be changed below). Parking: no inner walls, tiles or flat work, only a guard room and a toilet; the parking is then paid for by the flats. A house: the whole floor is one home.'],
         { type: 'select', noConfirm: true, options: {
@@ -77,21 +90,21 @@ export const SECTIONS: Section[] = [
       f('groundUnits', null, 1, 20, '', 'architect', ['নিচতলায় ফ্ল্যাটের সংখ্যা', 'Flats on the ground floor'],
         ['খালি রাখলে ওপরের তলার সমান। কম ফ্ল্যাট দিলে প্রতিটি বড় হয়, আর তার দাম তার আয়তন অনুযায়ী ভাগ হয়।', 'Left empty, the same as the floors above. Fewer flats are larger, and each pays a share by its area.'],
         { ...INT, optional: true, noConfirm: true }),
-      f('unitArea', 1500, 100, 10000, 'sq ft', 'architect', ['প্রতি ইউনিটের আয়তন', 'Area per unit'],
-        ['একটি ইউনিটের মোট আয়তন। ভুল হলে স্ল্যাব, টাইলস ও প্রতি বর্গফুট খরচ ভুল হবে।', 'Total area of one unit. If wrong, slab, tiles and cost per sq ft are wrong.']),
-      f('carpetArea', null, 50, 10000, 'sq ft', 'architect', ['প্রতি ইউনিটের কার্পেট এরিয়া', 'Carpet area per unit'],
-        ['ইউনিটের ভেতরের ব্যবহারযোগ্য মেঝে। শুধু প্রতি বর্গফুটের আলাদা খরচ দেখাতে লাগে।', 'The usable floor inside one unit. Only used to show a separate cost per sq ft.'], { optional: true }),
-      f('bedrooms', 3, 0, 10, '', 'architect', ['বেডরুম (প্রতি ইউনিট)', 'Bedrooms (per unit)'],
-        ['প্রতি ইউনিটে বেডরুমের সংখ্যা। সমন্বয় চালু থাকলে এটি দেয়ালের দৈর্ঘ্য বদলায়; ভুল হলে ইটের হিসাব ভুল হবে।', 'Bedrooms in each unit. With adjustment on, this changes the wall length; if wrong, bricks are wrong.'], ROOMS),
-      f('washrooms', 3, 0, 10, '', 'architect', ['ওয়াশরুম (প্রতি ইউনিট)', 'Washrooms (per unit)'],
-        ['প্রতি ইউনিটে ওয়াশরুমের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; স্যানিটারি ফিটিংস এই হিসাবে নেই।', 'Washrooms in each unit. If wrong, wall quantities may be wrong; sanitary fittings are not in this estimate.'], ROOMS),
-      f('kitchens', 1, 0, 5, '', 'architect', ['রান্নাঘর (প্রতি ইউনিট)', 'Kitchens (per unit)'],
-        ['প্রতি ইউনিটে রান্নাঘরের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; কেবিনেট এই হিসাবে নেই।', 'Kitchens in each unit. If wrong, wall quantities may be wrong; cabinets are not in this estimate.'], ROOMS),
-      f('balconies', 2, 0, 10, '', 'architect', ['বারান্দা (প্রতি ইউনিট)', 'Balconies (per unit)'],
-        ['প্রতি ইউনিটে বারান্দার সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; রেলিং এই হিসাবে নেই।', 'Balconies in each unit. If wrong, wall quantities may be wrong; railings are not in this estimate.'], ROOMS),
+      f('unitArea', 1500, 100, 10000, 'sq ft', 'architect', ['প্রতি ফ্ল্যাটের আয়তন', 'Area per flat'],
+        ['একটি ফ্ল্যাটের বিক্রির আয়তন, সিঁড়ি, লিফট ও লবির ভাগসহ (প্রতি তলার মোট আয়তন = ফ্ল্যাটের সংখ্যা × এই আয়তন)। শুধু ফ্ল্যাটের ভেতরের আয়তন জানা থাকলে তার সাথে প্রায় ১৫–২০% যোগ করুন। ভুল হলে স্ল্যাব, টাইলস ও প্রতি বর্গফুট খরচ ভুল হবে।', 'The saleable area of one flat, with its share of the stairs, lift and lobby (each floor = flats × this area). If you know only the area inside the flat, add about 15–20%. If wrong, slab, tiles and cost per sq ft are wrong.']),
+      f('carpetArea', null, 50, 10000, 'sq ft', 'architect', ['প্রতি ফ্ল্যাটের কার্পেট এরিয়া', 'Carpet area per flat'],
+        ['ফ্ল্যাটের ভেতরের ব্যবহারযোগ্য মেঝে। শুধু প্রতি বর্গফুটের আলাদা খরচ দেখাতে লাগে।', 'The usable floor inside one flat. Only used to show a separate cost per sq ft.'], { optional: true }),
+      f('bedrooms', 3, 0, 10, '', 'architect', ['বেডরুম (প্রতি ফ্ল্যাট)', 'Bedrooms (per flat)'],
+        ['প্রতি ফ্ল্যাটে বেডরুমের সংখ্যা। সমন্বয় চালু থাকলে এটি দেয়ালের দৈর্ঘ্য বদলায়; ভুল হলে ইটের হিসাব ভুল হবে।', 'Bedrooms in each flat. With adjustment on, this changes the wall length; if wrong, bricks are wrong.'], ROOMS),
+      f('washrooms', 3, 0, 10, '', 'architect', ['ওয়াশরুম (প্রতি ফ্ল্যাট)', 'Washrooms (per flat)'],
+        ['প্রতি ফ্ল্যাটে ওয়াশরুমের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; স্যানিটারি ফিটিংস এই হিসাবে নেই।', 'Washrooms in each flat. If wrong, wall quantities may be wrong; sanitary fittings are not in this estimate.'], ROOMS),
+      f('kitchens', 1, 0, 5, '', 'architect', ['রান্নাঘর (প্রতি ফ্ল্যাট)', 'Kitchens (per flat)'],
+        ['প্রতি ফ্ল্যাটে রান্নাঘরের সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; কেবিনেট এই হিসাবে নেই।', 'Kitchens in each flat. If wrong, wall quantities may be wrong; cabinets are not in this estimate.'], ROOMS),
+      f('balconies', 2, 0, 10, '', 'architect', ['বারান্দা (প্রতি ফ্ল্যাট)', 'Balconies (per flat)'],
+        ['প্রতি ফ্ল্যাটে বারান্দার সংখ্যা। ভুল হলে দেয়ালের হিসাব ভুল হতে পারে; রেলিং এই হিসাবে নেই।', 'Balconies in each flat. If wrong, wall quantities may be wrong; railings are not in this estimate.'], ROOMS),
       // What to include. Off leaves that cost out, so a small house or a shell-only estimate shows only what is wanted.
-      f('withLift', 'auto', 0, 0, '', 'architect', ['লিফট', 'Lift'],
-        ['নিজে থেকে: ৬ তলা বা বেশি হলে লিফট ধরা হয়। ছোট ভবনেও চাইলে "হ্যাঁ", না চাইলে "না"।', 'Automatic: a lift is counted from 6 floors. Choose "Yes" to add one to a smaller building, or "No" to leave it out.'],
+      f('withLift', 'no', 0, 0, '', 'architect', ['লিফট', 'Lift'],
+        ['"হ্যাঁ" দিলে তবেই লিফট ধরা হয়, যত তলাই হোক। না ধরলে "এই খরচে যা ধরা হয়নি" তালিকায় লিফট দেখায়।', 'A lift is counted only when you choose "Yes", whatever the number of floors. Without it, the lift is listed with what the cost leaves out.'],
         { type: 'select', noConfirm: true, options: CHOICE }),
       f('withGenerator', 'auto', 0, 0, '', 'architect', ['জেনারেটর', 'Generator'],
         ['নিজে থেকে: লিফট থাকলে একটি জেনারেটর ধরা হয়।', 'Automatic: one generator is counted when there is a lift.'],
@@ -115,8 +128,6 @@ export const SECTIONS: Section[] = [
   {
     id: 'soil', name: { bn: 'মাটি', en: 'Soil' },
     fields: [
-      f('plotKatha', null, 0.5, 100, 'katha', 'admin', ['প্লটের আয়তন', 'Plot area'],
-        ['দলিল ও জরিপ থেকে নিন (1 কাঠা = 720 বর্গফুট)। না থাকলে প্লট ছোট কি না এবং ভবনটি জমিতে ধরবে কি না ঠিকভাবে বোঝা যাবে না।', 'Take it from the deed and survey (1 katha = 720 sq ft). Without it, the app cannot properly tell if the plot is small or if the building fits.'], { optional: true }),
       f('boreholes', 2, 1, 20, '', 'soilCompany', ['বোরহোলের সংখ্যা', 'Number of boreholes'],
         ['কয়টি স্থানে মাটি পরীক্ষা হবে। কম হলে দুর্বল মাটির স্তর ধরা না-ও পড়তে পারে।', 'How many points are bored. Too few may miss a weak soil layer.'], { ...INT, hidden: true }),
       f('boreDepths', [20, 20], 5, 60, 'm', 'soilCompany', ['প্রতিটি বোরহোলের গভীরতা', 'Depth of each borehole'],
@@ -152,6 +163,9 @@ export const SECTIONS: Section[] = [
         { ...DESIGN, type: 'select', options: { round: { bn: 'গোল', en: 'Round' }, square: { bn: 'চারকোনা', en: 'Square' } } }),
       f('buildingLoad', null, 1, 1000000, 'kN', 'engineer', ['পাইলের ওপর ভবনের মোট লোড', 'Total building load on the piles'],
         ['কাঠামো প্রকৌশলীর হিসাব করা মোট লোড (সব তলা, মানুষ, আসবাব ও ফিনিশিংসহ)। না থাকলে পাইলের সংখ্যা ঠিকভাবে যাচাই করা যায় না।', 'The total load calculated by the structural engineer, with all floors, people, furniture and finishes. Without it, the number of piles cannot be checked properly.'], { optional: true, design: true }),
+      f('withQuakePiles', true, 0, 0, '', 'engineer', ['ভূমিকম্পের বাড়তি পাইল ধরুন', 'Add piles for earthquakes'],
+        ['৪ তলা বা বেশি ভবনে ভূমিকম্পে ভবন দুলে উঠলে পাশের ও কোণের কলামে চাপ বাড়ে। চালু থাকলে সেই কলামের নিচে বাড়তি পাইল এই হিসাবে ধরা হয় (জাতীয় ইমারত নির্মাণ বিধিমালার সহজ পদ্ধতিতে, আনুমানিক)। বন্ধ করলে শুধু ছাদ ও মেঝের ভারে পাইল ধরা হয়।', 'In a building of 4 floors or more, an earthquake sways the building and the edge and corner columns press harder. When on, the extra piles under them are in this estimate (by the simple method of the building code, roughly). When off, the piles carry only the floors\' load.'],
+        { type: 'checkbox', noConfirm: true }),
       f('pileLabourIncluded', true, 0, 0, '', 'contractor', ['পাইলিংয়ের দরে শ্রমিকের মজুরি ধরা আছে', 'The piling rate includes labour'],
         ['টিক থাকলে এবং পাইলিংয়ের দর দেওয়া থাকলে, পাইলের মালামালের ওপর আলাদা শ্রমিক খরচ যোগ হয় না। ভুল হলে মজুরি দুইবার গোনা হবে বা বাদ পড়বে।', 'When ticked and a piling rate is entered, no extra labour is added to the pile materials. If wrong, labour is counted twice or left out.'], { type: 'checkbox' }),
       f('pileLoadTest', false, 0, 0, '', 'engineer', ['পাইল লোড টেস্ট করা হবে', 'A pile load test will be done'],
@@ -210,7 +224,7 @@ export const SECTIONS: Section[] = [
       f('wallThickness', 0.127, 0.075, 0.4, 'm', 'architect', ['দেয়ালের পুরুত্ব', 'Wall thickness'],
         ['0.127 মি. = 5 ইঞ্চি দেয়াল। বাইরের দেয়াল 10 ইঞ্চি হলে সেখানে ইট প্রায় দ্বিগুণ লাগবে।', '0.127 m is a 5-inch wall. A 10-inch outer wall needs about twice the bricks.']),
       f('openingArea', null, 0, 5000, 'm²', 'architect', ['প্রতি তলায় দরজা-জানালার মোট আয়তন', 'Door and window area per floor'],
-        ['এই জায়গা ইট ও প্লাস্টার থেকে বাদ যায়। ফাঁকা থাকলে ঘরের সংখ্যা থেকে অনুমান করা হয় (2 ইউনিট, 3টি শোবার ঘরে প্রতি তলায় প্রায় 58 বর্গমিটার)। স্থপতির আসল মান দিন।', 'This area is taken off the bricks and plaster. While it is empty, it is assumed from the rooms (about 58 m² a floor for 2 flats with 3 bedrooms). Enter the architect’s real value.'], { optional: true }),
+        ['এই জায়গা ইট ও প্লাস্টার থেকে বাদ যায়। ফাঁকা থাকলে ঘরের সংখ্যা থেকে অনুমান করা হয় (2টি ফ্ল্যাট, 3টি শোবার ঘরে প্রতি তলায় প্রায় 58 বর্গমিটার)। স্থপতির আসল মান দিন।', 'This area is taken off the bricks and plaster. While it is empty, it is assumed from the rooms (about 58 m² a floor for 2 flats with 3 bedrooms). Enter the architect’s real value.'], { optional: true }),
       f('wallUnderBeam', null, 0, 5000, 'm', 'architect', ['প্রতি তলায় বিমের নিচের দেয়াল', 'Length of wall under beams per floor'],
         ['যেসব দেয়াল সরাসরি বিমের নিচে, সেগুলোর মোট দৈর্ঘ্য। ফাঁকা থাকলে বিমের জায়গায় ইটও গোনা হয়।', 'Total length of walls directly under a beam. While it is empty, bricks are also counted where the beam is.'], { optional: true }),
       f('bricksPerM3', null, 300, 700, 'pcs/m³', 'contractor', ['প্রতি ঘনমিটারে ইট (নিজে দিতে চাইলে)', 'Bricks per m³ (to enter your own)'],
@@ -290,7 +304,7 @@ export const SECTIONS: Section[] = [
       f('labourPct', 25, 0, 100, '%', 'contractor', ['শ্রমিক ও অন্যান্য খরচ', 'Labour and other costs'],
         ['ঢালাই, গাঁথনি, প্লাস্টার ও টাইলসের মালামালের খরচের ওপর হার। ঠিকাদারেরা সাধারণত প্রতি বর্গফুটে ৳180–250 নেন, যা এই মালামালের প্রায় 20–30%। কোটেশন নিন।', 'A percentage of the materials for concrete, brickwork, plaster and tiles. Contractors usually ask ৳180–250 a sq ft, about 20–30% of these materials. Get a quote.'], EXAMPLE),
       f('rateBoredPile', null, 0, 100000, '৳/m', 'contractor', ['বোরড পাইলের কাজ', 'Bored piling work'],
-        ['প্রতি মিটারে বোরিং ও যন্ত্রের খরচ, কংক্রিট ও রড ছাড়া। যাচাই করা দর নেই বলে ফাঁকা; ফাঁকা থাকলে মোট খরচ কম দেখাবে।', 'Boring and rig cost per metre, without concrete and steel. Empty because there is no verified rate; while empty, the total is too low.'], { optional: true }),
+        ['৫০০ মিমি (২০ ইঞ্চি) পাইলের প্রতি মিটারে বোরিং ও যন্ত্রের খরচ, কংক্রিট ও রড ছাড়া। অন্য মাপের পাইলে দর ব্যাসের অনুপাতে বাড়ে বা কমে (৬১০ মিমিতে ১.২ গুণ, ৪০৬ মিমিতে ০.৮ গুণ)। ফাঁকা থাকলে মোট খরচ কম দেখাবে।', 'Boring and rig cost per metre of a 500 mm (20 inch) pile, without concrete and steel. Other sizes go up or down with the width (1.2 times for 610 mm, 0.8 times for 406 mm). While empty, the total is too low.'], { optional: true }),
       f('ratePrecastPile', null, 0, 100000, '৳/m', 'contractor', ['প্রিকাস্ট পাইলের কাজ', 'Precast piling work'],
         ['প্রতি মিটারে বাড়তি তৈরি, পরিবহন ও ড্রাইভিং খরচ, কংক্রিট ও রড ছাড়া। কোটেশনে মালামাল থাকলে আলাদা করুন, নইলে দুইবার গোনা হবে।', 'Extra casting, transport and driving cost per metre, without concrete and steel. If the quote includes materials, split them out or they are counted twice.'], { optional: true }),
       f('labourConcrete', null, 0, 300, '%', 'contractor', ['কংক্রিট: শ্রমিকের হার', 'Concrete: labour rate'],
@@ -379,8 +393,8 @@ SECTIONS.push({
       ['কাটা মাটি ট্রাকে করে সাইট থেকে সরানো। মাটি সাইটেই রাখা গেলে লাগে না।', 'Taking the dug soil away by truck. Not needed if the soil can stay on site.'], { type: 'checkbox', noConfirm: true }),
     f('withFees', false, 0, 0, '', 'admin', ['রাজউক, নকশা ও অন্যান্য ফি ধরুন', 'Include RAJUK, design and other fees'],
       ['টিক দিলে নিচে মোট টাকার অঙ্ক দিন।', 'When ticked, enter the total amount below.'], { type: 'checkbox', noConfirm: true }),
-    f('fillDepth', 0.6, 0, 3, 'm', 'engineer', ['নিচতলার মেঝের নিচে বালি ভরাট', 'Sand filling under the ground floor'],
-      ['রাস্তা বা বন্যার পানির ওপরে মেঝে তুলতে কত মিটার ভরাট লাগবে।', 'How many metres of filling lift the floor above the road and flood water.']),
+    f('fillDepth', 0.6, 0, 3, 'm', 'engineer', ['নিচতলার মেঝে কতটা উঁচু হবে', 'How high the ground floor is raised'],
+      ['রাস্তা বা বন্যার পানির ওপরে রাখতে নিচতলার মেঝে এখনকার মাটি থেকে কত মিটার উঁচু হবে। এর মধ্যে মেঝের স্ল্যাব, লিন কংক্রিট ও ইটের সোলিং থাকে (প্রায় ০.২৮ মিটার), বাকিটা বালি ভরাট। জমি আগেই উঁচু হলে 0 দিন।', 'How many metres above the present ground the ground floor sits, to keep it above the road and flood water. The floor slab, lean concrete and brick soling take about 0.28 m of it; the rest is sand filling. Enter 0 if the land is already high enough.']),
     f('rateEarthwork', 400, 0, 100000, '৳/m³', 'contractor', ['মাটি কাটা', 'Excavation'],
       ['প্রায় ৳10–14 প্রতি ঘনফুট।', 'About ৳10–14 a cubic foot.'], EXAMPLE),
     f('rateFilling', 450, 0, 100000, '৳/m³', 'contractor', ['বালি ভরাট ও দুরমুজ', 'Sand filling and compaction'],

@@ -1,3 +1,4 @@
+import { HardHat } from 'lucide-react';
 /** The engineer's guide for the site: soil, piles, caps, columns, beams and slab, with every bar and ring spacing. */
 import { useApp } from '../context/App';
 import type { Inputs, Result } from '../estimator/calc';
@@ -27,7 +28,7 @@ export function SiteGuideList({ inputs, result, perPileKn, fromReport, soil, pri
 export default function SiteGuide(props: Parameters<typeof SiteGuideList>[0]) {
   const { tr } = useApp();
   return (
-    <Card title={tr('মিস্ত্রির জন্য নির্দেশনা', 'Guide for the site')} subtitle={tr('মাটির রিপোর্ট ও তলার সংখ্যা থেকে নিজে হিসাব করা', 'Worked out from the soil report and the number of floors')}>
+    <Card icon={HardHat} title={tr('মিস্ত্রির জন্য নির্দেশনা', 'Guide for the site')} subtitle={tr('মাটির রিপোর্ট ও তলার সংখ্যা থেকে নিজে হিসাব করা', 'Worked out from the soil report and the number of floors')}>
       <SiteGuideList {...props} />
     </Card>
   );

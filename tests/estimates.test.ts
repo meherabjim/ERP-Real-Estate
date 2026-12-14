@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { bricksFromSize, calculateEstimate, canCompareCost, MATERIAL_IDS, openingsFromRooms, partEstimate, scheduleWarnings, slabVolume, soilGuidance, syncDepths, wasteOf, type Inputs } from '../src/estimator/calc';
+import { bricksFromSize, calculateEstimate, canCompareCost, crewsFor, longAfterDays, MATERIAL_IDS, openingsFromRooms, partEstimate, scheduleWarnings, slabVolume, soilGuidance, syncDepths, wasteOf, type Inputs } from '../src/estimator/calc';
 import { capDetail, capSize, columnDetail, foundation, pileDetail, pileGroups } from '../src/estimator/piling';
-import { preliminaryDesign } from '../src/estimator/design';
+import { preliminaryDesign, quakeForces } from '../src/estimator/design';
+import { autoPlan, smallestFlat } from '../src/estimator/autoplan';
 import { FIELDS } from '../src/estimator/fields';
-import { checkInputs, parseInputs, type Limits } from '../src/estimator/inputs';
+import { checkInputs, coverageText, groundFlat, landText, parseInputs, plotMisfitText, type Limits } from '../src/estimator/inputs';
 import { fitRooms, fitSpace, roomPlanText, sizedLengths, withRoomsFitted } from '../src/estimator/space';
 import { costName, NOT_INCLUDED, notIncluded, resultRows, wholeCost } from '../src/estimator/tables';
 import { TestDb } from './helpers';
@@ -59,9 +60,14 @@ describe('calculations', () => {
     // Piles are poured with 0.6 m extra at the head and 10% extra for the hole, and 75 mm of lean concrete goes under the caps.
     // Concrete 1:1.5:3 (8 bags), lean concrete 1:3:6, plaster 0.09 bags a m² with the ceilings at half. It was 1,250 bags
     // with 6.5 bags a m³ and 0.25 bags a m² of plaster.
-    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1329, 28754]);
-    expect(Math.round(r.cost.materials)).toBe(3655200); // 3,092,340 with stone at 3,200 and beam and slab steel at 100 kg a m³
-    expect(Math.round(r.cost.total)).toBe(5956330); // with 25% labour and the work priced as finished work
+    // The bed under the tiles: 25 mm of 1:4 mortar under the floors and 12 mm behind the wall tiles, at 7.3 bags and
+    // 1.02 m³ of sand a m³, and 0.01 bag a m² of slurry. It was 1,329 bags before the bed was counted.
+    const bedM3 = r.volumes.tileArea * 0.025 + r.volumes.wallTileArea * 0.012;
+    expect(r.quantities.bed.m3).toBeCloseTo(bedM3, 9);
+    expect(r.quantities.bed.cement).toBeCloseTo(bedM3 * 7.3 + (r.volumes.tileArea + r.volumes.wallTileArea) * 0.01, 9);
+    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1398, 28754]);
+    expect(Math.round(r.cost.materials)).toBe(3696903); // 3,655,200 before the tile bed; 3,092,340 with stone at 3,200 and beam and slab steel at 100 kg a m³
+    expect(Math.round(r.cost.total)).toBe(6008460); // with 25% labour and the work priced as finished work
     expect(r.labour.totalDays).toBe(116); // 103 before the ceilings were plastered
     expect(r.cost.shell + r.cost.interior).toBeCloseTo(r.cost.total, 6);
     expect(scheduleWarnings(r.labour)).toEqual([]);
@@ -92,7 +98,8 @@ describe('calculations', () => {
   });
   it('uses the same pile caps as the preliminary design', () => {
     for (const [units, unitArea, floors, perPile] of [[4, 1200, 10, 400], [2, 1520, 6, 600], [6, 900, 14, 350], [1, 800, 3, 500]]) {
-      const i: Inputs = { ...old, units, unitArea, floors };
+      // The floors' load only: the earthquake piles are checked below.
+      const i: Inputs = { ...old, units, unitArea, floors, withQuakePiles: false };
       const d = preliminaryDesign(i, calculateEstimate(i), perPile, i.pileDia);
       const used = { ...i, columnCount: d.columns, pileCount: d.piles!.total, capConcrete: d.piles!.capConcrete };
       const groups = pileGroups(used)!;
@@ -100,13 +107,39 @@ describe('calculations', () => {
         for (const g of groups.filter((x) => x.kind === kind)) expect(g.piles).toBe(d.piles!.perColumn[kind]);
       }
       const caps = capDetail(used)!;
-      expect(caps.m3).toBeCloseTo(d.piles!.capConcrete, 6);
-      expect(foundation(used).capSteelKg).toBeCloseTo(caps.steelKg, 6);
+      // Caps that would cover most of the ground are one pile raft instead (the 10-floor building of 4 × 1,200 sq ft).
+      if (caps.raft) expect(caps.groups).toHaveLength(1);
+      else expect(caps.m3).toBeCloseTo(d.piles!.capConcrete, 6);
+      expect(foundation({ ...used, capConcrete: caps.m3 }).capSteelKg).toBeCloseTo(caps.steelKg, 6);
       // One more pile goes to an inner column.
       const more = pileGroups({ ...used, pileCount: used.pileCount + 1 })!;
       expect(more.reduce((a, g) => a + g.piles * g.caps, 0)).toBe(used.pileCount + 1);
     }
   });
+  it('adds piles under the edge and corner columns for earthquakes, from 4 floors, unless turned off', () => {
+    const i: Inputs = { ...old, units: 4, unitArea: 1200, floors: 10 };
+    const r = calculateEstimate(i);
+    const off = preliminaryDesign({ ...i, withQuakePiles: false }, r, 400, i.pileDia).piles!;
+    const on = preliminaryDesign(i, r, 400, i.pileDia).piles!;
+    expect(off.quake).toBe(0);
+    expect(on.perColumn.inner).toBe(off.perColumn.inner);
+    expect(on.perColumn.edge).toBeGreaterThanOrEqual(off.perColumn.edge);
+    expect(on.perColumn.corner).toBeGreaterThanOrEqual(off.perColumn.corner);
+    expect(on.total).toBeGreaterThan(off.total);
+    expect(on.total - off.total).toBe(on.quake);
+    // The push on an edge column is the earthquake's share, added to its two parts of the floors' load.
+    const d = preliminaryDesign(i, r, 400, i.pileDia);
+    const push = quakeForces(i, r).added;
+    expect(on.perColumn.edge).toBe(Math.max(off.perColumn.edge, Math.ceil((2 * d.onePart + push) / 400 - 1e-9)));
+    // The extra piles go to the edge and corner caps.
+    const groups = pileGroups({ ...i, columnCount: d.columns, pileCount: on.total, quakePiles: on.quake })!;
+    const of = (kind: string) => groups.filter((g) => g.kind === kind).reduce((a, g) => a + g.piles * g.caps, 0);
+    expect(of('inner')).toBe(off.perColumn.inner * (d.columnsX - 2) * (d.columnsY - 2));
+    // A low building is left as it was.
+    const low: Inputs = { ...i, floors: 3 };
+    expect(preliminaryDesign(low, calculateEstimate(low), 400, i.pileDia).piles!.quake).toBe(0);
+  });
+
   it('a square pile has its full area', () => {
     const pile = (shape: string) => calculateEstimate({ ...old, pileType: 'precast', pileDia: 0.4064, pileShape: shape }).volumes.concrete.pile;
     expect(pile('square')).toBeCloseTo(16 * 0.4064 ** 2 * 18.3, 8);
@@ -116,7 +149,7 @@ describe('calculations', () => {
   it('counts shared volumes once', () => {
     // With the old pile size, the old formulas gave 3,074,212. Removing the overlaps leaves 2,925,529.
     const r = calculateEstimate({ ...old, pileDia: 0.4, pileLength: 15 });
-    expect(Math.round(r.cost.total)).toBe(5318484); // 3,140,511 before the beam and slab bar lists, two sands and finished work
+    expect(Math.round(r.cost.total)).toBe(5369988); // 5,318,484 before the tile bed; 3,140,511 before the beam and slab bar lists, two sands and finished work
     expect(r.volumes.concreteTotal).toBeCloseTo(98.158, 3);
     expect(r.volumes.removed.beam).toBeCloseTo(5.75, 6);
     expect(r.volumes.removed.column).toBeCloseTo(0.27, 6);
@@ -131,7 +164,7 @@ describe('calculations', () => {
     const r = calculateEstimate({ ...old, openingArea: 40, wallUnderBeam: 100 });
     expect(r.volumes.wall).toBeCloseTo(45.56125, 6); // (431.25 - 40 - 100 x 0.325) x 0.127
     expect(r.volumes.plasterArea).toBeCloseTo(782.5, 6);
-    expect(Math.round(r.cost.total)).toBe(6046390); // 3,460,546 before the beam and slab bar lists, two sands and finished work
+    expect(Math.round(r.cost.total)).toBe(6098520); // 6,046,390 before the tile bed; 3,460,546 before the beam and slab bar lists, two sands and finished work
     const none = calculateEstimate({ ...old, openingArea: 5000, wallUnderBeam: 5000 });
     expect([none.volumes.wall, none.volumes.plasterArea, none.quantities.total.bricks]).toEqual([0, 0, 0]);
     // A 0.23 m beam fills only part of a 0.4 m wall.
@@ -142,7 +175,7 @@ describe('calculations', () => {
     const r = calculateEstimate({ ...old, rateBoredPile: 1000 });
     expect(r.cost.pilingWork).toBeCloseTo(292800, 6);
     expect(r.cost.labourNotRepeated).toBeCloseTo(317024.18, 2); // 25% of the pile materials, with stone at 7,800
-    expect(Math.round(r.cost.total)).toBe(5932106);
+    expect(Math.round(r.cost.total)).toBe(5984235); // 5,932,106 before the tile bed
     const separate = calculateEstimate({ ...old, rateBoredPile: 1000, pileLabourIncluded: false });
     expect(separate.cost.total - r.cost.total).toBeCloseTo(317024.18, 2);
     expect(calculateEstimate(old).cost.labourNotRepeated).toBe(0); // no rate, so nothing else pays for it
@@ -250,7 +283,9 @@ describe('corrected rules', () => {
     const same = calculateEstimate({ ...base, labourConcrete: pct, labourBrick: pct, labourPlaster: pct, labourTile: pct });
     expect(same.cost.total).toBeCloseTo(normal.cost.total, 6);
     const tiles = calculateEstimate({ ...base, labourTile: pct + 10 });
-    expect(tiles.cost.labour - normal.cost.labour).toBeCloseTo(normal.cost.byMaterial.tiles * 0.1, 6);
+    // The tile task is the tiles and the cement and local sand in the bed under them, with waste.
+    const bed = (normal.quantities.bed.cement * normal.cost.rates.cement + normal.quantities.bed.sand * normal.cost.rates.local_sand) * (1 + base.waste / 100);
+    expect(tiles.cost.labour - normal.cost.labour).toBeCloseTo((normal.cost.byMaterial.tiles + bed) * 0.1, 6);
     expect(tiles.cost.shell + tiles.cost.interior).toBeCloseTo(tiles.cost.total, 6);
     expect(tiles.cost.shell).toBeCloseTo(normal.cost.shell, 6);
     const none = calculateEstimate({ ...base, noGround: true, labourPct: 0, labourBrick: 10 });
@@ -265,11 +300,33 @@ describe('corrected rules', () => {
     expect(one.elapsedDays).toBe(one.totalDays);
     const half = days(50);
     expect(half.totalDays).toBe(one.totalDays); // the amount of work is the same
+    // Floor by floor, more overlap never takes longer, and piling still comes first.
+    expect(half.elapsedDays).toBeLessThan(one.elapsedDays);
+    expect(days(80).elapsedDays).toBeLessThanOrEqual(half.elapsedDays);
     const d = Object.fromEntries(half.rows.map((r) => [r.task, r.days]));
-    expect(one.totalDays - half.elapsedDays).toBe(Math.floor(Math.min(d.concrete, d.brick) / 2)
-      + Math.floor(Math.min(d.brick, d.plaster) / 2) + Math.floor(Math.min(d.plaster, d.tile) / 2));
-    expect(one.totalDays).toBeGreaterThan(600);
-    expect(scheduleWarnings(days(80)).map((w) => w.code)).toContain('tooLong');
+    expect(half.elapsedDays).toBeGreaterThanOrEqual(d.piling + d.concrete);
+    // One floor: each task overlaps the next by a share of the shorter one, as before.
+    const low = days(50, { floors: 1 });
+    const l = Object.fromEntries(low.rows.map((r) => [r.task, r.days]));
+    expect(low.totalDays - low.elapsedDays).toBe(Math.floor(Math.min(l.concrete, l.brick) / 2)
+      + Math.floor(Math.min(l.brick, l.plaster) / 2) + Math.floor(Math.min(l.plaster, l.tile) / 2));
+    expect(one.totalDays).toBeGreaterThan(400);
+    // Long means from start to finish, and a taller building may take longer.
+    expect(longAfterDays(10)).toBe(565);
+    expect(longAfterDays(3)).toBe(365);
+    expect(scheduleWarnings(days(80), 10).map((w) => w.code)).not.toContain('tooLong');
+    expect(scheduleWarnings({ ...days(80), elapsedDays: 566 }, 10).map((w) => w.code)).toContain('tooLong');
+    expect(scheduleWarnings({ ...days(80), elapsedDays: 566 }, 20).map((w) => w.code)).not.toContain('tooLong');
+  });
+
+  it('a bigger building has two teams side by side, with the same daily output each', () => {
+    const big = calculateEstimate({ ...base, pileCount: 300, floors: 10, units: 6, unitArea: 1200 });
+    const g = crewsFor({ ...base, pileCount: 300, floors: 10 }, big.volumes.footprint);
+    expect(g).toEqual({ piling: 2, concrete: 2, brick: 2, plaster: 2, tile: 2 });
+    const row = big.labour.rows.find((r) => r.task === 'concrete')!;
+    expect(row.crew).toBe(base.crewConcrete * 2);
+    expect(row.days).toBe(Math.ceil(row.quantity / (base.outConcrete * 2) - 1e-9));
+    expect(crewsFor({ ...base, pileCount: 40, floors: 3 }, 100)).toEqual({ piling: 1, concrete: 1, brick: 1, plaster: 1, tile: 1 });
   });
 
   it('the building size for boring comes from the floors, and no borehole is made up', () => {
@@ -284,7 +341,7 @@ describe('corrected rules', () => {
     expect(base.pileCount).toBe(60);
     for (const [pileDia, pileLength] of [[0.457, 18.3], [0.508, 19.8], [0.61, 18.288], [0.61, 22.5], [0.75, 19.812]]) {
       const inputs = { ...base, pileDia, pileLength };
-      expect(checkInputs(inputs, limits)).toEqual({});
+      expect(checkInputs({ ...inputs, plotKatha: 20 }, limits)).toEqual({});
       expect(await save(admin, inputs)).toBeTruthy();
     }
     expect([60 * 0.3048, 65 * 0.3048, 10 * 0.3048].map((x) => Number(x.toFixed(3)))).toEqual([18.288, 19.812, 3.048]);
@@ -303,7 +360,7 @@ describe('inputs', () => {
       if (f.type === 'select') expect([...row.choices].sort(), f.key).toEqual(Object.keys(f.options!).sort());
       if (f.type === 'number' || f.type === 'depths') expect([row.min_value, row.max_value], f.key).toEqual([f.min, f.max]);
     }
-    expect(checkInputs(base, limits)).toEqual({});
+    expect(checkInputs({ ...base, plotKatha: 20 }, limits)).toEqual({});
   });
 
   it.each([
@@ -427,14 +484,17 @@ describe('who can use estimates', () => {
 
 describe('the amounts shown', () => {
   it('always add up exactly, as in the printed 10-floor estimate', () => {
-    const ten = calculateEstimate({ ...base, floors: 10, pileCount: 60, pileDia: 0.508, pileLength: 18.3 });
+    const ten = calculateEstimate({ ...base, floors: 10, withLift: 'yes', pileCount: 60, pileDia: 0.508, pileLength: 18.3 });
     const c = wholeCost(ten);
     // It used to print 2,47,56,523 (one taka short), then 2,47,56,524. With wet mortar it is 2.52 lakh less.
     // 2,45,04,276 with 100 kg of steel in each m³ of pile and cap.
     // 2,52,35,936 before the grade beams, ground floor, stairs, beam and slab bar lists and the work priced as finished work.
     // 5,84,87,204 before the site costs: pile heads 90,000, integrity tests 60,000, carting soil 1,94,985, a substation
     // 30,00,000 and a fire system 30,00,000.
-    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30465235, 7616309, 26750645, 64832189]);
+    // 6,48,32,189 before the grade beams ran only along the column lines (the floor beams also have secondary beams).
+    // 6,45,96,715 before the sand under the ground floor left out the slab, lean concrete, soling and grade beams on it.
+    // 6,45,59,285 before the bed under the tiles.
+    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30704657, 7676164, 26697260, 65078081]);
     for (let n = 0; n < 200; n += 1) {
       const r = calculateEstimate({ ...base, floors: 1 + (n % 12), unitArea: 700 + n * 7.3, rateSteel: 90 + n / 7, waste: n % 9, rateBoredPile: n % 3 ? 900.35 + n : null });
       const w = wholeCost(r);
@@ -458,7 +518,7 @@ describe('the cost of the piles', () => {
     const noCaps = { ...one, capConcrete: 0, columnCount: 0 }; // columns start in the caps, so they are left out too
     expect(Math.abs(calculateEstimate(noCaps).cost.total - calculateEstimate(noCaps).cost.piles - calculateEstimate({ ...noCaps, pileCount: 0 }).cost.total)).toBeLessThan(600);
     expect(none.cost.total).toBeGreaterThan(0);
-    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(47); // 64% before the ground floor and the finished work were priced
+    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(48); // 64% before the ground floor and the finished work were priced, 47% before the grade beams ran only along the column lines
     expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(15);
     expect(wholeCost(now).piles).toBeLessThanOrEqual(wholeCost(now).total);
     const priced = calculateEstimate({ ...one, rateBoredPile: 1500 });
@@ -524,7 +584,7 @@ describe('rooms must fit in the flat', () => {
     // 3 washrooms 8.4 + kitchen 4 = 50.4 m2 fits once the 2 balconies (3 m2) go.
     const small = { ...base, unitArea: 800, carpetArea: null, bedrooms: 3, washrooms: 3, kitchens: 1, balconies: 2 };
     expect(fitRooms(small)).toMatchObject({ possible: true, counts: { bedrooms: 3, washrooms: 3, kitchens: 1, balconies: 0 } });
-    expect(checkInputs(small, limits)).toEqual({});
+    expect(checkInputs({ ...small, plotKatha: 20 }, limits)).toEqual({});
     expect(roomPlanText(fitRooms(small), small)![1]).toMatch(/^Not all the rooms fit in 800 sq ft\. .* There is no room for a balcony\.$/);
     // 200 sq ft cannot hold 3 bedrooms: it is refused, saying what fits (136 sq ft for rooms = 12.63 m2: one bedroom
     // that is also the living room, 9.5, and one washroom, 2.8) and the area the rooms need (50.4 m2 → 799 sq ft).
@@ -537,7 +597,7 @@ describe('rooms must fit in the flat', () => {
     // 200 or 300 sq ft with 1 bedroom and 1 washroom is possible: the bedroom is also the living room.
     const one = { ...small, unitArea: 300, bedrooms: 1, washrooms: 1, kitchens: 0, balconies: 0 };
     expect(fitRooms(one)).toMatchObject({ possible: true, livingDropped: true, counts: { bedrooms: 1, washrooms: 1, kitchens: 0, balconies: 0 } });
-    expect(checkInputs(one, limits)).toEqual({});
+    expect(checkInputs({ ...one, plotKatha: 20 }, limits)).toEqual({});
     expect(roomPlanText(fitRooms(one), one)![1]).toBe('Not all the rooms fit in 300 sq ft. The estimate uses 1 bedroom that is also the living room (about 158 sq ft), 1 washroom (about 46 sq ft).');
     const one200 = { ...one, unitArea: 200 };
     expect(roomPlanText(fitRooms(one200), one200)![1]).toBe('Not all the rooms fit in 200 sq ft. The estimate uses 1 bedroom that is also the living room (about 105 sq ft), 1 washroom (about 31 sq ft).');
@@ -557,11 +617,11 @@ describe('rooms must fit in the flat', () => {
     const raw = { ...base, kitchens: '', balconies: ' ', bedrooms: 2, washrooms: 0 };
     const parsed = parseInputs(raw);
     expect([parsed.kitchens, parsed.balconies]).toEqual([0, 0]);
-    expect(checkInputs(parsed, limits)).toEqual({});
+    expect(checkInputs({ ...parsed, plotKatha: 20 }, limits)).toEqual({});
     // No bedrooms asked for: no living room either. 100 sq ft holds one washroom; with nothing asked for, anything fits.
     const washOnly = { ...base, unitArea: 100, carpetArea: null, bedrooms: 0, washrooms: 1, kitchens: 0, balconies: 0 };
     expect(fitRooms(washOnly)).toMatchObject({ fits: true, cut: false, living: false, counts: { bedrooms: 0, washrooms: 1, kitchens: 0, balconies: 0 } });
-    expect(checkInputs(washOnly, limits)).toEqual({});
+    expect(checkInputs({ ...washOnly, plotKatha: 20 }, limits)).toEqual({});
     const open = { ...washOnly, washrooms: 0 };
     expect(fitRooms(open).fits).toBe(true);
     expect(calculateEstimate(fitSpace(open, false)).cost.total).toBeGreaterThan(0);
@@ -583,6 +643,98 @@ describe('rooms must fit in the flat', () => {
   });
   it('a carpet area larger than the flat is refused', () => {
     expect(checkInputs({ ...base, carpetArea: 1600 }, limits).carpetArea?.en).toContain('cannot be more');
+  });
+});
+
+describe('the flats must fit on the land', () => {
+  it('the land area comes first and the form asks for it', () => {
+    expect(checkInputs({ ...base, plotKatha: null }, limits).plotKatha?.en).toBe('This value is needed.');
+    expect(FIELDS[0].key).toBe('plotKatha');
+  });
+
+  it('a floor larger than the whole land is refused, saying what fits and the land it needs', () => {
+    // 4 flats of 1500 sq ft = 6000 sq ft a floor; 5 katha = 3600 sq ft holds 2 such flats, or 4 flats of 900 sq ft.
+    const big = { ...base, floors: 1, units: 4, unitArea: 1500, plotKatha: 5 };
+    expect(checkInputs(big, limits).units?.en).toBe('This is not possible on this land. One floor is 4 flats × 1500 sq ft = 6000 sq ft, but the whole land is 5 katha (3,600 sq ft). At most 2 flats of 1500 sq ft fit on this land, or with 4 flats, each can be at most 900 sq ft. This building needs at least 8.4 katha of land, and in fact more, as RAJUK rules leave open space round the building.');
+    expect(checkInputs(big, limits).units?.bn).toMatch(/^এই জমিতে এটি সম্ভব নয়। .* সর্বোচ্চ 2টি ফ্ল্যাট ধরে, .* কমপক্ষে 8.4 কাঠা জমি লাগবে/);
+    expect(plotMisfitText({ ...big, plotKatha: 1 })![1]).toContain('Not even one flat of 1500 sq ft fits on this land');
+    // Exactly the land, or more, is not refused.
+    expect(checkInputs({ ...big, plotKatha: 6000 / 720 }, limits)).toEqual({});
+  });
+
+  it('the land can be in katha, sq ft or decimal, each with its own range', () => {
+    const land = (plotKatha: number, landUnit: string) => ({ ...base, units: 2, unitArea: 1500, plotKatha, landUnit });
+    expect(landText(land(5, 'katha'))).toEqual(['5 কাঠা (3,600 বর্গফুট)', '5 katha (3,600 sq ft)']);
+    expect(landText(land(3600, 'sqft'))![1]).toBe('3,600 sq ft (5 katha)');
+    expect(landText(land(10, 'decimal'))![1]).toBe('10 decimal (4,356 sq ft)');
+    expect(checkInputs(land(3600, 'sqft'), limits)).toEqual({});
+    // 3600 means katha only when katha is chosen: then it is out of range.
+    expect(checkInputs(land(3600, 'katha'), limits).plotKatha?.en).toBe('Must be between 0.5 and 100.');
+    expect(checkInputs(land(200, 'sqft'), limits).plotKatha?.en).toBe('Must be between 360 and 72000.');
+    // 2 flats of 1500 sq ft need 3000 sq ft: 4,356 sq ft of decimal land holds them, 2,500 sq ft does not.
+    expect(checkInputs(land(10, 'decimal'), limits)).toEqual({});
+    expect(checkInputs(land(2500, 'sqft'), limits).units?.en).toContain('but the whole land is 2,500 sq ft (3.47 katha)');
+  });
+
+  it('how much of the land a floor covers, with a warning above the usual limit', () => {
+    expect(coverageText({ ...base, units: 2, unitArea: 1500, plotKatha: 10, landUnit: 'katha' })).toMatchObject({ pct: 41.7, high: false });
+    const full = coverageText({ ...base, units: 2, unitArea: 1800, plotKatha: 5, landUnit: 'katha' })!;
+    expect(full).toMatchObject({ pct: 100, high: true });
+    expect(full.text[1]).toBe('On 5 katha (3,600 sq ft) of land, a building of 3,600 sq ft a floor, 100% of the land. RAJUK usually allows about 62.5% to be covered (it depends on the plot size and the road), so check with the architect.');
+  });
+});
+
+describe('the automatic plan from the land', () => {
+  const at = (katha: number, rooms: Partial<Inputs> = {}) => ({ ...base, plotKatha: katha, landUnit: 'katha', bedrooms: 3, washrooms: 3, kitchens: 1, balconies: 2, ...rooms });
+
+  it('needs the land', () => {
+    expect(autoPlan({ ...base, plotKatha: null })).toBeNull();
+  });
+
+  it('keeps to the usual coverage and recommends the most flats that are still comfortable', () => {
+    const plan = autoPlan(at(5))!;
+    expect(plan.buildable).toBe(2250);
+    expect(plan.options.length).toBeGreaterThan(0);
+    for (const o of plan.options) {
+      expect(o.floorArea).toBeLessThanOrEqual(plan.buildable);
+      expect(fitRooms({ ...at(5), unitArea: o.unitArea, carpetArea: null }).possible).toBe(true);
+    }
+    const best = plan.options.filter((o) => o.best);
+    expect(best).toHaveLength(1);
+    expect(best[0].unitArea).toBeGreaterThanOrEqual(plan.smallest * 1.15);
+    expect(plan.options.find((o) => o.units === best[0].units + 1)?.roomy ?? false).toBe(false);
+    // Every recommended plan passes the land checks.
+    expect(plotMisfitText({ ...at(5), units: best[0].units, unitArea: best[0].unitArea })).toBeNull();
+    expect(coverageText({ ...at(5), units: best[0].units, unitArea: best[0].unitArea })!.high).toBe(false);
+  });
+
+  it('gives more flats on more land, and fewer when the flats have more rooms', () => {
+    const best = (katha: number, rooms?: Partial<Inputs>) => autoPlan(at(katha, rooms))!.options.find((o) => o.best)!.units;
+    expect(best(10)).toBeGreaterThan(best(5));
+    expect(best(10, { bedrooms: 1, washrooms: 1 })).toBeGreaterThan(best(10));
+  });
+
+  it('says when not even one flat fits', () => {
+    expect(autoPlan(at(0.5, { bedrooms: 4, washrooms: 4 }))!.options).toEqual([]);
+    expect(smallestFlat(at(5))).toBeGreaterThan(smallestFlat(at(5, { bedrooms: 1, washrooms: 1 })));
+  });
+});
+
+describe('the ground floor', () => {
+  it('with one floor, the ground floor is the only floor, so it has the flats per floor', () => {
+    const one = { ...base, floors: 1, units: 2, unitArea: 1800, groundUse: 'flats', groundUnits: 5, plotKatha: 10, landUnit: 'katha' };
+    expect(groundFlat(one)).toBeNull();
+    expect(checkInputs(one, limits)).toEqual({});
+    expect(calculateEstimate(one).volumes.homes).toBe(2);
+    expect(calculateEstimate(one).cost.total).toBe(calculateEstimate({ ...one, groundUnits: null }).cost.total);
+  });
+
+  it('more flats on the ground floor are smaller, and their rooms must fit', () => {
+    // 2 flats of 1800 sq ft a floor: 5 on the ground floor are 720 sq ft each, too small for 3 bedrooms and 3 washrooms.
+    const many = { ...base, floors: 10, units: 2, unitArea: 1800, groundUse: 'flats', groundUnits: 5, plotKatha: 10, landUnit: 'katha' };
+    expect(groundFlat(many)!.unitArea).toBe(720);
+    expect(checkInputs(many, limits).groundUnits?.en).toMatch(/^Each ground-floor flat is about 720 sq ft\. 3 bedrooms, 3 washrooms, 1 kitchen are not possible in 720 sq ft\./);
+    expect(checkInputs({ ...many, groundUnits: 3 }, limits)).toEqual({});
   });
 });
 

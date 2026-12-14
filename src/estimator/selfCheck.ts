@@ -1,0 +1,200 @@
+/**
+ * The estimate checks itself the way an engineer looks over one: each figure per sq ft of built-up area against the
+ * usual planning ranges for Bangladesh, the share of the piles in the cost, and the time to build. A figure outside its
+ * range is not wrong by itself, but it is worth a second look, and the check says why it may be so.
+ *
+ * Ranges [VERIFY with a quantity surveyor]:
+ * - steel 3 to 5 kg (4 to 5.5 with piles), cement 0.35 to 0.55 bag, bricks 6 to 11, stone or brick chips 0.8 to 1.6 cft:
+ *   common thumb rules, and about 4.5 kg of rod and 0.35 bag of cement for a typical apartment building (REHAB 2022,
+ *   https://www.sthapatto-angon.com/blog/building-construction-cost-bangladesh).
+ * - the whole cost with finishing: 1,800 to 2,400 taka on footings, 2,400 to 3,200 with piles (2026 guides give
+ *   1,800 to 2,000 for a medium-quality RCC building on good soil and 2,500 to 3,000 with piles).
+ * - piles usually take 15% to 30% of the cost of a building on piles.
+ */
+import { formatNumber } from '../lib/format';
+import type { Inputs, Result } from './calc';
+import { earthquakeCheck } from './design';
+import { pileRoom } from './piling';
+import { isOn } from './works';
+
+export const CFT_PER_M3 = 35.3147;
+
+export const USUAL = (piles: boolean) => ({
+  steel: (piles ? [4.0, 5.5] : [3.0, 5.0]) as [number, number],
+  cement: [0.35, 0.55] as [number, number],
+  bricks: [6, 11] as [number, number],
+  chips: [0.8, 1.6] as [number, number],
+  cost: (piles ? [2400, 3200] : [1800, 2400]) as [number, number],
+});
+
+/**
+ * Piles are rounded up and the weakest borehole is used, so a little extra load on an edge column is usually carried
+ * without more piles [VERIFY with the engineer].
+ */
+export const QUAKE_HIGH = 0.1;
+
+/** Above this share of the cost, the piles are looked at again. */
+export const PILE_SHARE_HIGH = 0.3;
+
+/**
+ * The cement in the bed under the tiles, about 0.02 bag a sq ft (calc.ts, TILE_BED). The usual cement range counts it,
+ * so it is lowered by this much when the tiles are not in the estimate.
+ */
+export const TILE_BED_CEMENT = 0.02;
+
+export type CheckState = 'ok' | 'low' | 'high';
+export interface SelfCheck {
+  id: string;
+  name: [string, string];
+  value: [string, string];
+  usual: [string, string];
+  state: CheckState;
+  /** Why it may be so, and what to look at, when it is outside the range. */
+  why?: [string, string];
+}
+
+/** Per sq ft of built-up area, as the page and the benchmark test work them out. */
+export function perSqft(r: Result) {
+  const sqft = r.volumes.area.sqft;
+  const t = r.quantities.total;
+  return {
+    steel: t.steel / sqft, cement: t.cement / sqft, bricks: t.bricks / sqft,
+    chips: ((t.stone + t.brick_chips) * CFT_PER_M3) / sqft, cost: r.cost.total / sqft,
+  };
+}
+
+const fmt = (x: number, digits: number) => formatNumber(Number(x.toFixed(digits)));
+
+export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
+  if (!(r.volumes.area.sqft > 0)) return [];
+  const piles = Boolean(r.quantities.foundation.pile);
+  const usual = USUAL(piles);
+  if (!(r.volumes.tileArea > 0)) usual.cement = [usual.cement[0] - TILE_BED_CEMENT, usual.cement[1] - TILE_BED_CEMENT];
+  const per = perSqft(r);
+  const state = (v: number, [lo, hi]: [number, number]): CheckState => (v < lo ? 'low' : v > hi ? 'high' : 'ok');
+  const out: SelfCheck[] = [];
+  const add = (id: keyof typeof per, name: [string, string], unit: [string, string], digits: number, why: Partial<Record<CheckState, [string, string]>>) => {
+    const v = per[id];
+    const [lo, hi] = usual[id];
+    const s = state(v, usual[id]);
+    out.push({
+      id, name, state: s,
+      value: [`${fmt(v, digits)} ${unit[0]}`, `${fmt(v, digits)} ${unit[1]}`],
+      usual: [`${fmt(lo, digits)} থেকে ${fmt(hi, digits)} ${unit[0]}`, `${fmt(lo, digits)} to ${fmt(hi, digits)} ${unit[1]}`],
+      why: why[s],
+    });
+  };
+  const floors = Number(i.floors) || 1;
+  // A tall building has no foundation until there is a soil report or a rough piling estimate. Its figures are then for
+  // the building above the ground only, and say so.
+  const c = r.volumes.concrete;
+  const noFoundation = !i.noGround && !(c.cap > 0) && !(c.pile > 0);
+  const missing: [string, string] = [
+    'ভিত (পাইল বা ফুটিং) এখনো হিসাবে নেই, তাই কম আসছে। মাটি পরীক্ষার রিপোর্ট দিন, অথবা মাটি পরীক্ষা ছাড়াই পাইলিংয়ের মোটামুটি খরচ দেখানো চালু করুন।',
+    'The foundation (piles or footings) is not in the estimate yet, so this is low. Upload the soil report, or turn on the rough piling cost without a soil test.',
+  ];
+  if (noFoundation) {
+    out.push({
+      id: 'foundation', name: ['ভিত (পাইল বা ফুটিং)', 'Foundation (piles or footings)'], state: 'low',
+      value: ['হিসাবে নেই', 'Not counted'], usual: ['হিসাবে থাকতে হবে', 'Should be counted'], why: missing,
+    });
+  }
+  const small: [string, string] = ['এক বা দুই তলার ভবনে ভিত, ছাদ আর সিঁড়ির খরচ কম তলায় ভাগ হয়, তাই প্রতি বর্গফুটে বেশি আসে।', 'On one or two floors the foundation, roof and stairs are shared by few floors, so the figure per sq ft is higher.'];
+  // Many piles can carry much of the steel and cement. Then the figure without the piles says whether the rest is usual.
+  const q = r.quantities;
+  const sqft = r.volumes.area.sqft;
+  const ratio = (k: 'steel' | 'cement') => (q.net[k] > 0 ? q.total[k] / q.net[k] : 1);
+  const pileSteel = piles ? (q.pileSteel * ratio('steel')) : 0;
+  const pileCement = piles ? (q.pileMix * i.cementPerM3 * ratio('cement')) : 0;
+  const pileHeavy = (part: number, total: number, lo: number, hi: number, unit: [string, string], digits: number): [string, string] | undefined => {
+    if (!(part > 0.25 * total)) return undefined;
+    const rest = (total - part) / sqft;
+    const share = Math.round((part / total) * 100);
+    const inRange = rest >= lo && rest <= hi;
+    return [
+      `এর ${share}% পাইলে। পাইল বাদে প্রতি বর্গফুটে ${fmt(rest, digits)} ${unit[0]}${inRange ? ', যা স্বাভাবিক। পাইল বেশি বলেই বেশি আসছে; পাইলের সংখ্যা নিচে দেখুন।' : '; কাঠামোর নকশাও প্রকৌশলীর সাথে মিলিয়ে নিন।'}`,
+      `${share}% of it is in the piles. Without the piles it is ${fmt(rest, digits)} ${unit[1]} per sq ft${inRange ? ', which is usual. It is high because of the many piles; see the piles below.' : '; check the structure with the engineer too.'}`,
+    ];
+  };
+  add('steel', ['প্রতি বর্গফুটে রড', 'Steel per sq ft'], ['কেজি', 'kg'], 2, {
+    high: floors <= 2 ? small : pileHeavy(pileSteel, q.total.steel, ...USUAL(false).steel, ['কেজি', 'kg'], 2) ?? ['কলাম, বিম বা ভিত বেশি ভারী হতে পারে। জমির তুলনায় সরু উঁচু ভবনেও রড বেশি লাগে। কাঠামোর নকশা প্রকৌশলীর সাথে মিলিয়ে নিন।', 'The columns, beams or foundation may be heavy. A slender, tall building on small land also needs more steel. Check the structure with the engineer.'],
+    low: noFoundation ? missing : ['রড স্বাভাবিকের চেয়ে কম। কলাম ও বিমের রড, আর ছাদের পুরুত্ব ঠিক আছে কি না দেখুন।', 'Less steel than usual. Check the column and beam bars and the slab thickness.'],
+  });
+  add('cement', ['প্রতি বর্গফুটে সিমেন্ট', 'Cement per sq ft'], ['ব্যাগ', 'bags'], 2, {
+    high: floors <= 2 ? small : pileHeavy(pileCement, q.total.cement, ...usual.cement, ['ব্যাগ', 'bags'], 2) ?? ['কংক্রিট বা প্লাস্টার বেশি হতে পারে; মিশ্রণের অনুপাত আর ভিতের মাপ দেখুন।', 'There may be a lot of concrete or plaster; check the mixes and the foundation size.'],
+    low: noFoundation ? missing : ['সিমেন্ট স্বাভাবিকের চেয়ে কম; ঢালাইয়ের মিশ্রণ, প্লাস্টার বা দেয়ালের দৈর্ঘ্য দেখুন।', 'Less cement than usual; check the concrete mix, the plaster and the wall length.'],
+  });
+  add('bricks', ['প্রতি বর্গফুটে ইট', 'Bricks per sq ft'], ['টি', 'bricks'], 1, {
+    high: ['দেয়াল বেশি লম্বা বা পুরু হতে পারে; দেয়ালের দৈর্ঘ্য দেখুন।', 'The walls may be long or thick; check the wall length.'],
+    low: i.groundUse === 'parking' ? ['নিচতলায় পার্কিং বলে সেখানে দেয়াল কম, তাই ইট কম আসে।', 'The ground floor is parking with few walls, so fewer bricks.'] : ['ইট স্বাভাবিকের চেয়ে কম; দেয়ালের দৈর্ঘ্য ও দরজা-জানালার আয়তন দেখুন।', 'Fewer bricks than usual; check the wall length and the door and window area.'],
+  });
+  // The usual cost includes finishing, wiring and plumbing; without them it is not comparable.
+  if (isOn(i, 'withFinishes') && isOn(i, 'withElectrical') && isOn(i, 'withWater')) {
+    add('cost', ['প্রতি বর্গফুটে মোট খরচ', 'Whole cost per sq ft'], ['টাকা', 'taka'], 0, {
+      high: floors <= 2 ? small : piles ? ['পাইলের খরচ বেশি হতে পারে (নিচে দেখুন), অথবা দর বেশি ধরা আছে।', 'The piles may cost a lot (see below), or the rates are high.'] : ['দর বা কাজের তালিকা দেখুন; লিফট, সাবস্টেশন বা অন্য কাজ যোগ হয়েছে কি না।', 'Check the rates and the list of works: a lift, substation or other work may be added.'],
+      low: noFoundation ? missing : ['খরচ স্বাভাবিকের চেয়ে কম; কোনো কাজ বা দর বাদ পড়েছে কি না দেখুন।', 'Less than usual; check whether some work or rate is left out.'],
+    });
+  }
+  if (piles && r.cost.total > 0) {
+    const share = r.cost.piles / r.cost.total;
+    const high = share > PILE_SHARE_HIGH;
+    out.push({
+      id: 'piles', name: ['মোট খরচে পাইলের ভাগ', 'Piles in the whole cost'], state: high ? 'high' : 'ok',
+      value: [`${Math.round(share * 100)}%`, `${Math.round(share * 100)}%`],
+      usual: [`${Math.round(PILE_SHARE_HIGH * 100)}% পর্যন্ত`, `up to ${Math.round(PILE_SHARE_HIGH * 100)}%`],
+      why: high ? (i.pileLoadTest === true
+        ? ['মাটি নরম বা ভবন ভারী। বড় বা লম্বা পাইল নিয়ে প্রকৌশলীর সাথে কথা বলুন।', 'The soil is soft or the building heavy. Ask the engineer about larger or longer piles.']
+        : ['লোড টেস্ট ছাড়া মাটির রিপোর্টের পাইলের মানের অর্ধেক ধরতে হয়। পাইল লোড টেস্ট করলে পাইল অনেক কমতে পারে।', 'Without a load test only half the report’s pile value is used. A pile load test can cut the piles a lot.']) : undefined,
+    });
+    const count = Number(i.pileCount) || 0;
+    const room = pileRoom(i);
+    if (count > 0 && room > 0) {
+      const over = count > room;
+      out.push({
+        id: 'pileRoom', name: ['ভবনের নিচে পাইলের জায়গা', 'Room for the piles under the building'], state: over ? 'high' : 'ok',
+        value: [`${formatNumber(count)}টি পাইল`, `${formatNumber(count)} piles`],
+        usual: [`৩ পাইল-চওড়া দূরে দূরে বড়জোর ${formatNumber(room)}টি`, `at most ${formatNumber(room)} at 3 pile widths apart`],
+        why: over ? (i.pileLoadTest === true
+          ? ['এত পাইল ভবনের নিচে স্বাভাবিক দূরত্বে ধরে না। বড় বা লম্বা পাইল নিয়ে প্রকৌশলীর সাথে কথা বলুন।', 'So many piles do not fit under the building at the usual spacing. Ask the engineer about larger or longer piles.']
+          : ['এত পাইল ভবনের নিচে স্বাভাবিক দূরত্বে ধরে না। পাইল লোড টেস্ট করলে পাইল কমবে; নইলে বড় বা লম্বা পাইল নিয়ে প্রকৌশলীর সাথে কথা বলুন।', 'So many piles do not fit under the building at the usual spacing. A pile load test cuts the piles; otherwise ask the engineer about larger or longer piles.']) : undefined,
+      });
+    }
+    // Earthquake: the push and pull on the outer columns, which the load from the floors alone leaves out.
+    const quake = earthquakeCheck(i, r);
+    if (quake && floors >= 4) {
+      const pct = Math.round(quake.edgeIncrease * 100);
+      const added = Number(i.quakePiles) || 0;
+      const high = quake.edgeIncrease > QUAKE_HIGH && !quake.included;
+      out.push({
+        id: 'quake', name: ['ভূমিকম্পে পাশের কলামের বাড়তি ভার', 'Earthquake load on an edge column'], state: high ? 'high' : 'ok',
+        value: quake.included
+          ? [`প্রায় ${pct}% বেশি; ${formatNumber(added)}টি বাড়তি পাইল ধরা আছে`, `about ${pct}% more; ${formatNumber(added)} more piles are counted`]
+          : [`প্রায় ${pct}% বেশি`, `about ${pct}% more`],
+        usual: [`${Math.round(QUAKE_HIGH * 100)}% পর্যন্ত বাড়তি পাইল ছাড়া চলে`, `up to ${Math.round(QUAKE_HIGH * 100)}% without more piles`],
+        why: high ? [
+          `ভূমিকম্পে ভবন দুলে উঠলে পাশের কলামে চাপ বাড়ে (জাতীয় ইমারত নির্মাণ বিধিমালার সহজ পদ্ধতিতে ভূমিকম্পের মোট বল প্রায় ${formatNumber(Math.round(quake.V))} কিলোনিউটন)। এই হিসাবের পাইল শুধু ছাদ ও মেঝের ভারে। পাশের কলামগুলোতে প্রায় ${formatNumber(quake.extraPiles)}টি পাইল বেশি লাগতে পারে; প্রকৌশলীর নকশা থেকে চূড়ান্ত সংখ্যা নিন। এগুলো হিসাবে ধরতে "ভূমিকম্পের বাড়তি পাইল ধরুন" চালু করুন।`,
+          `When an earthquake sways the building, the outer columns press harder (by the simple method of the building code the whole earthquake force is about ${formatNumber(Math.round(quake.V))} kN). The piles here carry only the floors' load. The outer columns may need about ${formatNumber(quake.extraPiles)} more piles; take the final number from the engineer's design. To count them, turn on "Add piles for earthquakes".`,
+        ] : quake.included ? [
+          `ভূমিকম্পের মোট বল প্রায় ${formatNumber(Math.round(quake.V))} কিলোনিউটন (জাতীয় ইমারত নির্মাণ বিধিমালার সহজ পদ্ধতিতে)। পাশের ও কোণের কলামের নিচে এর জন্য বাড়তি পাইল এই হিসাবে ধরা আছে; প্রকৌশলীর নকশা থেকে চূড়ান্ত সংখ্যা নিন।`,
+          `The whole earthquake force is about ${formatNumber(Math.round(quake.V))} kN (by the simple method of the building code). The extra piles for it under the edge and corner columns are in this estimate; take the final number from the engineer's design.`,
+        ] : undefined,
+      });
+    }
+  }
+  // The flat area should hold the stairs, lift and lobby too; the area inside a flat is usually 75% to 85% of it.
+  const carpet = Number(i.carpetArea) || 0;
+  if (carpet > 0 && Number(i.unitArea) > 0 && floors >= 2) {
+    const share = carpet / Number(i.unitArea);
+    const high = share > COMMON_LOW;
+    out.push({
+      id: 'common', name: ['সিঁড়ি, লিফট ও লবির জায়গা', 'Room for the stairs, lift and lobby'], state: high ? 'low' : 'ok',
+      value: [`ফ্ল্যাটের ${Math.round((1 - share) * 100)}%`, `${Math.round((1 - share) * 100)}% of a flat`],
+      usual: ['১৫% থেকে ২৫%', '15% to 25%'],
+      why: high ? ['ফ্ল্যাটের ভেতরের আয়তন প্রায় পুরো ফ্ল্যাটের সমান, তাই সিঁড়ি, লিফট ও লবির জায়গা কম। ফ্ল্যাটের আয়তনে সিঁড়ি, লিফট ও লবির ভাগ ধরা আছে কি না, স্থপতির সাথে মিলিয়ে নিন।', 'The area inside a flat is nearly the whole flat, leaving little room for the stairs, lift and lobby. Check with the architect that the flat area includes its share of them.'] : undefined,
+    });
+  }
+  return out;
+}
+
+/** The area inside a flat above this share of the flat leaves too little for the stairs, lift and lobby. */
+export const COMMON_LOW = 0.9;

@@ -91,24 +91,37 @@ function foundationSteel(i: Inputs) {
     under = Array(caps).fill(0);
     for (let p = 0; p < i.pileCount; p += 1) under[p % caps] += 1;
   }
-  let capM3 = 0; let capKg = 0; let lean = 0;
+  let capM3 = 0; let capKg = 0; let lean = 0; let plan = 0;
+  const h = Math.max(0.75, 2 * D);
+  const mesh = (span: number, across: number, mm: number, at: number, legs: number) =>
+    (Math.floor((across - 0.15) / at + 1e-9) + 1) * (span - 0.15 + legs) * kg(mm);
+  const capOf = (a: number, b: number) => ({
+    m3: a * b * h, lean: (a + 0.15) * (b + 0.15) * 0.075,
+    kg: mesh(a, b, 20, 0.15, 2 * (h - 0.15)) + mesh(b, a, 20, 0.15, 2 * (h - 0.15)) + mesh(a, b, 12, 0.2, 0) + mesh(b, a, 12, 0.2, 0),
+  });
   for (const n of under) {
     const cols = Math.ceil(Math.sqrt(n)); const rows = Math.ceil(n / cols);
-    const a = (cols - 1) * 3 * D + D + 0.3; const b = (rows - 1) * 3 * D + D + 0.3; const h = Math.max(0.75, 2 * D);
-    capM3 += a * b * h;
-    lean += (a + 0.15) * (b + 0.15) * 0.075;
-    const mesh = (span: number, across: number, mm: number, at: number, legs: number) =>
-      (Math.floor((across - 0.15) / at + 1e-9) + 1) * (span - 0.15 + legs) * kg(mm);
-    capKg += mesh(a, b, 20, 0.15, 2 * (h - 0.15)) + mesh(b, a, 20, 0.15, 2 * (h - 0.15)) + mesh(a, b, 12, 0.2, 0) + mesh(b, a, 12, 0.2, 0);
+    const a = (cols - 1) * 3 * D + D + 0.3; const b = (rows - 1) * 3 * D + D + 0.3;
+    const c = capOf(a, b);
+    capM3 += c.m3; lean += c.lean; capKg += c.kg; plan += a * b;
+  }
+  // Caps covering more than 60% of the ground under the building become one pile raft, D/2 + 0.15 m past the outer piles.
+  let raft: { a: number; b: number; h: number } | null = null;
+  if (plan > 0.6 * floorM2) {
+    const a = Math.round((long + D + 0.3) * 100) / 100; const b = Math.round((floorM2 / long + D + 0.3) * 100) / 100;
+    const c = capOf(a, b);
+    capM3 = c.m3; lean = c.lean; capKg = c.kg; raft = { a, b, h };
   }
   const scale = i.capConcrete / capM3;
-  return { pileKg: perPile * i.pileCount, poured, capKg: capKg * scale, lean: lean * scale };
+  return { pileKg: perPile * i.pileCount, poured, capKg: capKg * scale, lean: lean * scale, raft };
 }
 
 /**
  * Footings without piles, worked out on their own: corner, edge and inner columns carry 1, 2 and 4 parts of the load,
  * each footing square on the assumed bearing (plus 10%), at least 1 m, depth 0.15 m + a fifth of the width, a 12 mm
- * mesh (16 mm from 2.5 m) at 150 mm, and the column carried on to 1.5 m below the ground. None if one is too wide.
+ * mesh (16 mm from 2.5 m) at 150 mm, and the column carried on to 1.5 m below the ground. If one is too wide, a raft:
+ * the footprint plus 0.5 m all round, 0.25 m + 0.05 m a floor thick (0.3 to 1 m), 16 mm bars below and 12 mm above at
+ * 150 mm both ways; none if even the raft presses the ground harder than its bearing.
  */
 function footings(i: Inputs) {
   if (i.pileCount > 0 || !(i.footingLoad > 0) || !(i.soilBearing > 0)) return null;
@@ -121,7 +134,7 @@ function footings(i: Inputs) {
     if (!n) continue;
     let b = 1; while (b * b < (i.footingLoad * parts * 1.1) / i.soilBearing - 1e-9) b = Math.round((b + 0.05) * 100) / 100;
     let h = 0.3; while (h < 0.15 + b / 5 - 1e-9) h = Math.round((h + 0.05) * 100) / 100;
-    if (b > 5 - 1.2) return null;
+    if (b > 5 - 1.2) return raft(i, g);
     sized.push([n, b, h]);
   }
   for (const [n, b, h] of sized) {
@@ -136,7 +149,20 @@ function footings(i: Inputs) {
   }
   m3 += columns * i.columnWidth * i.columnDepth * Math.max(0, 1.5 - deepest);
   const scale = i.capConcrete / m3;
-  return { capKg: steel * scale, lean: lean * scale, pits, deepest };
+  return { capKg: steel * scale, lean: lean * scale, pits, deepest, raft: null as { a: number; b: number; h: number } | null };
+}
+
+function raft(i: Inputs, g: ReturnType<typeof grid>) {
+  const a = Math.round((g.long + 1) * 100) / 100; const b = Math.round((g.short + 1) * 100) / 100;
+  const edges = 2 * (g.nx - 2) + 2 * (g.ny - 2); const inner = (g.nx - 2) * (g.ny - 2);
+  if ((i.footingLoad * (4 + 2 * edges + 4 * inner) * 1.1) / (a * b) > i.soilBearing) return null;
+  const floors = i.buildingFloors ?? i.floors;
+  let h = 0.3; while (h < Math.min(1, 0.25 + 0.05 * floors) - 1e-9) h = Math.round((h + 0.05) * 100) / 100;
+  const kg = (mm: number) => (mm * mm) / 162;
+  const both = (mm: number) => ((Math.floor((b - 0.15) / 0.15 + 1e-9) + 1) * (a - 0.15 + 0.2) + (Math.floor((a - 0.15) / 0.15 + 1e-9) + 1) * (b - 0.15 + 0.2)) * kg(mm);
+  const m3 = a * b * h + g.nx * g.ny * i.columnWidth * i.columnDepth * Math.max(0, 1.5 - h);
+  const scale = i.capConcrete / m3;
+  return { capKg: (both(16) + both(12)) * scale, lean: (a + 0.15) * (b + 0.15) * 0.075 * scale, pits: (a + 0.6) * (b + 0.6) * 1.65, deepest: h, raft: { a, b, h } };
 }
 
 /** The column grid of the preliminary design, worked out on its own: rows of columns about 5 m apart. */
@@ -168,7 +194,7 @@ function beamKg(i: Inputs, b: number, h: number, length: number, symmetric: bool
   const mid = i.beamStirrupAt ? i.beamStirrupAt / 1000 : tidy(Math.min(d / 2, 0.3));
   const zone = Math.min(2 * h, clear / 2);
   const perSpan = 2 * Math.ceil(zone / near - 1e-9) + Math.max(0, Math.ceil((clear - 2 * zone) / mid - 1e-9)) + 1;
-  const rings = Math.ceil(perSpan * (length / span));
+  const rings = Math.ceil(perSpan * (length / span) - 1e-9);
   const withLaps = length * (1 + (0.05 * main) / 12);
   return (bottom + top) * withLaps * kg(main) + extra * (length * 2 / 3) * kg(main)
     + rings * (2 * (b - 0.08) + 2 * (h - 0.08) + 0.25) * kg(ring);
@@ -195,9 +221,11 @@ function separate(i: Inputs) {
   const g = grid(i);
   const footprint = g.floorM2;
   // Grade beams, at least 250 x 450 mm, and the ground-floor slab, 125 mm on the ground.
+  // They run only along the column lines: ny lines along the length and nx across, never longer than the floor beams.
   const gbW = Math.max(0.25, i.beamWidth); const gbD = Math.max(0.45, i.beamDepth);
-  concrete += i.beamLength * gbW * gbD + footprint * 0.125;
-  const lean = (gbW + 0.15) * 0.075 * i.beamLength + footprint * 0.075;
+  const gbL = Math.min(i.beamLength, g.ny * g.long + g.nx * g.short);
+  concrete += gbL * gbW * gbD + footprint * 0.125;
+  const lean = (gbW + 0.15) * 0.075 * gbL + footprint * 0.075;
   const perimeter = 2 * (g.long + g.short);
   const parapet = perimeter * 1 * 0.127;
   let walls = 0;
@@ -212,7 +240,8 @@ function separate(i: Inputs) {
   // The ground floor: parking (a guard room and a toilet: 20 m of wall, 4 m² of openings), one house (built like a
   // floor of flats), or flats, maybe another number of them (the room walls change, the outer walls stay).
   const use = i.groundUse === 'parking' || i.groundUse === 'house' ? i.groundUse : 'flats';
-  const groundFlats = use === 'flats' ? Math.max(1, Math.round(i.groundUnits ?? i.units)) : use === 'house' ? i.units : 0;
+  // With one floor the ground floor is the only floor: it has the flats per floor.
+  const groundFlats = use === 'flats' ? (i.floors <= 1 ? i.units : Math.max(1, Math.round(i.groundUnits ?? i.units))) : use === 'house' ? i.units : 0;
   const roomWalls = (u: number) => u * (i.bedrooms * i.wallPerBedroom + i.washrooms * i.wallPerWashroom + i.kitchens * i.wallPerKitchen + i.balconies * i.wallPerBalcony);
   const homes = i.units * (i.floors - 1) + (use === 'parking' ? 0 : use === 'house' ? 1 : groundFlats);
   // Each brick with its joints, in metres.
@@ -275,14 +304,16 @@ function separate(i: Inputs) {
   }
   beamKgAll = beamKg(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors, false);
   const groundKg = footprint * (2 / 0.2) * (100 / 162) * 1.1;
-  const frameKg = beamKgAll + beamKg(i, gbW, gbD, i.beamLength, true) + slabKg + groundKg + stairs * 80 + lift * 100;
+  const frameKg = beamKgAll + beamKg(i, gbW, gbD, gbL, true) + slabKg + groundKg + stairs * 80 + lift * 100;
   plaster += 2 * perimeter; // the parapet, both faces
-  forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / 0.2 : 0) + 2 * gbD * i.beamLength;
+  forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / 0.2 : 0) + 2 * gbD * gbL;
   // Piles and caps use the bar list; footings without one use the steel per m³.
   const found = foundationSteel(i);
   const feet = footings(i);
   const capDepth = found ? Math.max(0.75, 2 * i.pileDia) : feet ? feet.deepest : 0;
-  if ((found || feet) && i.capConcrete > 0) {
+  const raft = feet?.raft ?? found?.raft;
+  if (raft && i.capConcrete > 0) forms += 2 * (raft.a + raft.b) * raft.h;
+  else if ((found || feet) && i.capConcrete > 0) {
     const caps = Math.max(1, i.columnCount);
     forms += caps * 4 * Math.sqrt(i.capConcrete / capDepth / caps) * capDepth;
   }
@@ -329,10 +360,16 @@ function separate(i: Inputs) {
   const tiled = finishes && i.withTiles !== false;
   const wallTiles = tiled ? builtFlats * (i.washrooms * 18 + i.kitchens * 6) + (use === 'parking' ? 18 : 0) : 0;
   const floorTiles = tiled ? area - (use === 'parking' ? footprint : 0) : 0;
+  // The bed under the tiles (and a parking floor's cement floor): 25 mm under floors, 12 mm behind walls, of wet 1:4
+  // mortar at 7.3 bags and 1.02 m3 of sand a m3, and 0.01 bag a m2 of slurry.
+  const bedFloor = floorTiles + (tiled && use === 'parking' ? footprint : 0);
+  const bedM3 = bedFloor * 0.025 + wallTiles * 0.012;
+  const bedCement = bedM3 * 7.3 + (bedFloor + wallTiles) * 0.01;
+  const bedSand = bedM3 * 1.02;
   const buy = {
-    cement: whole((mixed * i.cementPerM3 + leanAll * 4.4 + mortar * i.mortarCement + plasterAll * i.plasterCement) * extra),
+    cement: whole((mixed * i.cementPerM3 + leanAll * 4.4 + mortar * i.mortarCement + plasterAll * i.plasterCement + bedCement) * extra),
     sand: mixed * i.sandPerM3 * extra,
-    local_sand: (leanAll * 0.46 + mortar * i.mortarSand + plasterAll * i.plasterSand) * extra,
+    local_sand: (leanAll * 0.46 + mortar * i.mortarSand + plasterAll * i.plasterSand + bedSand) * extra,
     stone: (pileMix + (stoneFrame ? frameMix : 0)) * i.stonePerM3 * extra,
     brick_chips: (leanAll * 0.92 + (stoneFrame ? 0 : frameMix * i.stonePerM3)) * extra,
     steel: steelNet * extraSteel,
@@ -351,20 +388,26 @@ function separate(i: Inputs) {
     [(frameMix * mixWith(stoneFrame ? i.rateStone : i.rateBrickChips) + leanAll * leanRate) * extra + (steelNet - pileSteel) * i.rateSteel * extraSteel, i.labourConcrete],
     [extra * (((wall + parapet) * bricks + footprint * 32) * i.rateBricks + mortar * i.mortarCement * i.rateCement + mortar * i.mortarSand * i.rateLocalSand), i.labourBrick],
     [extra * plasterAll * (i.plasterCement * i.rateCement + i.plasterSand * i.rateLocalSand), i.labourPlaster],
-    [buy.tiles * i.rateTiles, i.labourTile],
+    [buy.tiles * i.rateTiles + extra * (bedCement * i.rateCement + bedSand * i.rateLocalSand), i.labourTile],
   ];
   let labour = ((materials - (payPilesTwice ? pileParts : 0)) * i.labourPct) / 100;
   for (const [cost, rate2] of parts) if (rate2 !== null) labour += (cost * rate2) / 100 - (cost * i.labourPct) / 100;
-  const piling = rate === null ? 0 : rate * i.pileLength * i.pileCount;
+  // The bored rate is for a 508 mm pile, and goes with the width.
+  const piling = rate === null ? 0 : rate * i.pileLength * i.pileCount * (i.pileType === 'precast' || !(i.pileDia > 0) ? 1 : i.pileDia / 0.508);
   // Work priced as finished work.
   const flats = homes;
   const people = flats * 5;
   const lifts = hasLift ? (flats > 40 ? 2 : 1) : 0;
-  const side = i.plotKatha ? Math.sqrt(i.plotKatha * 720) * 0.3048 : 0;
+  // The land is entered in katha (720 sq ft), sq ft or decimal (435.6 sq ft).
+  const side = i.plotKatha ? Math.sqrt(i.plotKatha * ({ katha: 720, sqft: 1, decimal: 435.6 } as Record<string, number>)[i.landUnit]) * 0.3048 : 0;
+  const pileRaft = !feet && found?.raft && i.capConcrete > 0 ? found.raft : null;
   const dug = feet && i.capConcrete > 0 ? Math.max(footprint, feet.pits + footprint * 0.45)
-    : footprint * (Math.max(found && i.capConcrete > 0 ? capDepth : 0, 0.85) + 0.15);
+    // A pile raft's pit is the raft and 300 mm all round, when that is more than the building.
+    : Math.max(footprint, pileRaft ? (pileRaft.a + 0.6) * (pileRaft.b + 0.6) : 0) * (Math.max(found && i.capConcrete > 0 ? capDepth : 0, 0.85) + 0.15);
   const on = (k: string) => i[k] !== false;
-  const works = (on('withEarthwork') ? dug * i.rateEarthwork + footprint * i.fillDepth * i.rateFilling : 0)
+  // Sand under the ground floor: the raised height less the slab (0.125), lean (0.075) and soling (0.075) on it, less the grade beams below them.
+  const sandFill = i.fillDepth > 0.275 ? Math.max(0, footprint * (i.fillDepth - 0.275) - gbW * gbL * Math.max(0, Math.min(gbD, i.fillDepth) - 0.275)) : 0;
+  const works = (on('withEarthwork') ? dug * i.rateEarthwork + sandFill * i.rateFilling : 0)
     + (on('withShuttering') ? forms * i.rateShuttering : 0)
     + (on('withRoof') ? footprint * i.rateRoof : 0)
     + (finishes && on('withPaint') ? (plaster + area) * i.ratePaint : 0) + (finishes && on('withDoors') ? openings * i.rateDoors : 0)
@@ -430,6 +473,13 @@ describe('a separate version of the maths', () => {
         // A bigger building moves its columns, so a fixed number of piles is shared out differently under the caps,
         // and with the cap concrete fixed the cap steel can drop a little (the same as for the pile count).
         if (key === 'unitArea' && i.pileCount > 0) continue;
+        // One more column shares the piles out under more caps; caps that then cover less of the ground can stop being a
+        // pile raft. With the cap concrete fixed, the cap steel can drop.
+        if (key === 'columnCount' && i.pileCount > 0) continue;
+        // With the wall length entered for a typical floor, a ground floor with other flats gets its walls in proportion
+        // to the outside wall plus the room walls. A larger floor has a longer outside wall, so that share of the room
+        // walls shrinks, and with many more flats on the ground floor (such as 15 against 2) its walls can drop a little.
+        if (key === 'unitArea' && !i.autoWall && i.groundUse === 'flats' && i.floors > 1 && i.groundUnits !== null && i.groundUnits !== i.units) continue;
         // One more pile can share the piles out differently under the caps. With the cap concrete fixed, the cap
         // steel can then drop a little, so for the pile count the piles' own cost is checked.
         const pick = (r: ReturnType<typeof calculateEstimate>) => (key === 'pileCount' ? r.cost.piles : r.cost.total);

@@ -15,7 +15,7 @@ export function OtherWorksTable({ result: r }: { result: Result }) {
       <tbody>
         {works.rows.map((w) => (
           <tr key={w.id}>
-            <td>{w.name[lang]}</td>
+            <td>{w.name[lang]}{w.basis && <span className="block text-xs text-muted">{w.basis[lang]}</span>}</td>
             <td className="num">{formatNumber(Number(w.quantity.toFixed(w.unit === 'pcs' || w.unit === 'rooms' || w.unit === 'people' ? 0 : 1)))} {unitName(w.unit, lang)}</td>
             <td className="num">{formatNumber(w.rate)}</td><td className="num">{wholeMoney(w.cost)}</td>
           </tr>

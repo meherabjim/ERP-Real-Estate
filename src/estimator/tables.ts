@@ -1,7 +1,9 @@
 /** Names for the results, and the results as rows for copying and CSV. */
 import { formatMoney } from '../lib/format';
-import { MATERIAL_IDS, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
+import { groundUse, homeCount, MATERIAL_IDS, partEstimate, workingToCalendarDays, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
+import { landText } from './inputs';
 import { SECTIONS, unitName, type InputField, type Text } from './fields';
+import { hasFire, hasGenerator, hasLift, hasSubstation, isOn } from './works';
 
 type Lang = 'bn' | 'en';
 const t = (bn: string, en: string): Text => ({ bn, en });
@@ -95,6 +97,32 @@ export const notIncluded = (r: Result, lang: Lang): string => {
 };
 
 /** An input value as readable text, with its unit. */
+/**
+ * The values to list with an estimate: not the land's unit (it is shown with the land), not the values for a building
+ * without a soil report when there is one, and not the ground floor's flats when they are not asked for.
+ */
+export function valueFields(fields: InputField[], i: Inputs, soil: boolean): InputField[] {
+  return fields.filter((f) => !f.hidden && f.key !== 'landUnit'
+    && !(soil && ['pileWithoutTest', 'pileFriction', 'soilBearing'].includes(f.key))
+    && !(f.key === 'groundUnits' && (groundUse(i) !== 'flats' || i.floors < 2)));
+}
+
+/** One value in words, with the land as "5 katha (3,600 sq ft)". */
+export function valueText(f: InputField, i: Inputs, lang: Lang): string {
+  if (f.key === 'plotKatha') return landText(i)?.[lang === 'bn' ? 0 : 1] ?? '—';
+  const bn = lang === 'bn';
+  // Paint, doors and tiles count only with the finishes on, so they are not shown as "Yes" when the finishes are off.
+  if (['withPaint', 'withDoors', 'withTiles'].includes(f.key) && !isOn(i, 'withFinishes')) return bn ? 'না (ফিনিশিং বন্ধ)' : 'No (finishes are off)';
+  // "Automatic" says what it came to.
+  const decided: Record<string, (x: Inputs) => boolean> = { withLift: hasLift, withGenerator: hasGenerator, withSubstation: hasSubstation, withFire: hasFire };
+  if (decided[f.key] && (i[f.key] ?? 'auto') === 'auto') {
+    const on = decided[f.key](i);
+    const why = f.key === 'withGenerator' && !on ? (bn ? ', লিফট নেই' : ', as there is no lift') : '';
+    return `${inputText(f, 'auto', lang)} (${on ? (bn ? 'ধরা হয়েছে' : 'counted') : (bn ? `ধরা হয়নি${why}` : `not counted${why}`)})`;
+  }
+  return inputText(f, i[f.key], lang);
+}
+
 export function inputText(f: InputField, value: unknown, lang: Lang): string {
   if (value === null || value === undefined || value === '') return '—';
   if (f.type === 'checkbox') return value ? (lang === 'bn' ? 'হ্যাঁ' : 'Yes') : lang === 'bn' ? 'না' : 'No';
@@ -108,6 +136,28 @@ export function inputText(f: InputField, value: unknown, lang: Lang): string {
  * The cost in whole taka. The lines are rounded first and the totals are added from them, so every total
  * shown is exactly the sum of the lines above it. Every screen, print and file uses this.
  */
+/**
+ * How many flats the building has, and what one flat of the floors above costs: the whole building, piles and
+ * foundation included, shared by floor area (partEstimate). A house on the ground floor is not a flat.
+ */
+export function flatShare(i: Inputs): { flats: number; house: boolean; area: number; perFlat: number } | null {
+  const house = groundUse(i) === 'house' && i.floors >= 1;
+  const flats = homeCount(i) - (house ? 1 : 0);
+  if (!(flats > 0) || !(i.unitArea > 0)) return null;
+  return { flats, house, area: i.unitArea, perFlat: Math.round(partEstimate(i, 'flat').total) };
+}
+
+/** The flats in words, for the page and the print. */
+export function flatShareText(i: Inputs): [string, string] | null {
+  const f = flatShare(i);
+  if (!f) return null;
+  const sq = Math.round(f.area).toLocaleString('en-IN');
+  return [
+    `মোট ${f.flats}টি ফ্ল্যাট${f.house ? ' ও নিচতলায় একটি বাসা' : ''}। প্রতিটি ${sq} বর্গফুটের ফ্ল্যাটে প্রায় ${wholeMoney(f.perFlat)} (পাইল ও ভিতসহ পুরো ভবনের খরচ আয়তন অনুযায়ী ভাগ করে)।`,
+    `${f.flats} ${f.flats === 1 ? 'flat' : 'flats'} in all${f.house ? ', and a house on the ground floor' : ''}. Each flat of ${sq} sq ft costs about ${wholeMoney(f.perFlat)} (the whole building, piles and foundation included, shared by floor area).`,
+  ];
+}
+
 export function wholeCost(r: Result): Result['cost'] {
   const c = r.cost;
   const byMaterial = Object.fromEntries(materialIds.map((id) => [id, Math.round(c.byMaterial[id])])) as typeof c.byMaterial;
@@ -121,7 +171,7 @@ export function wholeCost(r: Result): Result['cost'] {
   return { ...c, byMaterial, materials, labour, pilingWork, works, total, interior, shell: total - interior, piles: Math.min(Math.round(c.piles), total) };
 }
 
-export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, withInputs: boolean): (string | number)[][] {
+export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, withInputs: boolean, soil = false): (string | number)[][] {
   const tr = (bn: string, en: string) => (lang === 'bn' ? bn : en);
   const round = (n: number) => Number(n.toFixed(2));
   const cost = wholeCost(r);
@@ -163,9 +213,48 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
   ];
   if (withInputs) {
     rows.push([], [tr('ব্যবহৃত মান', 'Values used'), '']);
-    for (const s of SECTIONS) for (const f of s.fields.filter((x) => !x.hidden)) rows.push([`${s.name[lang]}: ${f.label[lang]}`, inputText(f, inputs[f.key], lang)]);
+    for (const s of SECTIONS) for (const f of valueFields(s.fields, inputs, soil)) rows.push([`${s.name[lang]}: ${f.label[lang]}`, valueText(f, inputs, lang)]);
   }
   return rows;
 }
 
 export const wholeMoney = (n: number) => formatMoney(Math.round(n));
+
+const TEAM_TASKS: Record<TaskId, [string, string]> = {
+  piling: ['পাইলিং', 'piling'], concrete: ['কংক্রিট', 'concrete'], brick: ['ইটের গাঁথনি', 'brickwork'], plaster: ['প্লাস্টার', 'plaster'], tile: ['টাইলস', 'tiles'],
+};
+
+/** Why the plan did not take the cheapest pile size: its piles do not fit under the building (design.ts PilePlan). */
+export function pileSizeWhy(
+  c: { pileDia: number; pileLength: number; piles: number; room: number },
+  chosen: Inputs,
+): [string, string] {
+  const mm = (m: number) => Math.round(m * 1000);
+  const len = (m: number) => Number(m.toFixed(1));
+  return [
+    `${mm(c.pileDia)} মিমি × ${len(c.pileLength)} মিটার পাইলে খরচ সবচেয়ে কম হতো, কিন্তু তাতে ${c.piles}টি পাইল লাগে, আর ৩ পাইল-চওড়া দূরে দূরে ভবনের নিচে বড়জোর ${c.room}টি ধরে। তাই ${mm(Number(chosen.pileDia))} মিমি × ${len(Number(chosen.pileLength))} মিটার পাইল ধরা হয়েছে, যা জায়গায় ধরে। পাইল লোড টেস্ট করলে বড় পাইল কম সংখ্যায় লাগবে; প্রকৌশলীর সাথে মিলিয়ে নিন।`,
+    `${mm(c.pileDia)} mm × ${len(c.pileLength)} m piles would cost the least, but they need ${c.piles} piles, and at 3 pile widths apart at most ${c.room} fit under the building. So ${mm(Number(chosen.pileDia))} mm × ${len(Number(chosen.pileLength))} m piles are used, which fit. With a pile load test fewer of the larger piles would do; check with the engineer.`,
+  ];
+}
+
+/** How the working days were put together, with the time from start to finish. */
+export function scheduleText(i: Inputs, r: Result): [string, string] {
+  const o = i.overlapPct ?? 0;
+  const days = r.labour.elapsedDays;
+  const calendar = workingToCalendarDays(days);
+  const months = Math.round(calendar / 30);
+  const two = r.labour.rows.filter((x) => x.gangs > 1 && x.days > 0).map((x) => TEAM_TASKS[x.task]);
+  const how: [string, string] = !o
+    ? ['একটির পর একটি কাজ ধরা হয়েছে।', 'Tasks are done one after another.']
+    : i.floors >= 2
+      ? [`কাজ তলা ধরে ধরে চলে: ওপরের তলার ছাদ ঢালাই হলে নিচের তলায় ইটের গাঁথনি শুরু হয়, তার পেছনে প্লাস্টার, তারপর টাইলস। এক তলায় পরপর দুই কাজ ${o}% পর্যন্ত একসাথে চলবে ধরা হয়েছে।`,
+        `Work goes floor by floor: brickwork on a floor starts once the slab above it is cast, plaster follows it and tiles follow the plaster. Each task can overlap the next by up to ${o}% on a floor.`]
+      : [`পরপর দুই কাজ ${o}% পর্যন্ত একসাথে চলবে ধরা হয়েছে।`, `Each task can overlap the next by up to ${o}%.`];
+  const teams: [string, string] = two.length
+    ? [` বড় ভবন বলে ${two.map((t) => t[0]).join(', ')} কাজে দুটি দল একসাথে কাজ করবে ধরা হয়েছে।`, ` As the building is large, two teams work side by side on ${two.map((t) => t[1]).join(', ')}.`]
+    : ['', ''];
+  return [
+    `${how[0]}${teams[0]} শুরু থেকে শেষ ${days} কর্মদিবস, সাপ্তাহিক ছুটিসহ প্রায় ${calendar} দিন${months >= 2 ? ` (প্রায় ${months} মাস)` : ''}। কিউরিং, বৃষ্টি, ছুটি বা মাল আসতে দেরির সময় ধরা হয়নি।`,
+    `${how[1]}${teams[1]} From start to finish it takes ${days} working days, about ${calendar} days with weekly days off${months >= 2 ? ` (about ${months} months)` : ''}. Curing, rain, holidays and late deliveries are not included.`,
+  ];
+}

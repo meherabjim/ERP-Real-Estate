@@ -1,15 +1,17 @@
 /** The estimate's result on the screen: total, part costs and the tables. */
+import { Box, Building, Calculator, CalendarClock, ChartPie, House, Layers, Package, Paintbrush, Ruler, ShieldCheck, Wallet, type LucideIcon } from 'lucide-react';
 import { useApp } from '../../context/App';
 import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, type Result, type ScheduleWarning } from '../../estimator/calc';
 import { PartCost, PartPicker } from '../../components/CostPart';
 import { unitName } from '../../estimator/fields';
-import { boughtAmount, costName, elementIds, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
+import { boughtAmount, costName, elementIds, flatShare, flatShareText, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
 import { BarDesignTables } from '../../components/BarDesign';
 import { OtherWorksTable } from '../../components/OtherWorks';
 import { formatNumber } from '../../lib/format';
 import CostChart from '../../components/CostChart';
 import { Card, Notice, TableScroll } from '../../components/ui';
 import { PileShare } from './Inputs';
+import { SelfCheckTable } from '../../components/SelfCheck';
 
 export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, built, onPart, onBuilt, onNewFloors }: {
   result: Result; inputs: Inputs; pilesConfirmed: boolean; onPercents: () => void;
@@ -24,6 +26,17 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
     { name: tr('পাইলিং কাজ', 'Piling work'), value: cost.pilingWork },
     ...cost.works.rows.map((w) => ({ name: w.name[lang], value: w.cost })),
   ].filter((x) => x.value > 0).sort((a, b) => b.value - a.value);
+  // The figures a client looks for first.
+  const share = flatShare(inputs);
+  const months = Math.max(1, Math.round(workingToCalendarDays(r.labour.elapsedDays) / 30));
+  const tiles: { icon: LucideIcon; name: string; value: string }[] = [
+    { icon: Ruler, name: tr('প্রতি বর্গফুটে', 'Per sq ft'), value: wholeMoney(cost.perSqft) },
+    { icon: Layers, name: tr('মোট আয়তন', 'Built-up area'), value: tr(`${formatNumber(r.volumes.area.sqft)} বর্গফুট`, `${formatNumber(r.volumes.area.sqft)} sq ft`) },
+    share
+      ? { icon: House, name: tr(`প্রতি ফ্ল্যাট (${formatNumber(share.flats)}টি)`, share.flats === 1 ? 'Per flat (1 flat)' : `Per flat (${formatNumber(share.flats)} flats)`), value: wholeMoney(share.perFlat) }
+      : { icon: House, name: tr('তলা', 'Floors'), value: formatNumber(inputs.floors) },
+    { icon: CalendarClock, name: tr('নির্মাণের সময়', 'Time to build'), value: tr(`প্রায় ${formatNumber(months)} মাস`, `about ${formatNumber(months)} months`) },
+  ];
   const warning = (w: ScheduleWarning) => {
     if (w.code === 'outputTooHigh') {
       return tr(
@@ -33,23 +46,40 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
     }
     return w.code === 'tooShort'
       ? tr(`মোট ${w.days} কর্মদিবস খুব কম, সময়সূচি অবাস্তব মনে হচ্ছে।`, `${w.days} working days in total looks too short to be realistic.`)
-      : tr(`মোট ${w.days} কর্মদিবস খুব বেশি। জনবল ও দৈনিক কাজ আবার দেখুন।`, `${w.days} working days in total is very long. Check the crews and their output.`);
+      : tr(`শুরু থেকে শেষ ${w.days} কর্মদিবস খুব বেশি। জনবল ও দৈনিক কাজ আবার দেখুন।`, `${w.days} working days from start to finish is very long. Check the crews and their output.`);
   };
   return (
     <div className="space-y-4">
       <PartPicker part={part} onPart={onPart} />
       {part !== 'building' && <PartCost inputs={inputs} part={part} built={built} onBuilt={onBuilt} onNewFloors={onNewFloors} />}
-      <div className="rounded-2xl bg-accent p-5 text-on-accent" aria-live="polite" data-testid="total">
-        <p className="text-sm font-semibold">{costName(r, lang)}</p>
-        <p className="text-3xl font-semibold">{wholeMoney(cost.total)}</p>
-        <p className="mt-1 text-sm">{tr('নির্মিত এলাকার প্রতি বর্গফুটে:', 'For each sq ft of built-up area:')} {wholeMoney(cost.perSqft)} · {formatNumber(r.volumes.area.sqft)} {tr('বর্গফুট (এক তলা × তলার সংখ্যা)', 'sq ft (one floor × number of floors)')}</p>
-        <p className="text-sm">{tr('কার্পেট এরিয়ার প্রতি বর্গফুটে:', 'For each sq ft of carpet area:')} {cost.perCarpetSqft === null ? tr('দেওয়া হয়নি', 'not entered') : wholeMoney(cost.perCarpetSqft)}</p>
+      <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-accent to-accent-strong p-5 text-on-accent shadow-md sm:p-6" aria-live="polite" data-testid="total">
+        <Building className="pointer-events-none absolute -end-8 -bottom-10 size-48 opacity-10" aria-hidden />
+        <p className="flex items-center gap-2 text-sm font-semibold opacity-90"><Calculator size={16} aria-hidden />{costName(r, lang)}</p>
+        <p className="mt-1 text-4xl font-bold tracking-tight">{wholeMoney(cost.total)}</p>
+        <dl className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {tiles.map(({ icon: Icon, name, value }) => (
+            <div key={name} className="rounded-xl bg-white/12 px-3 py-2.5 ring-1 ring-white/15">
+              <dt className="flex items-center gap-1.5 text-xs opacity-85"><Icon size={14} aria-hidden />{name}</dt>
+              <dd className="mt-0.5 font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="relative mt-4 space-y-0.5 border-t border-white/20 pt-3 text-sm">
+          <p>{tr('নির্মিত এলাকার প্রতি বর্গফুটে:', 'For each sq ft of built-up area:')} {wholeMoney(cost.perSqft)} · {formatNumber(r.volumes.area.sqft)} {tr('বর্গফুট (এক তলা × তলার সংখ্যা)', 'sq ft (one floor × number of floors)')}</p>
+          <p>{tr('কার্পেট এরিয়ার প্রতি বর্গফুটে:', 'For each sq ft of carpet area:')} {cost.perCarpetSqft === null ? tr('দেওয়া হয়নি', 'not entered') : wholeMoney(cost.perCarpetSqft)}</p>
+          {flatShareText(inputs) && <p className="font-semibold" data-testid="flats">{tr(...flatShareText(inputs)!)}</p>}
+        </div>
       </div>
       {!pilesConfirmed && <Notice tone="warn">{tr(`${inputs.pileCount}টি পাইল নিশ্চিত নয়, কাঠামোর নকশা থেকে নিতে হবে।`, `${inputs.pileCount} piles are not confirmed. The number must come from the structural design.`)}</Notice>}
       {cost.pileRateMissing && (
         <Notice tone="bad">{tr('পাইলিং কাজের দর নেই, তাই মোট খরচ আসলের চেয়ে কম দেখাচ্ছে। ঠিকাদারের কাছ থেকে দর নিয়ে "দর" অংশে বসান।', 'The piling work rate is missing, so this total is too low. Get a rate from the contractor and enter it under "Rates".')}</Notice>
       )}
-      <Card title={tr('মালামাল', 'Materials')} subtitle={tr(`রডে ${inputs.wasteSteel}%, বাকিতে ${inputs.waste}% অপচয়সহ; সিমেন্ট ও ইট পূর্ণ সংখ্যায় ধরা হয়েছে`, `Includes ${inputs.wasteSteel}% waste on steel and ${inputs.waste}% on the rest; cement and bricks are rounded up`)}>
+      {part === 'building' && (
+        <Card icon={ShieldCheck} title={tr('নিজে নিজে যাচাই', 'The estimate checks itself')} subtitle={tr('প্রকৌশলীর মতো প্রতিটি হিসাব সাধারণ সীমার সাথে মেলানো', 'Each figure against its usual range, as an engineer would look')}>
+          <TableScroll><SelfCheckTable inputs={inputs} result={r} /></TableScroll>
+        </Card>
+      )}
+      <Card icon={Package} title={tr('মালামাল', 'Materials')} subtitle={tr(`রডে ${inputs.wasteSteel}%, বাকিতে ${inputs.waste}% অপচয়সহ; সিমেন্ট ও ইট পূর্ণ সংখ্যায় ধরা হয়েছে`, `Includes ${inputs.wasteSteel}% waste on steel and ${inputs.waste}% on the rest; cement and bricks are rounded up`)}>
         <TableScroll>
           <table className="table">
             <thead><tr><th>{tr('মালামাল', 'Material')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('বাজারের এককে', 'In market units')}</th><th className="num">{tr('দর', 'Rate')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
@@ -68,10 +98,10 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
           </table>
         </TableScroll>
       </Card>
-      <Card title={tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')} subtitle={tr('এই দরে শ্রমিকসহ পুরো কাজ ধরা', 'These rates include the labour')}>
+      <Card icon={Paintbrush} title={tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')} subtitle={tr('এই দরে শ্রমিকসহ পুরো কাজ ধরা', 'These rates include the labour')}>
         <TableScroll><OtherWorksTable result={r} /></TableScroll>
       </Card>
-      <Card title={tr('খরচ', 'Cost')}>
+      <Card icon={Wallet} title={tr('খরচ', 'Cost')}>
         <table className="table">
           <tbody>
             <tr><td>{tr('মোট মালামাল', 'Total materials')}</td><td className="num">{wholeMoney(cost.materials)}</td></tr>
@@ -106,8 +136,8 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
           ))}
         </div>
       </Card>
-      <Card title={tr('কোন খাতে কত খরচ', 'Cost by item')}><CostChart data={chart} label={tr('কোন খাতে কত খরচ', 'Cost by item')} /></Card>
-      <Card title={tr('আয়তন', 'Volumes')} subtitle={tr('অপচয় ছাড়া', 'Before waste')}>
+      <Card icon={ChartPie} title={tr('কোন খাতে কত খরচ', 'Cost by item')}><CostChart data={chart} label={tr('কোন খাতে কত খরচ', 'Cost by item')} /></Card>
+      <Card icon={Box} title={tr('আয়তন', 'Volumes')} subtitle={tr('অপচয় ছাড়া', 'Before waste')}>
         <table className="table">
           <tbody>
             {elementIds.map((id) => <tr key={id}><td>{ELEMENTS[id][lang]}</td><td className="num">{formatNumber(r.volumes.concrete[id])} {m3}</td></tr>)}
@@ -120,7 +150,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
         </table>
       </Card>
       <BarDesignTables inputs={inputs} result={r} />
-      <Card title={tr('কাজের দিন', 'Working days')} subtitle={tr('ঠিকাদারের সাথে জনবল ও দৈনিক কাজ মিলিয়ে নিন', 'Check the crews and output with the contractor')}>
+      <Card icon={CalendarClock} title={tr('কাজের দিন', 'Working days')} subtitle={tr('ঠিকাদারের সাথে জনবল ও দৈনিক কাজ মিলিয়ে নিন', 'Check the crews and output with the contractor')}>
         <TableScroll>
           <table className="table">
             <thead><tr><th>{tr('কাজ', 'Task')}</th><th className="num">{tr('দিন', 'Days')}</th><th className="num">{tr('জনবল', 'Crew')}</th><th className="num">{tr('জন-দিন', 'Person-days')}</th></tr></thead>
@@ -131,12 +161,9 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
           </table>
         </TableScroll>
         <p className="mt-2 text-xs text-muted">
-          {tr(
-            `${inputs.overlapPct ? `পরপর দুই কাজ ${inputs.overlapPct}% পর্যন্ত একসাথে চলবে ধরা হয়েছে।` : 'একটির পর একটি কাজ ধরা হয়েছে।'} শুরু থেকে শেষ ${r.labour.elapsedDays} কর্মদিবস, সাপ্তাহিক ছুটিসহ প্রায় ${workingToCalendarDays(r.labour.elapsedDays)} দিন। কিউরিং, বৃষ্টি, ছুটি বা মাল আসতে দেরির সময় ধরা হয়নি।`,
-            `${inputs.overlapPct ? `Each task can overlap the next by up to ${inputs.overlapPct}%.` : 'Tasks are done one after another.'} From start to finish it takes ${r.labour.elapsedDays} working days, about ${workingToCalendarDays(r.labour.elapsedDays)} days with weekly days off. Curing, rain, holidays and late deliveries are not included.`,
-          )}
+          {tr(...scheduleText(inputs, r))}
         </p>
-        {scheduleWarnings(r.labour).map((w) => <Notice key={w.code === 'outputTooHigh' ? w.task : w.code} tone="warn" className="mt-2">{warning(w)}</Notice>)}
+        {scheduleWarnings(r.labour, inputs.floors).map((w) => <Notice key={w.code === 'outputTooHigh' ? w.task : w.code} tone="warn" className="mt-2">{warning(w)}</Notice>)}
       </Card>
       <Notice tone="warn">
         <b className="font-semibold">{tr('এই খরচে যা নেই', 'Not included in this cost')}</b>

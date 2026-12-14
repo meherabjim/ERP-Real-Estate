@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { useApp } from '../context/App';
 import type { Inputs } from '../estimator/calc';
 import { formatDate, formatNumber } from '../lib/format';
-import { Badge, Notice, TableScroll } from './ui';
+import { Notice, TableScroll } from './ui';
 
 export interface ReportSummary {
   boreholes: { code: string; total_depth_m: number; groundwater_m: number | null }[];
@@ -45,42 +45,41 @@ export function SoilFacts({ summary, length }: { summary: ReportSummary | null; 
   );
 }
 export interface RateRow {
-  key: string; name: string; unit: string; status: string; source: string; date: string | null;
+  key: string; name: string; unit: string; source: string;
+  /** The price date, or the day the rate was last changed. */
+  date: string | null;
   /** This estimate does not use the configured value. */
   own: boolean;
 }
 
-/** The value, source and date of every material rate. */
+/** Today's market rates, in the values column. The admin can change them for every new estimate. */
 export function RateSources({ inputs, rates, onRates }: { inputs: Inputs; rates: RateRow[]; onRates?: () => void }) {
   const { tr } = useApp();
   return (
-    <details className="group card">
-      <summary className="flex min-h-10 list-none flex-wrap items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
-        {tr('দরের উৎস ও তারিখ', 'Where the rates come from')}
-        <span className="text-sm font-normal text-muted">{tr('শুধু অ্যাডমিন দেখেন', 'Only the admin sees this')}</span>
+    <details id="part-market-rates" className="group card p-0!">
+      <summary className="flex min-h-12 list-none items-center gap-2 px-4 py-2 font-semibold [&::-webkit-details-marker]:hidden">
+        {tr('আজকের বাজারদর', 'Today’s market rates')}
         <ChevronDown size={18} className="ml-auto shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
       </summary>
-      {onRates && <div className="mt-3 flex justify-end"><button type="button" className="btn" onClick={onRates}>{tr('হালনাগাদ', 'Update')}</button></div>}
-      <div className="mt-3">
-      <TableScroll>
-        <table className="table min-w-[30rem]">
-          <thead><tr><th>{tr('দর', 'Rate')}</th><th className="num">{tr('মান', 'Value')}</th><th>{tr('উৎস', 'Source')}</th><th>{tr('তারিখ', 'Date')}</th></tr></thead>
-          <tbody>
-            {rates.map((r) => {
-              const { own } = r;
-              return (
+      <div className="space-y-3 border-t border-line p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted">{tr('এখানে দর বদলালে নতুন সব এস্টিমেটে নতুন দর বসবে।', 'A rate changed here is used in every new estimate.')}</p>
+          {onRates && <button type="button" className="btn" onClick={onRates}>{tr('দর বদলান', 'Change rates')}</button>}
+        </div>
+        <TableScroll>
+          <table className="table min-w-[26rem]">
+            <thead><tr><th>{tr('দর', 'Rate')}</th><th className="num">{tr('মান', 'Value')}</th><th>{tr('তারিখ', 'Date')}</th></tr></thead>
+            <tbody>
+              {rates.map((r) => (
                 <tr key={r.key}>
-                  <td className="font-medium">{r.name}</td>
+                  <td className="font-medium">{r.name}{r.source && !r.own && <span className="block text-xs font-normal text-muted">{r.source}</span>}</td>
                   <td className="num">{inputs[r.key] === null ? '—' : formatNumber(inputs[r.key])}<span className="block text-xs text-muted">{r.unit}</span></td>
-                  <td>{own ? tr('এই এস্টিমেটে নিজে দেওয়া', 'Entered in this estimate') : r.source || '—'}
-                    {(own || r.status !== 'confirmed') && <span className="mt-1 block"><Badge tone="warn">{tr('যাচাই বাকি', 'Not verified')}</Badge></span>}</td>
-                  <td>{!own && r.date ? formatDate(r.date) : <Badge tone="bad">{tr('তারিখ নেই', 'No date')}</Badge>}</td>
+                  <td>{r.own ? tr('এই এস্টিমেটে নিজে দেওয়া', 'Entered in this estimate') : r.date ? formatDate(r.date) : '—'}</td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </TableScroll>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       </div>
     </details>
   );

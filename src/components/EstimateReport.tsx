@@ -1,7 +1,7 @@
 /** The printed estimate (and its PDF). It has its own layout, so buttons, closed boxes and empty space are never printed. */
 import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
-import { bricksPerM3, partEstimate, type CostPart, openingsFromRooms, scheduleWarnings, workingToCalendarDays, type Inputs, type Result } from '../estimator/calc';
+import { bricksPerM3, partEstimate, type CostPart, openingsFromRooms, scheduleWarnings, type Inputs, type Result } from '../estimator/calc';
 import { SECTIONS, unitName } from '../estimator/fields';
 import { brickCheck, floorLoad, ownWeight, pileCheck, pileValueKn, type Capacity } from '../estimator/strict';
 import { boughtAmount, partNote, partTitle } from './CostPart';
@@ -9,11 +9,13 @@ import { PilingTables } from './PilingEstimate';
 import { SiteGuideList } from './SiteGuide';
 import type { SoilFacts } from '../estimator/siteGuide';
 import { MaterialsTable } from './MaterialsByPart';
-import { costName, elementIds, ELEMENTS, inputText, localAmount, materialIds, MATERIALS, notIncluded, TASKS, wholeCost, wholeMoney } from '../estimator/tables';
+import { SelfCheckTable } from './SelfCheck';
+import { costName, elementIds, ELEMENTS, flatShare, localAmount, materialIds, MATERIALS, notIncluded, scheduleText, TASKS, valueFields, valueText, wholeCost, wholeMoney } from '../estimator/tables';
 import { BarDesignTables } from './BarDesign';
 import { OtherWorksTable } from './OtherWorks';
 import { useCompany } from '../lib/company';
 import { serviceWarnings } from '../estimator/works';
+import { coverageText, farText, landText } from '../estimator/inputs';
 import { formatDate, formatNumber, today } from '../lib/format';
 
 function Section({ n, title, children, together = false, newPage = false }: { n: number; title: string; children: ReactNode; together?: boolean; newPage?: boolean }) {
@@ -31,7 +33,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
   title: string; refNo: string; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
-  guide?: { perPileKn: number | null; fromReport: boolean; soil: SoilFacts | null };
+  guide?: { perPileKn: number | null; fromReport: boolean; soil: SoilFacts | null; loadTest?: { before: number; after: number; saving: number } | null; sizeWhy?: [string, string] | null };
   /** The part chosen on the screen. Its cost comes first, before the whole building. */
   part?: CostPart; built?: number;
   /** The rooms that fit, when some asked for do not (space.ts). */
@@ -60,11 +62,16 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
     return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); };
   }, [title]);
 
+  const flats = flatShare(inputs);
   const buildingBoxes: [string, string][] = [
     [tr('নির্মিত এলাকা', 'Built-up area'), `${formatNumber(r.volumes.area.sqft)} ${tr('বর্গফুট', 'sq ft')}`],
     [tr('নির্মিত এলাকার প্রতি বর্গফুটে', 'Per sq ft of built-up area'), wholeMoney(cost.perSqft)],
     [tr('কার্পেট এরিয়ার প্রতি বর্গফুটে', 'Per sq ft of carpet area'), cost.perCarpetSqft === null ? tr('দেওয়া হয়নি', 'Not entered') : wholeMoney(cost.perCarpetSqft)],
     [tr('শুরু থেকে শেষ', 'Start to finish'), tr(`${r.labour.elapsedDays} কর্মদিবস`, `${r.labour.elapsedDays} working days`)],
+    ...(flats ? [
+      [tr('মোট ফ্ল্যাট', 'Flats in all'), tr(`${flats.flats}টি${flats.house ? ' ও একটি বাসা' : ''}`, `${flats.flats}${flats.house ? ' and a house' : ''}`)],
+      [tr(`প্রতি ফ্ল্যাটে (${formatNumber(flats.area)} বর্গফুট)`, `Each flat (${formatNumber(flats.area)} sq ft)`), wholeMoney(flats.perFlat)],
+    ] as [string, string][] : []),
   ];
   const main: [string, string][] = p ? [
     [part === 'flat' ? tr('ফ্ল্যাটের আয়তন', 'Area of the flat') : tr('নির্মিত এলাকা', 'Built-up area'), `${formatNumber(p.sqft)} ${tr('বর্গফুট', 'sq ft')}`],
@@ -83,11 +90,15 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
       [tr('নিরাপত্তা গুণক ও লোড টেস্ট', 'Safety factor and load test'), `FS ${capacity.fs_stated ?? capacity.fs_used}${capacity.load_tested ? '' : inputs.pileLoadTest === true ? tr('; লোড টেস্ট করা হবে ধরে পুরো মান (টেস্টে নকশার 2 গুণ ভার নিতে হবে)', '; full value, as a load test is planned (it must carry twice the design load)') : tr('; লোড টেস্ট নেই, তাই 50%', '; no load test, so 50%')}`] as [string, string],
       [tr('পাইল লাগবে', 'Piles needed'), tr(`কমপক্ষে ${piles.atLeast}টি; এস্টিমেটে ${inputs.pileCount}টি`, `at least ${piles.atLeast}; the estimate has ${inputs.pileCount}`)] as [string, string],
     ] : []),
+    ...(guide?.sizeWhy ? [[tr('পাইলের মাপ কেন এটি', 'Why this pile size'), tr(...guide.sizeWhy)]] as [string, string][] : []),
+    ...(guide?.loadTest ? [[tr('পাইল লোড টেস্ট করলে', 'With a pile load test'), tr(
+      `পাইল ${guide.loadTest.before}টি থেকে কমে প্রায় ${guide.loadTest.after}টি, টেস্টের খরচ বাদেও প্রায় ${wholeMoney(guide.loadTest.saving)} কম`,
+      `about ${guide.loadTest.after} piles instead of ${guide.loadTest.before}, about ${wholeMoney(guide.loadTest.saving)} less even after the test's cost`)]] as [string, string][] : []),
     [tr('1 ঘনমিটার দেয়ালে', 'In 1 m³ of wall'), tr(
       `${whole(bricksPerM3(inputs))}টি ইট; ইট ও মসলা মিলে ${brickCheck(inputs).filled.toFixed(2)} ${m3}`,
       `${whole(bricksPerM3(inputs))} bricks; bricks and mortar fill ${brickCheck(inputs).filled.toFixed(2)} ${m3}`)],
   ];
-  const tooLong = scheduleWarnings(r.labour).length > 0;
+  const tooLong = scheduleWarnings(r.labour, inputs.floors).length > 0;
 
   return (
     <article className="print-only estimate-report">
@@ -102,6 +113,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         <dl className="grid shrink-0 content-center gap-1 bg-white/8 px-5 py-4 text-right text-[8.5pt]">
           {refNo && <div><dt className="text-white/60">{tr('নম্বর', 'Reference')}</dt><dd className="font-semibold">{refNo}</dd></div>}
           <div><dt className="text-white/60">{tr('তারিখ', 'Date')}</dt><dd className="font-semibold">{formatDate(today())}</dd></div>
+          {landText(inputs) && <div><dt className="text-white/60">{tr('জমি', 'Land')}</dt><dd className="font-semibold">{tr(...landText(inputs)!)}</dd></div>}
           <div><dt className="text-white/60">{tr('ভবন', 'Building')}</dt><dd className="font-semibold">{tr(`${inputs.floors} তলা`, inputs.floors === 1 ? '1 floor' : `${inputs.floors} floors`)}</dd></div>
         </dl>
       </header>
@@ -125,6 +137,8 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
       </div>
       <div className="mt-3 break-inside-avoid rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] px-4 py-2.5">
         <b>{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
+        {coverageText(inputs) && <p className={coverageText(inputs)!.high ? 'font-semibold text-bad' : ''}>{tr(...coverageText(inputs)!.text)}</p>}
+        {farText(inputs)?.high && <p className="font-semibold text-bad">{tr(...farText(inputs)!.text)}</p>}
         {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
         {serviceWarnings(inputs).map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
         {!soil && inputs.pileWithoutTest === true && inputs.pileCount > 0 && (
@@ -229,10 +243,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
             <tbody>{r.labour.rows.map((x) => <tr key={x.task}><td>{TASKS[x.task][lang]}</td><td className="num">{x.days}</td><td className="num">{x.crew}</td><td className="num">{formatNumber(x.personDays)}</td></tr>)}</tbody>
             <tfoot><tr><td>{tr('মোট', 'Total')}</td><td className="num">{r.labour.totalDays}</td><td /><td className="num">{formatNumber(r.labour.totalPersonDays)}</td></tr></tfoot>
           </table>
-          <p className="mt-1 text-xs text-muted">{tr(
-            `${inputs.overlapPct ? `পরপর দুই কাজ ${inputs.overlapPct}% পর্যন্ত একসাথে চলবে ধরা হয়েছে।` : 'একটির পর একটি কাজ ধরা হয়েছে।'} ওপরের মোট দিন কাজগুলো আলাদা করে যোগ করলে; একসাথে চলায় শুরু থেকে শেষ ${r.labour.elapsedDays} কর্মদিবস, সাপ্তাহিক ছুটিসহ প্রায় ${workingToCalendarDays(r.labour.elapsedDays)} দিন। কিউরিং, বৃষ্টি, ছুটি বা মাল আসতে দেরি ধরা হয়নি।`,
-            `${inputs.overlapPct ? `Each task can overlap the next by up to ${inputs.overlapPct}%.` : 'Tasks are done one after another.'} The total above adds the tasks up one by one; with the overlap it takes ${r.labour.elapsedDays} working days from start to finish, about ${workingToCalendarDays(r.labour.elapsedDays)} days with weekly days off. Curing, rain, holidays and late deliveries are not included.`,
-          )}</p>
+          <p className="mt-1 text-xs text-muted">{tr('ওপরের মোট দিন কাজগুলো আলাদা করে যোগ করলে।', 'The total above adds the tasks up one by one.')} {tr(...scheduleText(inputs, r))}</p>
           {tooLong && <p className="text-xs font-semibold text-warn">{tr('জনবল, দৈনিক কাজ ও সময় ঠিকাদারের সাথে মিলিয়ে নিন। সময়সূচিটি বাস্তবসম্মত নাও হতে পারে।', 'Check the crews, their output and the time with the contractor. This schedule may not be realistic.')}</p>}
         </Section>
       </div>
@@ -269,6 +280,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
           `কংক্রিট প্রতি ঘনমিটারে 24 ও দেয়াল 18 কিলোনিউটন (অনুমান), সিঁড়ি, লিফটের দেয়াল ও প্যারাপেটসহ; নিচতলার মেঝে মাটিতে বসে, তাই বাদ। মানুষ ও আসবাব ${inputs.liveLoad} এবং ফিনিশিং ${inputs.finishLoad} কিলোনিউটন/বর্গমিটার (অনুমান)। পানির ট্যাংক, বাতাস ও ভূমিকম্পের লোড নেই, তাই আসল লোড আরও বেশি হবে।`,
           `Concrete is taken as 24 kN/m³ and walls as 18 kN/m³ (assumed), with the stairs, lift walls and parapet; the ground-floor slab sits on the ground, so it is left out. ${inputs.liveLoad} kN/m² for people and furniture and ${inputs.finishLoad} kN/m² for finishes (assumed). Water tanks, wind and earthquakes are not included, so the real load is higher.`,
         )}</p>
+        {part === 'building' && <div className="mt-3 break-inside-avoid"><h3 className="mb-1 font-semibold text-night">{tr('সাধারণ সীমার সাথে মিলিয়ে দেখা', 'Against the usual ranges')}</h3><SelfCheckTable inputs={inputs} result={r} print /></div>}
       </Section>
 
       <Section n={9 + pl} title={tr('ব্যবহৃত মান', 'Values used')}>
@@ -277,11 +289,11 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
             <div key={s.id} className="mb-2">
               <h3 className="bg-sunken px-1.5 py-0.5 font-semibold">{s.name[lang]}</h3>
               <dl>
-                {s.fields.filter((f) => !f.hidden).map((f) => (
+                {valueFields(s.fields, inputs, Boolean(soil)).map((f) => (
                   <div key={f.key} className="flex break-inside-avoid justify-between gap-3 border-b border-line px-1.5">
                     <dt>{f.label[lang]}</dt><dd className="shrink-0 text-right font-semibold">{f.key === 'openingArea' && inputs.openingArea === null
                       ? tr(`${formatNumber(openingsFromRooms(inputs))} বর্গমিটার (অটো)`, `${formatNumber(openingsFromRooms(inputs))} m² (auto)`)
-                      : inputText(f, inputs[f.key], lang)}</dd>
+                      : valueText(f, inputs, lang)}</dd>
                   </div>
                 ))}
               </dl>

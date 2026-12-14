@@ -63,7 +63,7 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
       amounts: concrete(q.pileMix, q.pileSteel, true),
     },
     {
-      id: 'cap', name: f.caps?.footing ? t('ফুটিং', 'Footings') : t('পাইল ক্যাপ', 'Pile caps'),
+      id: 'cap', name: f.caps?.raft ? (f.caps.footing ? t('র‍্যাফট ফাউন্ডেশন', 'Raft foundation') : t('পাইল র‍্যাফট', 'Pile raft')) : f.caps?.footing ? t('ফুটিং', 'Footings') : t('পাইল ক্যাপ', 'Pile caps'),
       work: f.caps?.footing
         ? t(`${f.caps.caps}টি ফুটিং ও মাটির নিচের কলাম ${n(v.concrete.cap, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(f.capLeanM3, 2)} ঘনমিটার`,
           `${f.caps.caps} footings and the columns below ground, ${n(v.concrete.cap, 2)} m³, with ${n(f.capLeanM3, 2)} m³ of lean concrete under them`)
@@ -72,8 +72,8 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
     },
     {
       id: 'gradeBeam', name: t('গ্রেড বিম', 'Grade beams'),
-      work: t(`${n(i.beamLength)} মিটার, ${n(gb.width * 1000, 0)} × ${n(gb.depth * 1000, 0)} মিমি; ${n(v.concrete.gradeBeam, 2)} ঘনমিটার, নিচে লিন ${n(gbLean, 2)} ঘনমিটার`,
-        `${n(i.beamLength)} m, ${n(gb.width * 1000, 0)} × ${n(gb.depth * 1000, 0)} mm; ${n(v.concrete.gradeBeam, 2)} m³ with ${n(gbLean, 2)} m³ of lean concrete under`),
+      work: t(`${n(gb.length, 1)} মিটার, ${n(gb.width * 1000, 0)} × ${n(gb.depth * 1000, 0)} মিমি; ${n(v.concrete.gradeBeam, 2)} ঘনমিটার, নিচে লিন ${n(gbLean, 2)} ঘনমিটার`,
+        `${n(gb.length, 1)} m, ${n(gb.width * 1000, 0)} × ${n(gb.depth * 1000, 0)} mm; ${n(v.concrete.gradeBeam, 2)} m³ with ${n(gbLean, 2)} m³ of lean concrete under`),
       amounts: concrete(v.concrete.gradeBeam, fr.gradeBeam?.steelKg ?? 0, frameStone, gbLean),
     },
     {
@@ -128,9 +128,9 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
     },
     {
       id: 'tile', name: t('টাইলস', 'Tiles'),
-      work: t(`মেঝে ${n(v.tileArea)} বর্গমিটার, ওয়াশরুম ও রান্নাঘরের দেয়াল ${n(v.wallTileArea)} বর্গমিটার`,
-        `${n(v.tileArea)} m² of floors and ${n(v.wallTileArea)} m² of washroom and kitchen walls`),
-      amounts: { ...none, tiles: (v.tileArea + v.wallTileArea) * w('tiles') },
+      work: t(`মেঝে ${n(v.tileArea)} বর্গমিটার, ওয়াশরুম ও রান্নাঘরের দেয়াল ${n(v.wallTileArea)} বর্গমিটার${v.cementFloorArea > 0 ? `, পার্কিংয়ের সিমেন্টের মেঝে ${n(v.cementFloorArea)} বর্গমিটার` : ''}; নিচের মসলা ${n(q.bed.m3, 2)} ঘনমিটার`,
+        `${n(v.tileArea)} m² of floors and ${n(v.wallTileArea)} m² of washroom and kitchen walls${v.cementFloorArea > 0 ? `, and ${n(v.cementFloorArea)} m² of plain cement parking floor` : ''}; ${n(q.bed.m3, 2)} m³ of bedding mortar`),
+      amounts: { ...none, tiles: (v.tileArea + v.wallTileArea) * w('tiles'), cement: q.bed.cement * w('cement'), local_sand: q.bed.sand * w('local_sand') },
     },
   ];
   const rates = r.cost.rates;

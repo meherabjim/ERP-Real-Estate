@@ -31,7 +31,9 @@ const enter = async (p, label) => {
   }
   await p.waitForSelector('[data-app=office]');
 };
-const go = async (p, r) => { await p.evaluate((x) => { location.hash = `#/${x}`; }, r); await p.waitForTimeout(1500); };
+/** A new estimate asks for the land area first; the checks use 20 katha, where the flats always fit. */
+const land = async (p) => { const f = p.locator('#est-plotKatha'); await f.waitFor({ timeout: 10000 }).catch(() => {}); if (await f.count() && await f.isEditable().catch(() => false) && !(await f.inputValue())) { await f.fill('20'); await p.waitForTimeout(400); } };
+const go = async (p, r) => { await p.evaluate((x) => { location.hash = `#/${x}`; }, r); await p.waitForTimeout(1500); if (r === 'estimates/new') await land(p); };
 const main = (p) => p.locator('main').innerText();
 const total = (p) => p.getByTestId('total').innerText();
 const expectRefused = async (p, name, args, code) => {
@@ -50,6 +52,7 @@ try {
   await go(p, 'estimates/new');
   await p.getByTestId('total').waitFor();
   ok('the title follows the number of floors', (await main(p)).includes('1-floor building estimate'));
+  await p.screenshot({ path: `${SHOTS}/estimate-start.png` }); // how a client first sees it
   await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
   // These checks were written for an estimate without a piling rate.
   await p.fill('#est-rateBoredPile', '');
@@ -58,7 +61,8 @@ try {
   const oneFrame = await frame(); const oneTotal = await total(p);
   await p.fill('#est-floors', '10'); await p.waitForTimeout(800);
   let t = await main(p);
-  ok('it never says 6 floors for 10', t.includes('10-floor building estimate') && !/6[- ]floor|6 তলা/.test(t));
+  // The rule "6 floors or more" (lift, fire system) is not the building's own size.
+  ok('it never says 6 floors for 10', t.includes('10-floor building estimate') && !/6[- ]floor|6 তলা/.test(t.replace(/6 floors or more|counted from 6/g, '')), (t.match(/.{0,60}6[- ]floor.{0,60}/) ?? [''])[0]);
   ok('10 floors work out their own columns and cost, with nothing to press', (await frame()) !== oneFrame && (await total(p)) !== oneTotal && await p.getByRole('button', { name: 'Use in the estimate' }).count() === 0, `${oneFrame} -> ${await frame()}`);
   ok('the foundation is not asked for, and there are no warning lists', await p.locator('#est-pileCount, #est-columnCount, #est-capConcrete').count() === 0
     && !['What to fix before building', 'To get from the engineer', 'Information needed', 'things to check'].some((x) => t.includes(x)), t.slice(0, 900));
@@ -74,9 +78,13 @@ try {
   ok('until there is a report, the piles are not worked out', (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).includes('Worked out once there is a soil report'));
   ok('the cost says it has no piling', (await total(p)).includes('Estimated building cost, without piles') && !/Estimated total cost|Total cost/.test(t), await total(p));
   ok('built-up and carpet areas are separate', (await total(p)).includes('built-up area') && (await total(p)).includes('carpet area: not entered'));
-  ok('the rates are folded away for the admin', t.includes('Where the rates come from') && t.includes('Only the admin sees this') && !t.includes('No date'));
-  await p.locator('main details', { hasText: 'Where the rates come from' }).locator('summary').click();
-  ok('opened, every rate shows its source and date', (await main(p)).includes('No date') && (await main(p)).includes('Not verified'));
+  const values = await p.locator('section[aria-label="Enter values"]').innerText();
+  ok('today’s market rates are in the values column, just above other work', values.indexOf('Today’s market rates') > 0 && values.indexOf('Today’s market rates') < values.indexOf('Other work and finishes') && !(await p.locator('section[aria-label="Results"]').innerText()).includes('market rates'));
+  if (!await p.locator('#part-market-rates').evaluate((d) => d.open)) await p.locator('#part-market-rates summary').click();
+  await p.locator('#part-market-rates').getByRole('button', { name: 'Change rates' }).waitFor({ timeout: 5000 }).catch(() => {});
+  const market = await p.locator('#part-market-rates').innerText();
+  await p.locator('#part-market-rates').screenshot({ path: `${SHOTS}/market-rates.png` });
+  ok('opened, every rate has a date and the admin can change them', /\d{4}|\d{1,2} \w{3}/.test(market) && !/No date|Not verified/.test(market) && market.includes('Change rates'), market.slice(0, 400));
   await p.screenshot({ path: `${SHOTS}/estimate-top.png` });
 
   // 2 flats of 1500 sq ft with 3 bedrooms are the building the starting lengths are for.
@@ -86,7 +94,14 @@ try {
   ok('without a report, the pile size is worked out and not asked for', await p.locator('#est-pileDia, #est-pileLength').count() === 0);
   await p.fill('#est-overlapPct', '50'); await p.fill('#est-carpetArea', '1200'); await p.waitForTimeout(500);
   t = await main(p);
-  ok('overlap is explained', t.includes('Each task can overlap the next by up to 50%') && t.includes('very long'));
+  // A building of this size is not flagged as taking too long: the time is counted from start to finish, floor by floor.
+  ok('overlap is explained', t.includes('Each task can overlap the next by up to 50%') && !t.includes('working days from start to finish is very long'));
+  {
+    const check = p.getByTestId('self-check').first();
+    const text = await check.innerText().catch(() => '');
+    ok('the estimate checks itself against the usual ranges', ['Steel per sq ft', 'Cement per sq ft', 'Bricks per sq ft', 'Usually'].every((x) => text.includes(x)), text.slice(0, 400));
+    ok('the schedule goes floor by floor', t.includes('Work goes floor by floor') || t.includes('Tasks are done one after another'));
+  }
   ok('carpet area is shown once entered', !(await total(p)).includes('not entered'));
   await p.fill('#est-rateBoredPile', '1000'); await p.waitForTimeout(400);
   ok('a piling rate adds no piles without a report', (await total(p)).includes('Estimated building cost, without piles'), await total(p));
@@ -105,7 +120,7 @@ try {
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
   ok('the PDF is short, with the guide for the site', pages > 0 && pages <= 7, pages);
   ok('without a report, the PDF has no piling estimate', !['Piling estimate', 'Bars in one pile', 'Cost of the piling', 'Of this,'].some((x) => paper.includes(x)), (paper.match(/Piling estimate[\s\S]{0,300}/) ?? [''])[0]);
-  ok('the PDF has no rates table, which is only for the admin', !paper.includes('Where the rates come from'));
+  ok('the PDF has no rates table, which is only for the admin', !paper.includes('market rates'));
   ok('the PDF has the guide for the site, with bars and ring spacing for every part', ['Guide for the site', 'Main bars:', 'Stirrups:', 'Ties:', 'Bottom:', 'Concrete 1 :'].every((x) => paper.includes(x)), (paper.match(/Guide for the site[\s\S]{0,900}/) ?? [''])[0]);
   await p.emulateMedia({ media: 'screen' });
   const dlg = p.locator('dialog[open]');
@@ -127,7 +142,7 @@ try {
   const reportId = await rpc(p, 'save_soil_report', { p_id: null, p_revision: null, p_doc: doc });
   const defaults = Object.fromEntries((await rpc(p, 'estimate_defaults', {})).map((r) => [r.key, r.value]));
   const soilEstimate = await rpc(p, 'save_estimate', {
-    p_id: null, p_revision: null, p_name: 'Soil test estimate', p_project: null, p_inputs: { ...defaults, floors: 10, rateBoredPile: null }, p_confirmed: {}, p_soil_report: reportId,
+    p_id: null, p_revision: null, p_name: 'Soil test estimate', p_project: null, p_inputs: { ...defaults, floors: 10, rateBoredPile: null, plotKatha: 20 }, p_confirmed: {}, p_soil_report: reportId,
   });
   await expectRefused(p, 'save_estimate', { p_id: null, p_revision: null, p_name: 'Another', p_project: null, p_inputs: defaults, p_confirmed: {}, p_soil_report: reportId }, 'soil_other_estimate');
   await p.reload(); await p.waitForSelector('[data-app=office]'); await go(p, `estimates/${soilEstimate}`); await p.getByTestId('total').waitFor();
@@ -142,9 +157,9 @@ try {
     ok('the guide reads the soil report: the weakest borehole, its soil and the pile it needs', guide.includes('The report has') && guide.includes('is used') && guide.includes('By the report'), guide.slice(0, 700));
   }
   {
-    const card = p.locator('section.card', { hasText: 'Piling estimate' });
+    const card = p.locator('section.card', { hasText: /Piling estimate/ });
     const text = await card.innerText();
-    ok('the piling estimate lists the bars, rings, caps and columns', ['Bars in one pile', 'Main bars', 'mm apart in the top 3 m', 'Stiffener rings', 'Clear cover to the bars: 75 mm', 'Corner columns', 'Inner columns', 'Bars in one column for one floor', 'Boring and piling work'].every((x) => text.includes(x)), text.slice(0, 900));
+    ok('the piling estimate lists the bars, rings, caps and columns', ['Bars in one pile', 'Main bars', 'mm apart in the top 3 m', 'Stiffener rings', 'Clear cover to the bars: 75 mm', ...(text.includes('Pile raft') ? ['Under the whole building (raft)', 'one pile raft under the whole building'] : ['Corner columns', 'Inner columns']), 'Bars in one column for one floor', 'Boring and piling work'].every((x) => text.includes(x)), text.slice(0, 900));
     const share = (await main(p)).match(/Of this, \d+ piles \(materials, labour and piling\)\s*৳([\d,]+)/)?.[1];
     const own = text.match(/Piles in all\s*৳([\d,]+)/)?.[1];
     ok('its pile cost is the same as in the whole estimate', Boolean(share) && share === own, `${share} vs ${own}`);
@@ -180,11 +195,18 @@ try {
   const SWITCHES = ['#est-withElectrical', '#est-withWater', '#est-withFinishes', '#est-withBoundary'];
   const states = async () => Promise.all(SWITCHES.map((s) => p.locator(s).isChecked()));
   ok('a new estimate starts with the extra work switched off', (await states()).every((x) => !x), JSON.stringify(await states()));
+  {
+    const floors = Number(await p.locator('#est-floors').inputValue());
+    const t0 = await main(p);
+    ok('a new estimate has no lift until one is chosen, whatever the floors', await p.locator('#est-withLift').inputValue() === 'no' && !t0.includes('must have a lift'), floors);
+    const flats = await p.getByTestId('flats').innerText();
+    ok('the total says how many flats there are and what one costs', /\d+ flats in all\. Each flat of [\d,]+ sq ft costs about ৳[\d,]+/.test(flats), flats);
+  }
   for (const s of SWITCHES) await p.locator(s).check();
-  await p.locator('#est-withLift').selectOption('no'); await p.waitForTimeout(600);
+  await p.locator('#est-withLift').selectOption('yes'); await p.waitForTimeout(600);
   p.once('dialog', (d) => d.accept());
   await p.reload(); await p.waitForSelector('[data-app=office]'); await p.getByTestId('total').waitFor(); await p.waitForTimeout(800);
-  ok('switches turned on stay on after a reload', (await states()).every(Boolean) && await p.locator('#est-withLift').inputValue() === 'no', JSON.stringify(await states()));
+  ok('switches turned on stay on after a reload', (await states()).every(Boolean) && await p.locator('#est-withLift').inputValue() === 'yes', JSON.stringify(await states()));
   await p.locator('#est-withElectrical').uncheck(); await p.waitForTimeout(600);
   p.once('dialog', (d) => d.accept());
   await p.reload(); await p.waitForSelector('[data-app=office]'); await p.getByTestId('total').waitFor(); await p.waitForTimeout(800);
@@ -193,18 +215,69 @@ try {
   await p.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click(); await p.waitForTimeout(600);
   ok('discarding brings back the starting switches', !(await p.locator('#est-withWater').isChecked()));
 
+  // The land comes first: without it there is no estimate, and flats that do not fit on it are refused.
+  await go(p, 'estimates/new'); await p.locator('#est-plotKatha').fill(''); await p.waitForTimeout(800);
+  ok('the land area is the first value', await p.evaluate(() => document.querySelector('main section[aria-label="Enter values"] input')?.id) === 'est-plotKatha');
+  ok('without the land there is no estimate, only what to do', await p.getByTestId('total').count() === 0 && (await main(p)).includes('First enter the land area'));
+  await p.locator('#est-plotKatha').fill('5'); await p.locator('#est-units').fill('4'); await p.locator('#est-unitArea').fill('1500'); await p.waitForTimeout(800);
+  t = await main(p);
+  ok('flats that do not fit on the land are refused, saying what fits', await p.getByTestId('total').count() === 0 && t.includes('This is not possible on this land') && t.includes('At most 2 flats of 1500 sq ft'), t.slice(0, 1500));
+  ok('without a soil report, it says a report gives a proper piling estimate, with a switch', t.includes('With a report, a proper piling estimate can be given') && await p.getByRole('switch', { name: 'Show a rough piling cost without a soil test' }).count() === 1);
+  await p.locator('#est-units').fill('2'); await p.waitForTimeout(800);
+  ok('flats that fit give the estimate again', await p.getByTestId('total').count() === 1);
+  await p.getByRole('switch', { name: 'Show a rough piling cost without a soil test' }).click(); await p.waitForTimeout(1500);
+  t = await main(p);
+  ok('the switch at the top is the same as the one under Piling, and gives the piles for this building', await p.locator('#est-pileWithoutTest').isChecked() && /For this 1-floor building's weight, on assumed soil values: \d+ piles, \d+ mm × [\d.]+ m/.test(t), t.slice(0, 1500));
+  // The land in sq ft: the same land, and the print says how much of it the building covers.
+  await p.locator('#est-landUnit').selectOption('sqft'); await p.locator('#est-plotKatha').fill('3600'); await p.waitForTimeout(800);
+  t = await main(p);
+  ok('the land can be given in sq ft, and the page says how much of it a floor covers', await p.getByTestId('total').count() === 1 && t.includes('On 3,600 sq ft (5 katha) of land, a building of 3,000 sq ft a floor, 83.3% of the land') && t.includes('RAJUK usually allows about 62.5%'), t.slice(0, 2000));
+  await p.emulateMedia({ media: 'print' });
+  const printed = await p.locator('.estimate-report').innerText();
+  ok('the print shows the land', printed.includes('3,600 sq ft (5 katha)'));
+  ok('the print shows the flats and what one costs', /Flats in all\s*2\b/.test(printed) && /Each flat \(1,500 sq ft\)\s*৳[\d,]+/.test(printed), (printed.match(/Flats in all[\s\S]{0,80}/) ?? [''])[0]);
+  await p.emulateMedia({ media: 'screen' });
+  // The app works out the flats that fit on the land by itself, and one press uses the suggestion.
+  const auto = p.locator('#auto-plan');
+  t = await auto.innerText();
+  ok('the land gives a suggested plan, within the usual coverage, and the choices made automatically', t.includes('Suggested from the land') && t.includes('about 2,250 sq ft a floor') && t.includes('Choices made automatically') && t.includes('Lift: not counted'), t);
+  await auto.screenshot({ path: `${SHOTS}/auto-plan.png` });
+  const suggested = auto.locator('li', { hasText: 'Suggested' });
+  const [, flats, size] = (await suggested.innerText()).match(/(\d+) flats? a floor × ([\d,]+) sq ft/) ?? [];
+  await suggested.getByRole('button').click(); await p.waitForTimeout(800);
+  t = await main(p);
+  ok('one press uses the suggestion, and it fits the land', await p.locator('#est-units').inputValue() === flats && await p.locator('#est-unitArea').inputValue() === size.replace(/,/g, '')
+    && await p.getByTestId('total').count() === 1 && !t.includes('RAJUK usually allows') && (await auto.innerText()).includes('In use'), [flats, size]);
+  ok('the suggestion says how many floors the land usually allows', (await auto.innerText()).includes('about 5 floors of this size'), await auto.innerText());
+  await p.locator('#est-floors').fill('10'); await p.waitForTimeout(800);
+  t = await main(p);
+  ok('too many floors for the land are pointed out', t.includes('All the floors together are 6.22 times the land') && t.includes('RAJUK usually allows about 3.5 times'), t.slice(0, 2500));
+  await p.locator('#est-floors').fill('1'); await p.waitForTimeout(800);
+  await p.locator('#est-units').fill('2'); await p.locator('#est-unitArea').fill('1500'); await p.waitForTimeout(800);
+  // With one floor, the ground floor is the only floor: its own number of flats is not asked for.
+  ok('one floor does not ask for the ground floor flats', await p.locator('#est-groundUnits').count() === 0);
+  await p.locator('#est-floors').fill('3'); await p.waitForTimeout(800);
+  ok('more floors ask for the ground floor flats', await p.locator('#est-groundUnits').count() === 1);
+  await p.locator('#est-groundUnits').fill('6'); await p.waitForTimeout(800);
+  t = await main(p);
+  ok('ground floor flats too small for the rooms are refused', t.includes('Each ground-floor flat is about 500 sq ft') && t.includes('not possible in 500 sq ft'), t.slice(0, 2000));
+  await p.getByRole('button', { name: 'Discard', exact: true }).click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click(); await p.waitForTimeout(600);
+
   // Without a soil report there are no piles, unless asked for: then a rough estimate on an assumed friction.
   await go(p, 'estimates/new'); await p.getByTestId('total').waitFor();
   await p.evaluate(() => document.querySelectorAll('main details[id^=part-]').forEach((d) => { d.open = true; }));
   await p.locator('#est-floors').fill('1'); await p.waitForTimeout(800);
-  ok('no piling estimate without a soil report', await p.locator('section.card', { hasText: 'Piling estimate' }).count() === 0);
+  ok('no piling estimate without a soil report', await p.locator('section.card', { hasText: /Piling estimate/ }).count() === 0);
   await p.locator('#est-pileWithoutTest').check(); await p.waitForTimeout(1500);
   {
     const text = (await p.locator('section.card', { hasText: 'Foundation and frame' }).innerText()).replace(/\s+/g, ' ');
-    ok('piles without a soil test, when ticked, even for 1 floor', /Piles \d+, \d+ mm/.test(text) && text.includes('no soil test') && await p.locator('section.card', { hasText: 'Piling estimate' }).count() === 1, text);
+    ok('piles without a soil test, when ticked, even for 1 floor', /Piles \d+, \d+ mm/.test(text) && text.includes('no soil test') && await p.locator('section.card', { hasText: /Piling estimate/ }).count() === 1, text);
     ok('the assumed friction is shown under its switch', await p.locator('#est-pileFriction').count() === 1);
   }
   // The ground floor's use: parking asks for no number of flats and is shown with the foundation.
+  ok('with one floor the ground floor flats are not asked for', await p.locator('#est-groundUnits').count() === 0);
+  await p.locator('#est-floors').fill('2'); await p.waitForTimeout(1000);
   ok('flats on the ground floor ask how many', await p.locator('#est-groundUnits').count() === 1);
   await p.locator('#est-groundUse').selectOption('parking'); await p.waitForTimeout(1000);
   {

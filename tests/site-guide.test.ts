@@ -107,6 +107,19 @@ describe('the guide for the site', () => {
     expect(lines).toContain("the report's strictest safety factor (2.5)");
   });
 
+  it('takes the highest water of all the boreholes, and asks for dewatering when the pit is below it', () => {
+    const i = { ...auto(5), pileLength: 18 };
+    const soil = (levels: number[]) => ({
+      boreholes: levels.map((w, n) => ({ code: `BH-${n + 1}`, groundwater_m: w, layers: [{ soil: 'Dense sand', thickness_m: 30 }] })),
+      groundwater: 3, lowestBorehole: 'BH-1', fs: 2.5,
+    });
+    const text = (levels: number[]) => siteGuide(i, calculateEstimate(i), 600, true, soil(levels))[0].lines.map((l) => l[1]).join(' ');
+    const wet = text([1.8, 0.5]);
+    expect(wet).toContain('Groundwater is at 0.5 m (the highest of the boreholes; 0.5–3 m in all)');
+    expect(wet).toContain('dewatering');
+    expect(text([6, 6])).not.toContain('dewatering');
+  });
+
   it('says so when the report gives no pile capacity', () => {
     const i = bare(2, false);
     expect(i.capConcrete).toBe(0);

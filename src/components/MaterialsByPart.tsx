@@ -1,3 +1,4 @@
+import { Package } from 'lucide-react';
 /** Every material for each part of the building, with the work it is for. Shown on the estimate page and printed. */
 import { useApp } from '../context/App';
 import { materialsByPart, shareOut } from '../estimator/boq';
@@ -54,7 +55,7 @@ export function MaterialsTable({ inputs, result }: { inputs: Inputs; result: Res
 export default function MaterialsByPart({ inputs, result }: { inputs: Inputs; result: Result }) {
   const { tr } = useApp();
   return (
-    <Card title={tr('কোন কাজে কত মালামাল', 'Materials for each part')} subtitle={tr(`${inputs.waste}% অপচয়সহ। মোট সারিতে সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়, আর সব কাজ মিলে ঠিক মোটের সমান।`, `With ${inputs.waste}% waste. The total row rounds cement, bricks and steel up, and the parts add up to it.`)}>
+    <Card icon={Package} title={tr('কোন কাজে কত মালামাল', 'Materials for each part')} subtitle={tr(`${inputs.waste}% অপচয়সহ। মোট সারিতে সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়, আর সব কাজ মিলে ঠিক মোটের সমান।`, `With ${inputs.waste}% waste. The total row rounds cement, bricks and steel up, and the parts add up to it.`)}>
       <MaterialsTable inputs={inputs} result={result} />
     </Card>
   );

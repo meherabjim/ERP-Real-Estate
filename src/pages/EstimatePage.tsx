@@ -1,18 +1,18 @@
 import { BackendError } from '../backend/types';
 import { onUserChange, STORED_DRAFT } from '../lib/memory';
 import SoilUpload from '../components/SoilUpload';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Copy, FileSpreadsheet, Printer, RefreshCw, RotateCcw, Save, Upload, FileText } from 'lucide-react';
+import { ArrowLeft, Building, ChartColumn, ClipboardList, FolderKanban, House, Landmark, Layers, Ruler, Copy, FileSpreadsheet, Printer, RefreshCw, RotateCcw, Save, SlidersHorizontal, Upload, FileText, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import {
   bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, syncDepths, wallFromRooms, type CostPart, type Inputs,
 } from '../estimator/calc';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
 import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, unitName, type InputField } from '../estimator/fields';
-import { checkInputs, parseInputs, same, type DefaultRow } from '../estimator/inputs';
+import { checkInputs, coverageText, farText, landText, parseInputs, plotMisfitText, same, type DefaultRow } from '../estimator/inputs';
 import { loadCapacities, loadCapacity, type Capacity } from '../estimator/strict';
-import { resultRows } from '../estimator/tables';
+import { pileSizeWhy, resultRows, wholeMoney } from '../estimator/tables';
 import type { Estimate, Project } from '../lib/models';
 import type { GateSign } from '../lib/build';
 import { downloadCsv, formatNumber } from '../lib/format';
@@ -25,10 +25,11 @@ import PreliminaryDesign from '../components/PreliminaryDesign';
 import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
-import { assumedPileChoices, AUTO_KEYS, frameOnly, PILE_CHOICES, planFromReport } from '../estimator/design';
+import { AutoPlan } from './estimate/AutoPlan';
+import { assumedPileChoices, AUTO_KEYS, footingsWithoutReport, frameOnly, loadTestSaving, PILE_CHOICES, planFromReport } from '../estimator/design';
 import { serviceWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, fitSpace, roomPlanText } from '../estimator/space';
-import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
+import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready, Toggle } from '../components/ui';
 import { InputBox, Part, SoilHelp } from './estimate/Inputs';
 import { Results } from './estimate/Results';
 
@@ -146,8 +147,18 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The fields shown in a part. Each switch is followed by its price, so the price is easy to find and change.
   const shownFields = (fields: InputField[]): InputField[] => fields
     .filter((f) => !f.hidden && !auto.includes(f.key) && !(soil && (f.key === 'soilBearing' || f.key === 'pileWithoutTest')) && !NEAR_SWITCH.has(f.key))
-    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || (raw.groundUse ?? 'flats') === 'flats') && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
+    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || ((raw.groundUse ?? 'flats') === 'flats' && Number(parsed.floors) >= 2)) && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
   const roomPlan = useMemo(() => (valid ? roomPlanText(fitRooms(entered), entered) : carpetWarning(parsed)), [valid, entered, parsed]);
+  // How much of the land one floor covers, with a warning above the usual RAJUK limit.
+  const coverage = useMemo(() => (valid ? coverageText(entered) : null), [valid, entered]);
+  // All the floors together over the land, with a warning above the usual RAJUK limit.
+  const far = useMemo(() => (valid ? farText(entered) : null), [valid, entered]);
+  // No estimate at all until the land is given, and none for flats that do not fit on it: the reason is shown instead.
+  const misfit = useMemo(() => (errors.units ? plotMisfitText(parsed) : null), [errors.units, parsed]);
+  const blocked: [string, string] | null = errors.plotKatha
+    ? ['আগে জমির আয়তন দিন (লেআউট অংশের প্রথম ঘর)। জমির মাপ জানলে তবেই বোঝা যায় এক তলায় কয়টি ফ্ল্যাট ধরে, তারপর এস্টিমেট দেখাবে।',
+      'First enter the land area (the first box under Layout). Only with the size of the land can the app tell how many flats fit on a floor; then the estimate is shown.']
+    : misfit;
   // Without a report there are no piles, unless the user asks for a rough pile estimate on an assumed soil friction.
   const guessPiles = !soil && !design && fitted.pileWithoutTest === true;
   const planned = useMemo(
@@ -155,6 +166,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     [soil, plan.data, fitted, guessPiles],
   );
   const perPileKn = planned?.perPileKn ?? null;
+  // What a pile load test would save, from the soil report's piles (not for guessed piles or a signed design).
+  const loadTest = useMemo(() => (soil && plan.data && planned ? loadTestSaving(fitted, plan.data) : null), [soil, plan.data, planned, fitted]);
   const inputs = useMemo(
     // A report that gives no pile capacity (or is still loading) keeps the footings of a small building, so linking a
     // report never makes the total drop because the foundation went missing. The report is pointed out below.
@@ -306,8 +319,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const rates = FIELDS.filter((f) => /^rate/.test(f.key) || f.key === 'labourPct').map((f): RateRow => {
     const d = defaults[f.key];
     return {
-      key: f.key, name: f.label[lang], unit: unitName(f.unit, lang), status: d?.status ?? 'default',
-      source: (lang === 'bn' ? d?.source_bn : d?.source_en) ?? '', date: d?.price_date ?? null, own: !same(inputs[f.key], d?.value),
+      key: f.key, name: f.label[lang], unit: unitName(f.unit, lang),
+      source: (lang === 'bn' ? d?.source_bn : d?.source_en) ?? '', date: d?.price_date ?? d?.updated_at ?? null, own: !same(inputs[f.key], d?.value),
     };
   });
   return (
@@ -315,7 +328,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <EstimateReport
       title={printedPart === 'building' ? shownTitle : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} valid={valid} inputs={inputs} result={result}
       capacity={capacity} part={printedPart} built={built} roomPlan={roomPlan}
-      guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(soil && planned), soil: soilFacts }}
+      guide={{ perPileKn: design ? null : perPileKn, fromReport: Boolean(soil && planned), soil: soilFacts, loadTest: design ? null : loadTest, sizeWhy: design || !planned?.tooMany ? null : pileSizeWhy(planned.tooMany, planned.patch) }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
     />
@@ -328,39 +341,73 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         subtitle={dirty ? tr('পরিবর্তন এখনো সেভ হয়নি', 'Changes are not saved yet') : saved?.ref_no}
       >
         <button type="button" className="btn" disabled={!valid} onClick={copy}><Copy size={16} aria-hidden />{tr('কপি', 'Copy')}</button>
-        <button type="button" className="btn" disabled={!valid} onClick={() => downloadCsv(resultRows(title, result, inputs, lang, true), 'estimate')}><FileSpreadsheet size={16} aria-hidden />CSV</button>
+        <button type="button" className="btn" disabled={!valid} onClick={() => downloadCsv(resultRows(title, result, inputs, lang, true, Boolean(soil)), 'estimate')}><FileSpreadsheet size={16} aria-hidden />CSV</button>
         <button type="button" className="btn" disabled={!valid} onClick={() => window.print()}><Printer size={16} aria-hidden />{tr('প্রিন্ট', 'Print')}</button>
         {dirty && <button type="button" className="btn" onClick={() => setAsking('discard')}><RotateCcw size={16} aria-hidden />{tr('পরিবর্তন বাদ দিন', 'Discard')}</button>}
         <ActionButton className="btn btn-primary" disabled={!dirty && Boolean(saved)} onClick={save}><Save size={16} aria-hidden />{tr('সেভ করুন', 'Save')}</ActionButton>
       </PageHeader>
-
+      {/* The building at a glance, as a client would first ask about it. */}
+      <ul className="flex flex-wrap gap-2 text-sm" aria-label={tr('ভবনের সারাংশ', 'The building at a glance')}>
+        {([
+          [Building, tr(`${formatNumber(fitted.floors)} তলা`, fitted.floors === 1 ? '1 floor' : `${formatNumber(fitted.floors)} floors`)],
+          [House, tr(`প্রতি তলায় ${formatNumber(fitted.units)}টি ফ্ল্যাট`, fitted.units === 1 ? '1 flat a floor' : `${formatNumber(fitted.units)} flats a floor`)],
+          [Ruler, tr(`প্রতিটি ${formatNumber(fitted.unitArea)} বর্গফুট`, `${formatNumber(fitted.unitArea)} sq ft each`)],
+          ...(landText(fitted) ? [[Landmark, tr(...landText(fitted)!)]] : []),
+          [Layers, soil ? tr('মাটির রিপোর্ট আছে', 'Soil report added') : tr('মাটির রিপোর্ট নেই', 'No soil report')],
+        ] as [LucideIcon, string][]).map(([Icon, text]) => (
+          <li key={String(text)} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 shadow-xs">
+            <Icon size={15} className="text-accent" aria-hidden />{text}
+          </li>
+        ))}
+      </ul>
+      {/* Name, project and soil report side by side in one short row, so the figures below come into view sooner. */}
       <Card className="no-print">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="est-name" className="mb-1 block text-sm font-medium">{tr('এস্টিমেটের নাম', 'Estimate name')}<span className="text-bad" aria-hidden> *</span></label>
-            <input id="est-name" className="input" maxLength={120} value={name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
+        <div className="grid gap-x-5 gap-y-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
+          <div className="min-w-0">
+            <label htmlFor="est-name" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><ClipboardList size={15} className="text-accent" aria-hidden />{tr('এস্টিমেটের নাম', 'Estimate name')}<span className="text-bad" aria-hidden>*</span></label>
+            <input id="est-name" className="input" maxLength={120} placeholder={shownTitle} value={name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
           </div>
-          <div>
-            <label htmlFor="est-project" className="mb-1 block text-sm font-medium">{tr('প্রকল্প (ঐচ্ছিক)', 'Project (optional)')}</label>
+          <div className="min-w-0">
+            <label htmlFor="est-project" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><FolderKanban size={15} className="text-accent" aria-hidden />{tr('প্রকল্প', 'Project')}<span className="text-xs font-normal text-muted">({tr('ঐচ্ছিক', 'optional')})</span></label>
             <select id="est-project" className="input" value={project} onChange={(e) => { const id = e.target.value; setDraft((d) => ({ ...d, project: id })); chooseSoil(id ? projectReport(id)?.id ?? '' : ''); }}>
               <option value="">{tr('কোনো প্রকল্প নয়', 'No project')}</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {typed(p.name)}</option>)}
             </select>
           </div>
-          <div className="sm:col-span-2">
-            <p className="mb-1 block text-sm font-medium">{tr('মাটির রিপোর্ট', 'Soil report')}</p>
-            <div className="flex flex-wrap gap-2">
-              <p id="est-soil" className="input flex min-w-0 flex-1 basis-60 items-center">
-                {linkedReport ? reportName(linkedReport) : soil ? tr('যুক্ত রিপোর্টটি দেখা যাচ্ছে না', 'The linked report is not available') : tr('এখনো আপলোড হয়নি', 'Not uploaded yet')}
+          <div className="min-w-0 md:col-span-2 xl:col-span-1">
+            <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><Layers size={15} className="text-accent" aria-hidden />{tr('মাটির রিপোর্ট', 'Soil report')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p
+                id="est-soil"
+                className={`flex min-h-10 min-w-0 flex-1 basis-40 items-center gap-2 rounded-lg px-3 text-sm ${soil ? 'bg-good-soft text-ink' : 'border border-dashed border-line text-muted'}`}
+              >
+                <span className={`size-2 shrink-0 rounded-full ${soil ? 'bg-good' : 'bg-warn'}`} aria-hidden />
+                <span className="truncate">{linkedReport ? reportName(linkedReport) : soil ? tr('যুক্ত রিপোর্টটি দেখা যাচ্ছে না', 'The linked report is not available') : tr('এখনো আপলোড হয়নি', 'Not uploaded yet')}</span>
               </p>
               {uploadButton}
               {soil && <Link to={`/soil/${soil}`} className="btn"><FileText size={16} aria-hidden />{tr('রিপোর্ট দেখুন', 'Open report')}</Link>}
             </div>
-            <p className="mt-1 text-xs text-muted">
-              {project
-                ? tr('এই প্রকল্পের মাটির রিপোর্ট নিজে থেকে যুক্ত হয়। রিপোর্টটি শুধু এই প্রকল্পের।', 'The project’s soil report is used. It belongs to this project only.')
-                : tr('এই জমির রিপোর্ট আপলোড করুন। এটি শুধু এই এস্টিমেটের থাকবে, অন্য কোনো এস্টিমেটে দেখাবে না।', 'Upload the report for this site. It stays with this estimate only and is not shown in any other.')}
-            </p>
+          </div>
+          <p className="-mt-2 text-xs text-muted md:col-span-2 xl:col-span-3 xl:text-end">
+            {project
+              ? tr('এই প্রকল্পের মাটির রিপোর্ট নিজে থেকে যুক্ত হয়। রিপোর্টটি শুধু এই প্রকল্পের।', 'The project’s soil report is used. It belongs to this project only.')
+              : tr('এই জমির রিপোর্ট আপলোড করুন। এটি শুধু এই এস্টিমেটের থাকবে, অন্য কোনো এস্টিমেটে দেখাবে না।', 'Upload the report for this site. It stays with this estimate only and is not shown in any other.')}
+          </p>
+          <div className="md:col-span-2 xl:col-span-3">
+            {!soil && !design && (
+              <div className="flex items-start gap-3 rounded-xl bg-sunken px-4 py-2.5 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{tr('মাটি পরীক্ষা ছাড়াই পাইলিংয়ের মোটামুটি খরচ', 'A rough piling cost without a soil test')}</p>
+                  <p className="text-muted">{guessPiles && planned
+                    ? tr(`এই ${fitted.floors} তলা ভবনের ওজনে, ধরে নেওয়া মাটির মানে: ${planned.patch.pileCount}টি পাইল, ${Math.round(Number(planned.patch.pileDia) * 1000)} মিমি × ${planned.patch.pileLength} মিটার। মাটি পরীক্ষার রিপোর্ট দিলে পাইলিংয়ের সঠিক এস্টিমেট দেওয়া যাবে।`,
+                      `For this ${fitted.floors}-floor building's weight, on assumed soil values: ${planned.patch.pileCount} piles, ${Math.round(Number(planned.patch.pileDia) * 1000)} mm × ${planned.patch.pileLength} m. With a soil test report, a proper piling estimate can be given.`)
+                    : footingsWithoutReport(fitted)
+                      ? tr('রিপোর্ট নেই, তাই পাইলিং ধরা হয়নি; এই ছোট ভবন ফুটিংয়ে ধরা হয়েছে। রিপোর্ট দিলে পাইলিংয়ের সঠিক এস্টিমেট দেওয়া যাবে।', 'There is no report, so piling is not counted; this small building is put on footings. With a report, a proper piling estimate can be given.')
+                      : tr('রিপোর্ট নেই, তাই পাইলিং ধরা হয়নি। রিপোর্ট দিলে পাইলিংয়ের সঠিক এস্টিমেট দেওয়া যাবে।', 'There is no report, so piling is not counted. With a report, a proper piling estimate can be given.')}</p>
+                </div>
+                <Toggle checked={raw.pileWithoutTest === true} onChange={(on) => changeInput('pileWithoutTest', on)} label={tr('মাটি পরীক্ষা ছাড়াই পাইলিংয়ের মোটামুটি খরচ দেখান', 'Show a rough piling cost without a soil test')} />
+              </div>
+            )}
           </div>
         </div>
       </Card>
@@ -369,11 +416,13 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         {/* On a wide screen the values stay in view beside the long results, with their own scroll. */}
         <section className="slim-scroll min-w-0 space-y-3 lg:sticky lg:top-18 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:pe-1" aria-label={tr('মান দিন', 'Enter values')}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{tr('মান দিন', 'Enter values')}</h2>
+            <h2 className="flex items-center gap-2 text-lg font-semibold"><SlidersHorizontal size={20} className="text-accent" aria-hidden />{tr('মান দিন', 'Enter values')}</h2>
             <button type="button" className="btn" onClick={() => setAsking('rates')}><RefreshCw size={16} aria-hidden />{tr('এখনকার দর বসান', 'Use current rates')}</button>
           </div>
           {SECTIONS.map((s, n) => (
-            <Part key={s.id} id={s.id} title={s.name[lang]} note={s.note?.[lang]} open={n === 0} problems={shownFields(s.fields).filter((f) => errors[f.key]).length}>
+            <Fragment key={s.id}>
+            {s.id === 'works' && me!.role === 'super_admin' && <RateSources inputs={inputs} rates={rates} onRates={onRates} />}
+            <Part id={s.id} n={n + 1} title={s.name[lang]} note={s.note?.[lang]} open={n === 0} problems={shownFields(s.fields).filter((f) => errors[f.key]).length}>
               <div className="grid gap-4 sm:grid-cols-2">
                 {shownFields(s.fields).map((f) => (
                   <InputBox
@@ -398,8 +447,20 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                       )}
                     </Notice>
                   )}
+                  {!design && planned?.tooMany && (
+                    <Notice className="mt-4">{tr(...pileSizeWhy(planned.tooMany, planned.patch))}</Notice>
+                  )}
+                  {!design && loadTest && (
+                    <Notice className="mt-4">
+                      {tr(`পরামর্শ: লোড টেস্ট ছাড়া মাটির রিপোর্টের পাইলের মানের অর্ধেক ধরতে হয়। পাইল লোড টেস্ট করলে পাইল ${loadTest.before}টি থেকে কমে প্রায় ${loadTest.after}টি লাগবে, টেস্টের খরচ বাদেও প্রায় ${wholeMoney(loadTest.saving)} কম। চাইলে ওপরে "পাইল লোড টেস্ট করা হবে" চালু করুন।`,
+                        `Tip: without a load test only half the report's pile value can be used. With a pile load test about ${loadTest.after} piles would do instead of ${loadTest.before}, about ${wholeMoney(loadTest.saving)} less even after the test's cost. To use it, turn on "A pile load test will be done" above.`)}
+                    </Notice>
+                  )}
                 </>
               )}
+              {s.id === 'layout' && <AutoPlan inputs={inputs} soil={Boolean(soil)} guessed={guessPiles} onUse={backend.viewing ? undefined : changeInputs} />}
+              {s.id === 'layout' && coverage &&<Notice tone={coverage.high ? 'warn' : undefined} className="mt-4">{tr(coverage.text[0], coverage.text[1])}</Notice>}
+              {s.id === 'layout' && far?.high && <Notice tone="warn" className="mt-4">{tr(far.text[0], far.text[1])}</Notice>}
               {s.id === 'layout' && roomPlan && <Notice tone="warn" className="mt-4">{tr(roomPlan[0], roomPlan[1])}</Notice>}
               {s.id === 'layout' && serviceWarnings(parsed).map((w) => <Notice key={w.en} tone="warn" className="mt-4">{w[lang]}</Notice>)}
               {s.id === 'walls' && (
@@ -420,16 +481,23 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                 </Notice>
               )}
             </Part>
+            </Fragment>
           ))}
         </section>
         <section className="min-w-0 space-y-4" aria-label={tr('ফলাফল', 'Results')}>
-          <h2 className="text-lg font-semibold">{tr('ফলাফল', 'Results')}</h2>
-          {!valid && <Notice tone="bad" role="alert">{tr('কিছু মান ঠিক নেই, তাই শেষ সঠিক হিসাবটি দেখানো হচ্ছে।', 'Some values are not valid, so the last correct result is shown.')}</Notice>}
-          <div className={valid ? '' : 'opacity-60'}><Results result={result} inputs={inputs} pilesConfirmed onPercents={() => setAsking('percents')}
-            part={part} built={built} onPart={choosePart} onBuilt={changeBuilt} onNewFloors={(n) => changeInputs({ floors: built + n })} /></div>
-          {me!.role === 'super_admin' && <RateSources inputs={inputs} rates={rates} onRates={onRates} />}
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><ChartColumn size={20} className="text-accent" aria-hidden />{tr('ফলাফল', 'Results')}</h2>
+          {blocked ? <Notice tone="bad" role="alert">{tr(blocked[0], blocked[1])}</Notice> : (
+            <>
+              {!valid && <Notice tone="bad" role="alert">{tr('কিছু মান ঠিক নেই, তাই শেষ সঠিক হিসাবটি দেখানো হচ্ছে।', 'Some values are not valid, so the last correct result is shown.')}</Notice>}
+              <div className={valid ? '' : 'opacity-60'}><Results result={result} inputs={inputs} pilesConfirmed onPercents={() => setAsking('percents')}
+                part={part} built={built} onPart={choosePart} onBuilt={changeBuilt} onNewFloors={(n) => changeInputs({ floors: built + n })} /></div>
+            </>
+          )}
         </section>
       </div>
+
+      {!blocked && (
+      <>
 
       <PreliminaryDesign inputs={inputs} result={result} perPileKn={design ? null : perPileKn} emptyReport={Boolean(soil) && plan.data !== undefined && !planned} guessed={guessPiles && Boolean(planned)} />
 
@@ -438,6 +506,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       <SiteGuide inputs={inputs} result={result} perPileKn={design ? null : perPileKn} fromReport={Boolean(soil && planned)} soil={soilFacts} />
 
       <MaterialsByPart inputs={inputs} result={result} />
+      </>
+      )}
 
       {asking === 'soil' && (
         <SoilUpload

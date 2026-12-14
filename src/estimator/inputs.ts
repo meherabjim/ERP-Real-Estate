@@ -1,7 +1,8 @@
 /** Reading and checking estimator inputs. The database repeats every check when saving. */
 import { parseNumber } from '../lib/format';
-import { type Inputs } from './calc';
+import { groundUse, type Inputs } from './calc';
 import { FIELDS, type InputField, type Text } from './fields';
+import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
 import { fitRooms, notPossibleText } from './space';
 
 export interface DefaultRow {
@@ -39,7 +40,7 @@ export function parseInputs(raw: Inputs): Inputs {
 }
 
 function checkNumber(n: number | null, f: InputField, limits: Limits): Text | null {
-  if (n === null) return f.optional ? null : empty;
+  if (n === null) return f.optional && !f.askedFirst ? null : empty;
   if (!Number.isFinite(n)) return bad;
   if (f.integer && !Number.isInteger(n)) return whole;
   const min = limits[f.key]?.min_value ?? f.min;
@@ -76,6 +77,118 @@ export function checkInputs(inputs: Inputs, limits: Limits): Record<string, Text
       }
     }
   }
+  // The land's range depends on its unit: 0.5 to 100 katha.
+  if (!errors.plotKatha && typeof inputs.plotKatha === 'number') {
+    const unit = LAND_UNIT_SQFT[inputs.landUnit] ? inputs.landUnit : 'katha';
+    const [min, max] = LAND_RANGE[unit];
+    if (inputs.plotKatha < min || inputs.plotKatha > max) errors.plotKatha = { bn: `${min} থেকে ${max}-এর মধ্যে দিন।`, en: `Must be between ${min} and ${max}.` };
+  }
+  if (!errors.units && !errors.unitArea && !errors.plotKatha) {
+    const misfit = plotMisfitText(inputs);
+    if (misfit) errors.units = { bn: misfit[0], en: misfit[1] };
+  }
+  // Fewer flats on the ground floor are larger; more are smaller, and their rooms must fit too.
+  if (rooms.every((k) => !errors[k]) && !errors.groundUnits && !errors.units && !errors.floors) {
+    const ground = groundFlat(inputs);
+    if (ground) {
+      const plan = fitRooms(ground);
+      if (!plan.possible) {
+        const [bn, en] = notPossibleText(plan, ground);
+        errors.groundUnits = { bn: `নিচতলার প্রতিটি ফ্ল্যাট হবে প্রায় ${Math.round(ground.unitArea)} বর্গফুট। ${bn}`, en: `Each ground-floor flat is about ${Math.round(ground.unitArea)} sq ft. ${en}` };
+      }
+    }
+  }
   return errors;
 }
 
+/** The land area allowed for each unit: 0.5 to 100 katha, the same in sq ft and decimal. */
+const LAND_RANGE: Record<string, [number, number]> = { katha: [0.5, 100], sqft: [360, 72000], decimal: [1, 165] };
+
+/**
+ * A ground-floor flat when the ground floor has another number of flats than the floors above: the whole floor is
+ * shared between them. Null when its flats are like the ones above (or there is only one floor).
+ */
+export function groundFlat(i: Inputs): Inputs | null {
+  if (groundUse(i) !== 'flats' || i.floors < 2 || i.groundUnits === null || i.groundUnits === undefined || i.groundUnits === i.units) return null;
+  const share = i.units / i.groundUnits;
+  return { ...i, unitArea: i.unitArea * share, carpetArea: i.carpetArea === null || i.carpetArea === undefined ? null : i.carpetArea * share };
+}
+
+/** The land in words: its value and unit, and in sq ft, such as "5 katha (3,600 sq ft)". */
+export function landText(i: Inputs): [string, string] | null {
+  const sqft = landSqft(i);
+  if (sqft === null) return null;
+  const unit = LAND_UNIT_SQFT[i.landUnit] ? i.landUnit : 'katha';
+  const v = +Number(i.plotKatha).toFixed(3);
+  const n = (x: number) => Math.round(x).toLocaleString('en-IN');
+  const name: Record<string, [string, string]> = { katha: ['কাঠা', 'katha'], sqft: ['বর্গফুট', 'sq ft'], decimal: ['শতাংশ', 'decimal'] };
+  if (unit === 'sqft') return [`${n(sqft)} বর্গফুট (${+(sqft / SQFT_PER_KATHA).toFixed(2)} কাঠা)`, `${n(sqft)} sq ft (${+(sqft / SQFT_PER_KATHA).toFixed(2)} katha)`];
+  return [`${v} ${name[unit][0]} (${n(sqft)} বর্গফুট)`, `${v} ${name[unit][1]} (${n(sqft)} sq ft)`];
+}
+
+/**
+ * Why one floor cannot stand on the land: its flats together are larger than the whole land. Null when the land area is
+ * not given or the floor fits. The land is only the outer limit: RAJUK's ground coverage and setbacks allow less.
+ */
+export function plotMisfitText(i: Inputs): [string, string] | null {
+  const plot = landSqft(i);
+  if (plot === null || !(i.unitArea > 0) || !(i.units > 0)) return null;
+  const floor = i.units * i.unitArea;
+  if (floor <= plot + 1e-9) return null;
+  const r = (n: number) => Math.round(n);
+  const most = Math.floor(plot / i.unitArea + 1e-9);
+  const largest = r(plot / i.units);
+  const need = Math.ceil((floor / SQFT_PER_KATHA) * 10 - 1e-9) / 10;
+  const land = landText(i)!;
+  const flats = (n: number) => `${n} ${n === 1 ? 'flat' : 'flats'}`;
+  return [
+    `এই জমিতে এটি সম্ভব নয়। এক তলায় ${i.units}টি ফ্ল্যাট × ${r(i.unitArea)} বর্গফুট = ${r(floor)} বর্গফুট, কিন্তু পুরো জমিই ${land[0]}। ${most > 0 ? `এই জমিতে ${r(i.unitArea)} বর্গফুটের সর্বোচ্চ ${most}টি ফ্ল্যাট ধরে` : `এই জমিতে ${r(i.unitArea)} বর্গফুটের একটি ফ্ল্যাটও ধরে না`}, অথবা ${i.units}টি ফ্ল্যাট হলে প্রতিটি সর্বোচ্চ ${largest} বর্গফুট। এই ভবনের জন্য কমপক্ষে ${need} কাঠা জমি লাগবে, আর রাজউকের নিয়মে চারপাশে জায়গা ছাড়তে হয় বলে আসলে আরও বেশি।`,
+    `This is not possible on this land. One floor is ${flats(i.units)} × ${r(i.unitArea)} sq ft = ${r(floor)} sq ft, but the whole land is ${land[1]}. ${most > 0 ? `At most ${flats(most)} of ${r(i.unitArea)} sq ft fit on this land` : `Not even one flat of ${r(i.unitArea)} sq ft fits on this land`}, or with ${flats(i.units)}, each can be at most ${largest} sq ft. This building needs at least ${need} katha of land, and in fact more, as RAJUK rules leave open space round the building.`,
+  ];
+}
+
+/**
+ * The share of the land one floor covers, and a warning above a usual RAJUK limit. 62.5% is the limit given for a 4 to
+ * 5 katha plot on a 6 m road (Dhaka Imarat Nirman Bidhimala 2008, Table 3, from a secondary source) [VERIFY with the
+ * architect: the limit depends on the plot size, the road and the area plan].
+ */
+export const USUAL_COVERAGE = 62.5;
+
+/**
+ * The floor area ratio (FAR): all floors together over the land. 3.5 is the value given for a 4 to 5 katha plot on a
+ * 6 m road (Dhaka Imarat Nirman Bidhimala 2008, from secondary sources) [VERIFY with the architect: it depends on the
+ * plot size, the road and the area plan]. A parking ground floor is not counted.
+ */
+export const USUAL_FAR = 3.5;
+export function farText(i: Inputs): { far: number; high: boolean; floors: number; text: [string, string] } | null {
+  const plot = landSqft(i);
+  if (plot === null || !(i.unitArea > 0) || !(i.units > 0) || !(i.floors > 0)) return null;
+  const counted = i.floors - (groundUse(i) === 'parking' ? 1 : 0);
+  const floorArea = i.units * i.unitArea;
+  const far = Math.round(((counted * floorArea) / plot) * 100) / 100;
+  if (far <= USUAL_FAR + 1e-9) return { far, high: false, floors: counted, text: ['', ''] };
+  const most = Math.max(1, Math.floor((USUAL_FAR * plot) / floorArea + 1e-9));
+  const parking = groundUse(i) === 'parking';
+  return {
+    far, high: true, floors: counted,
+    text: [
+      `সব তলা মিলে মেঝে জমির ${far} গুণ${parking ? ' (নিচের পার্কিং বাদে)' : ''}। রাজউক সাধারণত প্রায় ${USUAL_FAR} গুণ পর্যন্ত দেয় (জমির মাপ ও রাস্তা অনুযায়ী বদলায়), তাতে এই মাপের তলা প্রায় ${most}টি${parking ? ', নিচের পার্কিং ছাড়া' : ''}। স্থপতির সাথে যাচাই করুন।`,
+      `All the floors together are ${far} times the land${parking ? ' (not counting the parking below)' : ''}. RAJUK usually allows about ${USUAL_FAR} times (it depends on the plot size and the road), which is about ${most} ${most === 1 ? 'floor' : 'floors'} of this size${parking ? ', besides the parking' : ''}. Check with the architect.`,
+    ],
+  };
+}
+export function coverageText(i: Inputs): { pct: number; text: [string, string]; high: boolean } | null {
+  const plot = landSqft(i);
+  if (plot === null || !(i.unitArea > 0) || !(i.units > 0)) return null;
+  const floor = i.units * i.unitArea;
+  const pct = Math.round((floor / plot) * 1000) / 10;
+  const land = landText(i)!;
+  const high = pct > USUAL_COVERAGE;
+  return {
+    pct, high,
+    text: [
+      `${land[0]} জমিতে প্রতি তলায় ${Math.round(floor).toLocaleString('en-IN')} বর্গফুটের ভবন, জমির ${pct}%।${high ? ` রাজউক সাধারণত জমির প্রায় ${USUAL_COVERAGE}% পর্যন্ত ঢাকতে দেয় (জমির মাপ ও রাস্তা অনুযায়ী বদলায়), তাই স্থপতির সাথে যাচাই করুন।` : ''}`,
+      `On ${land[1]} of land, a building of ${Math.round(floor).toLocaleString('en-IN')} sq ft a floor, ${pct}% of the land.${high ? ` RAJUK usually allows about ${USUAL_COVERAGE}% to be covered (it depends on the plot size and the road), so check with the architect.` : ''}`,
+    ],
+  };
+}

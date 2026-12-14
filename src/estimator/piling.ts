@@ -24,6 +24,9 @@
  */
 import type { Inputs, Result } from './calc';
 
+/** Lean concrete 1:3:6 under caps, grade beams and the ground-floor slab, per m³: bags, m³ of sand, m³ of brick chips. */
+export const LEAN = { cement: 4.4, sand: 0.46, coarse: 0.92, thickness: 0.075 };
+
 export const DETAIL = {
   stock: 12, anchor: 40, lap: 50,
   bored: { minSteel: 0.005, minBars: 6, cover: 0.075, tie: 10, topZone: 3, topPitch: 0.075, pitch: 0.15, ring: 12, ringEvery: 2, head: 0.6, extra: 0.1 },
@@ -116,7 +119,22 @@ export function capSize(piles: number, D: number) {
   return { a: (cols - 1) * s + pad, b: (rows - 1) * s + pad, h: Math.max(c.minDepth, 2 * D) };
 }
 
-export interface CapGroup { piles: number; caps: number; kind?: 'corner' | 'edge' | 'inner' | 'any' }
+export interface CapGroup { piles: number; caps: number; kind?: 'corner' | 'edge' | 'inner' | 'any' | 'raft' }
+
+/** When separate pile caps would cover more than this share of the ground under the building, one pile raft is used. */
+export const CAPS_CROWDED = 0.6;
+
+/**
+ * How many piles of width D fit under the building with their centres DETAIL.cap.spacing widths apart both ways,
+ * the outer ones on the edge of the building [VERIFY with the engineer: some codes allow 2.5 widths].
+ */
+export function pileRoom(i: Inputs, D = Number(i.pileDia) || 0): number {
+  if (!(D > 0)) return 0;
+  const g = columnGrid(i);
+  const s = DETAIL.cap.spacing * D;
+  const along = (m: number) => Math.floor(m / s + 1e-9) + 1;
+  return along(g.lengthM) * along(g.widthM);
+}
 
 /** Columns about 5 m apart both ways, on a footprint about 1.3 times as long as it is wide. Assumed [VERIFY]. */
 export const GRID = { span: 5, aspect: 1.3, minPiles: 2 };
@@ -151,8 +169,11 @@ export const pilesPerColumn = (r: number) => {
  */
 export function pileGroups(i: Inputs): CapGroup[] | null {
   const g = columnGrid(i);
-  const total = i.pileCount as number;
-  if (g.columns !== i.columnCount || total < GRID.minPiles * g.columns) return null;
+  const all = i.pileCount as number;
+  if (g.columns !== i.columnCount || all < GRID.minPiles * g.columns) return null;
+  // Piles added for earthquakes (design.ts) are shared out under the edge and corner columns after the rest.
+  const quake = Math.max(0, Math.min(Math.round(Number(i.quakePiles) || 0), all - GRID.minPiles * g.columns));
+  const total = all - quake;
   const sum = (c: ReturnType<typeof pilesPerColumn>) => g.corners * c.corner + g.edges * c.edge + g.inner * c.inner;
   let best = pilesPerColumn(0);
   const steps = [...new Set(Array.from({ length: total }, (_, m) => [m + 1, (m + 1) / 2, (m + 1) / 4]).flat())].sort((a, b) => a - b);
@@ -163,22 +184,35 @@ export function pileGroups(i: Inputs): CapGroup[] | null {
   }
   // Piles left over go to the inner columns first, then the edges, then the corners.
   let left = total - sum(best);
-  const groups: CapGroup[] = [];
+  const each: { kind: CapGroup['kind']; piles: number }[] = [];
   for (const [kind, caps, piles] of [['inner', g.inner, best.inner], ['edge', g.edges, best.edge], ['corner', g.corners, best.corner]] as const) {
-    const more = Math.min(left, caps);
-    left -= more;
-    if (more > 0) groups.push({ kind, piles: piles + 1, caps: more });
-    if (caps - more > 0) groups.push({ kind, piles, caps: caps - more });
+    for (let n = 0; n < caps; n += 1) {
+      const more = left > 0 ? 1 : 0;
+      left -= more;
+      each.push({ kind, piles: piles + more });
+    }
   }
-  return left > 0 ? null : groups;
-}
-export interface CapLine extends CapGroup { a: number; b: number; h: number; m3: number; bars: BarLine[]; steelKg: number }
+  if (left > 0) return null;
+  // The earthquake piles: one at a time to the outer columns, corners first, as they carry the least of the floors.
+  const outer = [...each.filter((x) => x.kind === 'corner'), ...each.filter((x) => x.kind === 'edge')];
+  for (let n = 0; n < quake && outer.length; n += 1) outer[n % outer.length].piles += 1;
+  // Back to groups of the same kind and size.
+  const groups: CapGroup[] = [];
+  for (const x of each) {
+    const same = groups.find((y) => y.kind === x.kind && y.piles === x.piles);
+    if (same) same.caps += 1;
+    else groups.push({ kind: x.kind, piles: x.piles, caps: 1 });
+  }
+  return groups;
+}export interface CapLine extends CapGroup { a: number; b: number; h: number; m3: number; bars: BarLine[]; steelKg: number }
 export interface CapDetail {
   groups: CapLine[]; m3: number; steelKg: number; leanM3: number; caps: number;
   /** Footings on the ground, not pile caps: without a soil report, for a small building. */
   footing?: boolean;
   /** Footings only: the concrete of the short columns from the footing up to the ground floor. */
   neckM3?: number;
+  /** One slab (raft) under the whole building, as separate footings would not fit between the columns. */
+  raft?: boolean;
 }
 
 /**
@@ -208,6 +242,25 @@ export function capDetail(i: Inputs, groups?: CapGroup[]): CapDetail | null {
     const steelKg = bars.reduce((s, x) => s + x.kg, 0);
     return { ...g, a, b, h, m3: a * b * h, bars, steelKg };
   });
+  const area = lines.reduce((s, g) => s + g.caps * g.a * g.b, 0);
+  const grid = columnGrid(i);
+  if (grid.footprintM2 > 0 && area > CAPS_CROWDED * grid.footprintM2) {
+    // Separate caps would almost touch: one pile raft under the whole building instead.
+    const a = Math.round((grid.lengthM + D + 2 * c.edge) * 100) / 100;
+    const b = Math.round((grid.widthM + D + 2 * c.edge) * 100) / 100;
+    const h = Math.max(...lines.map((g) => g.h));
+    const along = (span: number, across: number, mm: number, at: number, legs: boolean) =>
+      line(legs ? 'bottom' : 'top', mm, Math.floor((across - 2 * c.cover) / at + 1e-9) + 1, span - 2 * c.cover + (legs ? 2 * (h - 2 * c.cover) : 0), at);
+    const bars = [
+      along(a, b, c.bottom, c.bottomAt, true), along(b, a, c.bottom, c.bottomAt, true),
+      along(a, b, c.top, c.topAt, false), along(b, a, c.top, c.topAt, false),
+    ];
+    const steelKg = bars.reduce((s, x) => s + x.kg, 0);
+    return {
+      groups: [{ piles, caps: 1, kind: 'raft', a, b, h, m3: a * b * h, bars, steelKg }], caps: 1, raft: true,
+      m3: a * b * h, steelKg, leanM3: (a + 2 * c.lean) * (b + 2 * c.lean) * c.lean,
+    };
+  }
   return {
     groups: lines,
     caps: lines.reduce((s, g) => s + g.caps, 0),
@@ -245,7 +298,7 @@ export function footingDetail(i: Inputs): CapDetail | null {
   for (const [kind, caps, parts] of kinds) {
     if (!caps) continue;
     const { b, h } = footingSize(part * parts, bearing);
-    if (b > GRID.span - c.gap) return null;
+    if (b > GRID.span - c.gap) return raftDetail(i, g, part);
     const mm = b >= 2.5 ? 16 : 12;
     const count = Math.floor((b - 2 * c.cover) / c.at + 1e-9) + 1;
     const length = b - 2 * c.cover + 0.2; // with short bends at the ends
@@ -260,6 +313,40 @@ export function footingDetail(i: Inputs): CapDetail | null {
     m3: lines.reduce((s, x) => s + x.caps * x.m3, 0) + neckM3,
     steelKg: lines.reduce((s, x) => s + x.caps * x.steelKg, 0),
     leanM3: lines.reduce((s, x) => s + x.caps * (x.a + 2 * lean) * (x.b + 2 * lean) * lean, 0),
+  };
+}
+
+/**
+ * A raft: one slab under the whole building, used when separate footings would be too wide to fit between the columns.
+ * It reaches RAFT.edge past the outer columns, is RAFT.base + RAFT.perFloor per floor thick (0.3 to 1 m), with a mesh of
+ * bars both ways at the bottom and at the top, on lean concrete. Null when even the raft presses the soil harder than
+ * its bearing capacity: then the building needs piles [VERIFY all sizes with the engineer].
+ */
+export const RAFT = { edge: 0.5, base: 0.25, perFloor: 0.05, min: 0.3, max: 1, bottom: 16, top: 12, at: 0.15 };
+
+function raftDetail(i: Inputs, g: ReturnType<typeof columnGrid>, part: number): CapDetail | null {
+  const r = RAFT;
+  const a = Math.round((g.lengthM + 2 * r.edge) * 100) / 100;
+  const b = Math.round((g.widthM + 2 * r.edge) * 100) / 100;
+  const load = part * (g.corners + 2 * g.edges + 4 * g.inner);
+  if ((load * (1 + FOOTING.extra)) / (a * b) > (Number(i.soilBearing) || 0)) return null;
+  const floors = Number(i.buildingFloors ?? i.floors) || 1;
+  const h = Math.min(r.max, Math.max(r.min, Math.ceil((r.base + r.perFloor * floors) / 0.05 - 1e-9) * 0.05));
+  const c = FOOTING.cover;
+  const mesh = (role: string, mm: number) => [
+    line(role, mm, Math.floor((b - 2 * c) / r.at + 1e-9) + 1, a - 2 * c + 0.2, r.at),
+    line(role, mm, Math.floor((a - 2 * c) / r.at + 1e-9) + 1, b - 2 * c + 0.2, r.at),
+  ];
+  const bars = [...mesh('bottom', r.bottom), ...mesh('top', r.top)];
+  const steelKg = bars.reduce((x, y) => x + y.kg, 0);
+  // The columns carry on from the raft up to the ground floor.
+  const neckM3 = g.columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, FOOTING.depth - h);
+  const slabM3 = a * b * h;
+  const m3 = slabM3 + neckM3;
+  const lean = DETAIL.cap.lean;
+  return {
+    groups: [{ piles: 0, caps: 1, kind: 'raft', a, b, h, m3: slabM3, bars, steelKg }], caps: 1, footing: true, raft: true, neckM3,
+    m3, steelKg, leanM3: (a + 2 * lean) * (b + 2 * lean) * lean,
   };
 }
 
@@ -385,10 +472,22 @@ export function foundationCost(i: Inputs, r: Result) {
   const pileLabour = r.cost.piles - pileMaterials - r.cost.pilingWork - r.cost.pileWork;
   const byBar = new Map<number, number>();
   for (const b of f.pile?.bars ?? []) byBar.set(b.mm, (byBar.get(b.mm) ?? 0) + b.kg * (f.pile?.count ?? 0) * sw);
-  const capM3 = i.capConcrete as number;
-  const capConcrete = mix(capM3 + f.capLeanM3);
+  // The caps as the bill of quantities has them: the cap concrete with the frame's coarse aggregate, and the lean
+  // concrete under it with its own leaner mix of local sand and brick chips.
+  const capM3 = r.volumes.concrete.cap;
+  const stone = q.aggregates.frame === 'stone';
+  const lean = f.capLeanM3;
+  const capConcrete = {
+    m3: capM3 + lean, lean,
+    cement: (capM3 * i.cementPerM3 + lean * LEAN.cement) * w,
+    sand: capM3 * i.sandPerM3 * w,
+    local_sand: lean * LEAN.sand * w,
+    stone: stone ? capM3 * i.stonePerM3 * w : 0,
+    brick_chips: ((stone ? 0 : capM3 * i.stonePerM3) + lean * LEAN.coarse) * w,
+  };
   const capSteel = (f.caps ? f.capSteelKg : capM3 * i.steelPerM3) * sw;
-  const capMaterials = mixCost(capConcrete) + capSteel * rates.steel;
+  const capMaterials = capConcrete.cement * rates.cement + capConcrete.sand * rates.sand + capConcrete.local_sand * rates.local_sand
+    + capConcrete.stone * rates.stone + capConcrete.brick_chips * rates.brick_chips + capSteel * rates.steel;
   const capLabour = capMaterials * ((i.labourConcrete ?? i.labourPct) / 100);
   const piles = r.cost.piles;
   const caps = capMaterials + capLabour;

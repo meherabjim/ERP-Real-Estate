@@ -5,6 +5,7 @@ import { calculateEstimate, type Inputs } from '../src/estimator/calc';
 import type { DefaultRow } from '../src/estimator/inputs';
 import { brickCheck, floorLoad, ownWeight, pileCheck, type Capacity } from '../src/estimator/strict';
 import { checkReport, type SoilDoc } from '../src/soil/model';
+import { sptComparisons } from '../src/soil/sptCheck';
 import { detailFindings, type Details } from '../src/components/SoilDetails';
 import { layerLines, mergePiles, parseLayers, parsePiles, parseSpt, sptLines } from '../src/soil/parse';
 import { sqlFiles, TestDb, today } from './helpers';
@@ -272,6 +273,11 @@ describe('automatic report checks', () => {
       'sample-BH-4-direct_shear-22.86', 'sample-BH-6-direct_shear-22.86', 'twin-BH-1-atterberg-3.048', 'twin-BH-3-ucs-2.438',
       'twin-BH-6-ucs-2.438', 'twin-BH-6-atterberg-1.524']) expect(ids, id).toContain(id);
     expect(found).toHaveLength(15); // and nothing else, so no false alarms
+    // The second opinion from the SPT values agrees with the paper's long piles to within about 10%.
+    const second = sptComparisons(sample.boreholes, sample.fs_used);
+    expect(second.length).toBeGreaterThan(50);
+    for (const x of second) expect(x.ratio, `${x.code} ${x.diameterM} ${x.depthM}`).toBeGreaterThan(0.85);
+    for (const x of second) expect(x.ratio).toBeLessThan(1.15);
     expect(found.find((f) => f.id === 'copied')!.text[1]).toContain('BH-3, BH-6');
     expect(found.find((f) => f.id === 'layers')!.text[1]).toContain('BH-1, BH-2, BH-3, BH-4, BH-5, BH-6');
   });
@@ -373,7 +379,7 @@ describe('load and brick checks', () => {
   it('16 piles cannot carry even the concrete and walls of 10 floors', async () => {
     const cap = await capacity(sampleId);
     const sixteen = { pileCount: 16 };
-    const ten = { ...base, ...sixteen, floors: 10, openingArea: 0, noGround: true, stairCount: 0 }; // solid walls and no stairs, as in the hand calculation
+    const ten = { ...base, ...sixteen, floors: 10, withLift: 'yes', openingArea: 0, noGround: true, stairCount: 0 }; // solid walls and no stairs, as in the hand calculation
     const r = calculateEstimate(ten);
     // Hand calculation, 23,586 kN, with the lift walls a 10-floor building has: 8.7 m x 0.2 m x (3 m + 0.15 m of the pit) a floor.
     expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24, 0);
@@ -475,6 +481,9 @@ describe('estimates', () => {
 
   it('a confirmed rate needs a source and a price date that is not in the future', async () => {
     const update = (set: string) => db.as(admin, `update public.rates set ${set} where key = 'steel'`);
+    // Every rate starts confirmed with today's date; without a date it cannot stay confirmed.
+    await expect(update(`price_date = null`)).rejects.toThrow('price_date_required');
+    await update(`status = 'example', price_date = null`);
     await expect(update(`status = 'confirmed'`)).rejects.toThrow('price_date_required');
     await expect(update(`status = 'confirmed', price_date = current_date - 1, source_en = ' '`)).rejects.toThrow('price_date_required');
     await expect(update(`price_date = current_date + 5`)).rejects.toThrow('invalid_date');

@@ -30,11 +30,17 @@ describe('what to include', () => {
     expect(FIELDS.find((f) => f.key === 'pileWithoutTest')!.value).toBe(false);
   });
 
-  it('with everything ticked, has a lift and generator from 6 floors', () => {
-    const six = { ...base, floors: 6, units: 2, pileCount: 0, capConcrete: 0 };
-    expect(rows(six)).toEqual(expect.arrayContaining(['electrical', 'plumbing', 'water', 'septic', 'paint', 'doors', 'lift', 'generator']));
-    expect(rows({ ...six, floors: 5 })).not.toContain('lift');
-    expect(calculateEstimate(six).volumes.concrete.liftWall).toBeGreaterThan(0);
+  it('with everything ticked, has a lift and generator only when the lift is chosen, even at 10 floors', () => {
+    const ten = { ...base, floors: 10, units: 2, pileCount: 0, capConcrete: 0 };
+    expect(rows(ten)).toEqual(expect.arrayContaining(['electrical', 'plumbing', 'water', 'septic', 'paint', 'doors']));
+    expect(rows(ten)).not.toContain('lift');
+    expect(rows(ten)).not.toContain('generator');
+    expect(calculateEstimate(ten).volumes.concrete.liftWall).toBe(0);
+    // Left out where the rules ask for one: listed as not included, with a warning.
+    expect(notIncluded(calculateEstimate(ten), 'en')).toContain('lift');
+    expect(notIncluded(calculateEstimate({ ...ten, floors: 3 }), 'en')).not.toContain('lift');
+    expect(rows({ ...ten, withLift: 'yes' })).toEqual(expect.arrayContaining(['lift', 'generator']));
+    expect(calculateEstimate({ ...ten, withLift: 'yes' }).volumes.concrete.liftWall).toBeGreaterThan(0);
   });
 
   it('turns each item off, and lists it as not included', () => {
@@ -61,7 +67,8 @@ describe('what to include', () => {
   it('opens older estimates, which have no switches, with everything in', () => {
     const old: Inputs = { ...base, floors: 6, pileCount: 0, capConcrete: 0 };
     for (const k of ['withLift', 'withGenerator', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary']) delete old[k];
-    expect(calculateEstimate(old).cost.total).toBe(calculateEstimate({ ...base, floors: 6, pileCount: 0, capConcrete: 0 }).cost.total);
+    // Their lift follows the old rule (from 6 floors), as "auto".
+    expect(calculateEstimate(old).cost.total).toBe(calculateEstimate({ ...base, floors: 6, pileCount: 0, capConcrete: 0, withLift: 'auto', withGenerator: 'auto' }).cost.total);
   });
 });
 
@@ -88,9 +95,29 @@ describe('footings without a soil report', () => {
     expect(noReport({ floors: 1, units: 1, unitArea: 1200, soilBearing: 50 }).capConcrete).toBeGreaterThan(i.capConcrete);
   });
 
-  it('gives no footings above 5 floors, or when they would not fit between the columns', () => {
+  it('uses one raft under the building when separate footings would not fit between the columns', () => {
+    const i = noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 100 });
+    const r = calculateEstimate(i);
+    const f = r.quantities.foundation.caps!;
+    expect(f.raft).toBe(true);
+    expect(f.caps).toBe(1);
+    // The footprint plus 0.5 m all round, 0.25 + 5 × 0.05 = 0.5 m thick.
+    const g = f.groups[0];
+    expect(g.kind).toBe('raft');
+    expect(g.h).toBe(0.5);
+    expect(g.a * g.b).toBeGreaterThan(r.volumes.footprint);
+    expect(i.capConcrete).toBeCloseTo(Math.ceil(f.m3 * 10) / 10, 6);
+    expect(r.quantities.foundation.capSteelKg / (g.a * g.b)).toBeGreaterThan(20);
+    expect(costName(r, 'en')).toBe('Estimated building cost, on footings without a soil test');
+    // A raft costs more than footings would, and never less than nothing: 5 floors cost more a sq ft than 4 without it.
+    const four = calculateEstimate(noReport({ floors: 4, units: 2, unitArea: 1200, soilBearing: 300 }));
+    expect(r.cost.total).toBeGreaterThan(four.cost.total);
+    // Ground too weak even for a raft: no foundation until there is a report.
+    expect(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 40 }).capConcrete).toBe(0);
+  });
+
+  it('gives no footings above 5 floors', () => {
     expect(noReport({ floors: 6 }).capConcrete).toBe(0);
-    expect(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 100 }).capConcrete).toBe(0);
     expect(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 300 }).capConcrete).toBeGreaterThan(0);
     const tall = calculateEstimate(noReport({ floors: 6 }));
     expect(costName(tall, 'en')).toBe('Estimated building cost, without piles');

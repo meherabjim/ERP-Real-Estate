@@ -30,7 +30,8 @@ function RatesForm({ rates, onClose, onSaved }: { rates: RateDb[]; onClose: () =
     const now = old[r.key] ?? start(r);
     const next = { ...now, ...patch };
     // A different price has not been checked yet.
-    if ('value' in patch && patch.value !== now.value) next.checked = false;
+    // A new price is today's price unless another date is chosen.
+    if ('value' in patch && patch.value !== now.value) { next.checked = false; if (!('date' in patch)) next.date = today(); }
     return { ...old, [r.key]: next };
   });
 

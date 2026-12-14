@@ -1,3 +1,5 @@
+import { sptTooHigh } from './sptCheck';
+
 /** Soil report data, unit conversions and automatic checks. Lengths are in metres. */
 export type Pair = [string, string];
 export type ForceUnit = 'kN' | 'metric_tonne' | 'short_ton';
@@ -192,6 +194,14 @@ export function checkReport(doc: SoilDoc): Finding[] {
   if (wrong.length) {
     add('capacity-sum', 'serious',
       `পাইলের ক্ষমতার টেবিলে যোগ-বিয়োগ মেলে না: ${list(wrong)}।`, `The pile capacity tables do not add up: ${list(wrong)}.`);
+  }
+  // A second opinion from the SPT values (sptCheck.ts): a value far above it is worth asking about.
+  const high = sptTooHigh(holes, doc.fs_used);
+  if (high.length) {
+    const show = (unit: string) => high.slice(0, 3).map((x) => `${x.code}, ${m(x.diameterM)} × ${m(x.depthM)} ${unit}: ${Math.round(x.reportKn)} / ${Math.round(x.ownKn)}`).join('; ');
+    add('spt-check', 'check',
+      `SPT মান থেকে আলাদা করে হিসাব করলে কিছু পাইলের চূড়ান্ত ক্ষমতা রিপোর্টের চেয়ে অনেক কম আসে (বোরহোল, পাইলের ব্যাস × গভীরতা: রিপোর্ট / আলাদা হিসাব, কিলোনিউটন): ${show('মিটার')}। কোন পদ্ধতিতে হিসাব হয়েছে, প্রকৌশলীকে জিজ্ঞেস করুন।`,
+      `Worked out again from the SPT values, some piles carry much less than the report says (borehole, pile width × depth: report / second opinion, kN): ${show('m')}. Ask the engineer which method was used.`);
   }
   for (const c of doc.conclusions) {
     const same = (x: PileValue) => x.pile_type === c.pile_type && near(x.diameter_m, c.diameter_m, 0.005) && near(x.depth_m, c.depth_m, 0.05);

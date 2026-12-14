@@ -25,16 +25,21 @@ export function PageHeader({ title, subtitle, children }: { title: ReactNode; su
   );
 }
 
-export function Card({ title, subtitle, action, children, className = '', id }: {
+export function Card({ title, subtitle, action, children, className = '', id, icon: Icon }: {
   id?: string; title?: ReactNode; subtitle?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string;
+  /** A small picture beside the title. */
+  icon?: LucideIcon;
 }) {
   return (
     <section id={id} className={`card min-w-0 ${className}`}>
       {(title || action) && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            {title && <h2 className="font-semibold">{title}</h2>}
-            {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+        <div className={`mb-3 flex flex-wrap items-center justify-between gap-2 ${Icon ? 'border-b border-line pb-3' : ''}`}>
+          <div className="flex min-w-0 items-center gap-3">
+            {Icon && <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent" aria-hidden><Icon size={20} /></span>}
+            <div className="min-w-0">
+              {title && <h2 className="font-semibold">{title}</h2>}
+              {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+            </div>
           </div>
           {action && <div className="no-print flex flex-wrap gap-2">{action}</div>}
         </div>

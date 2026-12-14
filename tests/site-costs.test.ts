@@ -6,13 +6,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
-import { shareOut } from '../src/estimator/boq';
+import { materialsByPart, shareOut } from '../src/estimator/boq';
 import { calculateEstimate, partEstimate, type Inputs } from '../src/estimator/calc';
-import { MAX_PER_CAP, PILE_CHOICES, planFromReport, preliminaryDesign } from '../src/estimator/design';
+import { earthquakeCheck, loadTestSaving, MAX_PER_CAP, PILE_CHOICES, planFromReport, preliminaryDesign } from '../src/estimator/design';
 import { FIELDS } from '../src/estimator/fields';
-import { columnStages, foundation, foundationCost } from '../src/estimator/piling';
+import { capDetail, columnGrid, columnStages, foundation, foundationCost, pileRoom } from '../src/estimator/piling';
+import { selfChecks } from '../src/estimator/selfCheck';
 import { pileCheck, pileValueKn, type Capacity } from '../src/estimator/strict';
-import { amountStep, boughtAmount, NOT_INCLUDED, notIncluded } from '../src/estimator/tables';
+import { amountStep, boughtAmount, NOT_INCLUDED, notIncluded, valueText } from '../src/estimator/tables';
 import { loadTests } from '../src/estimator/works';
 import { sqlFiles } from './helpers';
 
@@ -63,6 +64,137 @@ describe('a planned pile load test', () => {
     const forced = planFromReport(i, tiny)!;
     perPile = () => forced.perPileKn;
     expect(most(forced.patch)).toBeGreaterThan(MAX_PER_CAP);
+  });
+
+  it('tells what a load test would save, and nothing once one is planned', () => {
+    const i = { ...base, floors: 10, units: 4, unitArea: 1120 };
+    const choices = PILE_CHOICES.map((c) => ({ ...c, capacity: cap(c.pileDia * c.pileLength * 22) }));
+    const s = loadTestSaving(i, choices)!;
+    expect(s.after).toBeLessThan(s.before);
+    expect(s.saving).toBeCloseTo(planFromReport(i, choices)!.total - planFromReport({ ...i, pileLoadTest: true }, choices)!.total, 6);
+    expect(loadTestSaving({ ...i, pileLoadTest: true }, choices)).toBeNull();
+  });
+});
+
+describe('a pile raft', () => {
+  it('replaces caps that would cover most of the ground under the building', () => {
+    // Like the 10-floor estimate on 10 katha: 4 flats of 1,120 sq ft, about 190 piles of 610 mm.
+    const i = { ...base, floors: 10, units: 4, unitArea: 1120 };
+    const choices = PILE_CHOICES.map((c) => ({ ...c, capacity: cap(c.pileDia * c.pileLength * 22) }));
+    const plan = planFromReport(i, choices)!;
+    const next: Inputs = { ...i, ...plan.patch };
+    const caps = capDetail(next)!;
+    expect(caps.raft).toBe(true);
+    expect(caps.caps).toBe(1);
+    expect(caps.groups[0].piles).toBe(next.pileCount);
+    const g = columnGrid(next);
+    // The raft reaches past the outer piles, and the estimate's cap concrete is the raft's.
+    expect(caps.groups[0].a).toBeCloseTo(g.lengthM + (next.pileDia as number) + 0.3, 1);
+    expect(next.capConcrete).toBe(Math.ceil(caps.m3 * 10) / 10);
+    expect(caps.groups[0].a * caps.groups[0].b).toBeLessThan(1.5 * g.footprintM2);
+    // Few piles keep separate caps.
+    expect(capDetail({ ...next, pileCount: 30, columnCount: g.columns })?.raft).toBeUndefined();
+    // The pit is dug for the whole raft, which is larger than the building.
+    const v = calculateEstimate(next).volumes;
+    const raftPit = (caps.groups[0].a + 0.6) * (caps.groups[0].b + 0.6);
+    expect(raftPit).toBeGreaterThan(v.footprint);
+    expect(v.excavation).toBeGreaterThan(v.footprint * 1);
+    expect(v.excavation / raftPit).toBeGreaterThanOrEqual(1);
+  });
+
+  it('counts how many piles fit under the building 3 widths apart, and says when there are too many', () => {
+    const i: Inputs = { ...base, floors: 10, units: 4, unitArea: 1120, pileDia: 0.61 };
+    const g = columnGrid(i);
+    const along = (m: number) => Math.floor(m / (3 * 0.61) + 1e-9) + 1;
+    expect(pileRoom(i)).toBe(along(g.lengthM) * along(g.widthM));
+    expect(pileRoom({ ...i, pileDia: 0 })).toBe(0);
+    const room = pileRoom(i);
+    const row = (n: number) => selfChecks({ ...i, pileCount: n, pileLength: 21 }, calculateEstimate({ ...i, pileCount: n, pileLength: 21 })).find((c) => c.id === 'pileRoom')!;
+    expect(row(room).state).toBe('ok');
+    expect(row(room + 1).state).toBe('high');
+    expect(row(room + 1).why?.[1]).toMatch(/load test/);
+  });
+
+  it('chooses piles that fit when one size does, and with too many piles the steel note names the piles', () => {
+    const i = { ...base, floors: 10, units: 4, unitArea: 1120 };
+    const choices = PILE_CHOICES.map((c) => ({ ...c, capacity: cap(c.pileDia * c.pileLength * 22) }));
+    const plan = planFromReport(i, choices)!;
+    const next: Inputs = { ...i, ...plan.patch };
+    const fits = choices.some((c) => {
+      const p = planFromReport(i, [c]);
+      return p && (p.patch.pileCount as number) <= pileRoom({ ...i, ...p.patch });
+    });
+    if (fits) expect(next.pileCount).toBeLessThanOrEqual(pileRoom(next));
+    // Steel per sq ft with many piles: the note gives the figure without them.
+    const heavy: Inputs = { ...next, pileCount: 400, pileDia: 0.61, pileLength: 24 };
+    const steel = selfChecks(heavy, calculateEstimate(heavy)).find((c) => c.id === 'steel')!;
+    expect(steel.state).toBe('high');
+    expect(steel.why?.[1]).toMatch(/in the piles\. Without the piles it is/);
+  });
+
+  it('prices the caps in the piling table the same as the bill of quantities, lean concrete with its own mix', () => {
+    const i: Inputs = { ...base, floors: 10, units: 4, unitArea: 1120, pileCount: 120, pileDia: 0.61, pileLength: 21 };
+    const r = calculateEstimate(i);
+    const boq = materialsByPart(i, r).find((x) => x.id === 'cap')!.amounts;
+    const c = foundationCost(i, r).cap.concrete;
+    for (const k of ['cement', 'sand', 'local_sand', 'stone', 'brick_chips'] as const) expect(c[k]).toBeCloseTo(boq[k], 6);
+    expect(c.local_sand).toBeGreaterThan(0);
+  });
+
+  it('checks the earthquake push on the outer columns of a tall building on piles', () => {
+    const i: Inputs = { ...base, floors: 10, units: 4, unitArea: 1120, pileCount: 190, pileDia: 0.61, pileLength: 21 };
+    const r = calculateEstimate(i);
+    const q = earthquakeCheck(i, r)!;
+    // 30 m tall: T about 1 s, Sa about 7% of the weight.
+    expect(q.T).toBeCloseTo(0.0466 * 30 ** 0.9, 6);
+    expect(q.Sa).toBeCloseTo((2 / 3) * (0.2 / 5) * ((2.5 * 1.35 * 0.8) / q.T), 6);
+    expect(q.V).toBeCloseTo(q.Sa * q.W, 6);
+    expect(q.extraPiles).toBeGreaterThan(0);
+    const row = selfChecks(i, r).find((x) => x.id === 'quake')!;
+    expect(row.state).toBe(q.edgeIncrease > 0.1 ? 'high' : 'ok');
+    expect(earthquakeCheck({ ...i, pileCount: 0 }, r)).toBeNull();
+    // A low building has no such row.
+    const low: Inputs = { ...i, floors: 3 };
+    expect(selfChecks(low, calculateEstimate(low)).some((x) => x.id === 'quake')).toBe(false);
+  });
+
+  it('lists the settings as they count: paint off with the finishes, and what "Automatic" came to', () => {
+    const field = (k: string) => FIELDS.find((f) => f.key === k)!;
+    const i: Inputs = { ...base, floors: 10, withFinishes: false, withPaint: true, withLift: 'no', withGenerator: 'auto' };
+    expect(valueText(field('withPaint'), i, 'en')).toBe('No (finishes are off)');
+    expect(valueText(field('withPaint'), { ...i, withFinishes: true }, 'en')).toBe('Yes');
+    expect(valueText(field('withGenerator'), i, 'en')).toMatch(/\(not counted, as there is no lift\)$/);
+    expect(valueText(field('withGenerator'), { ...i, withLift: 'yes' }, 'en')).toMatch(/\(counted\)$/);
+    expect(valueText(field('withGenerator'), i, 'bn')).toMatch(/\(ধরা হয়নি, লিফট নেই\)$/);
+  });
+
+  it('says when the flats leave no room for the stairs, lift and lobby', () => {
+    const i: Inputs = { ...base, floors: 10, units: 4, unitArea: 1120 };
+    const row = (carpet: number) => selfChecks({ ...i, carpetArea: carpet }, calculateEstimate({ ...i, carpetArea: carpet })).find((x) => x.id === 'common');
+    expect(row(900)?.state).toBe('ok');
+    expect(row(1100)?.state).toBe('low');
+    expect(selfChecks(i, calculateEstimate(i)).some((x) => x.id === 'common')).toBe(false);
+  });
+
+  it('says the foundation is missing, instead of blaming the plaster, when a tall building has none yet', () => {
+    const i: Inputs = { ...base, floors: 10, units: 4, unitArea: 1120, pileCount: 0, capConcrete: 0 };
+    const checks = selfChecks(i, calculateEstimate(i));
+    expect(checks[0]).toMatchObject({ id: 'foundation', state: 'low' });
+    const cement = checks.find((x) => x.id === 'cement')!;
+    expect(cement.state).toBe('low');
+    expect(cement.why?.[1]).toMatch(/foundation .* is not in the estimate/);
+    // With a foundation there is no such row.
+    expect(selfChecks(base, calculateEstimate(base)).some((x) => x.id === 'foundation')).toBe(false);
+  });
+
+  it('lowers the usual cement by the tile bed when the tiles are not counted', () => {
+    const on = calculateEstimate({ ...base, withFinishes: true });
+    const off = calculateEstimate({ ...base, withFinishes: false });
+    expect(on.quantities.bed.cement).toBeGreaterThan(0);
+    expect(off.quantities.bed.cement).toBe(0);
+    const usual = (i: Inputs, r: typeof on) => selfChecks(i, r).find((x) => x.id === 'cement')!.usual[1];
+    expect(usual({ ...base, withFinishes: true }, on)).toBe('0.35 to 0.55 bags');
+    expect(usual({ ...base, withFinishes: false }, off)).toBe('0.33 to 0.53 bags');
   });
 });
 

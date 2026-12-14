@@ -1,3 +1,4 @@
+import { ArrowDownToLine } from 'lucide-react';
 /**
  * The piling estimate on its own, as an engineer writes it: the bar list of one pile (how many bars, how thick, how
  * long, and how far apart the spiral and rings go), the pile caps under each kind of column, the column bars, and the
@@ -6,7 +7,7 @@
 import type { ReactNode } from 'react';
 import { useApp } from '../context/App';
 import type { Inputs, Result } from '../estimator/calc';
-import { DETAIL, foundationCost, type BarLine } from '../estimator/piling';
+import { CAPS_CROWDED, DETAIL, foundationCost, type BarLine } from '../estimator/piling';
 import { wholeMoney } from '../estimator/tables';
 import { formatNumber } from '../lib/format';
 import { Card } from './ui';
@@ -18,7 +19,7 @@ const ROLE: Record<string, [string, string]> = {
   ties: ['রিং (টাই)', 'Ties'], bottom: ['নিচের জাল', 'Bottom mesh'], top: ['ওপরের জাল', 'Top mesh'], starter: ['ক্যাপে বসানো রড', 'Starter bars in the cap'],
 };
 const KIND: Record<string, [string, string]> = {
-  corner: ['কোণের কলাম', 'Corner columns'], edge: ['পাশের কলাম', 'Edge columns'], inner: ['ভেতরের কলাম', 'Inner columns'], any: ['কলাম', 'Columns'],
+  corner: ['কোণের কলাম', 'Corner columns'], edge: ['পাশের কলাম', 'Edge columns'], inner: ['ভেতরের কলাম', 'Inner columns'], any: ['কলাম', 'Columns'], raft: ['পুরো ভবনের নিচে (র‍্যাফট)', 'Under the whole building (raft)'],
 };
 
 const n = (x: number, d = 2) => formatNumber(Number(x.toFixed(d)));
@@ -61,12 +62,18 @@ function Part({ title, children, print }: { title: string; children: ReactNode; 
   );
 }
 
+/** The share of the ground under the building that the pile caps cover. */
+const capShare = (groups: { a: number; b: number; caps: number }[], footprintM2: number) =>
+  footprintM2 > 0 ? groups.reduce((sum, g) => sum + g.a * g.b * g.caps, 0) / footprintM2 : 0;
+
 export function PilingTables({ inputs: i, result: r, print = false }: { inputs: Inputs; result: Result; print?: boolean }) {
   const { tr, lang } = useApp();
   const f = r.quantities.foundation;
   const p = f.pile;
   if (!p) return null;
   const c = foundationCost(i, r);
+  const carting = r.cost.works.rows.some((x) => x.id === 'carting');
+  const noLoadTest = !c.pile.extra.some((x) => x.id === 'loadTest');
   const bored = p.type === 'bored';
   const note = print ? 'mt-1 text-xs text-muted' : 'mt-2 text-sm text-muted';
   const money = (x: number) => wholeMoney(x);
@@ -103,7 +110,7 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
       </Part>
 
       {f.caps && (
-        <Part title={tr('পাইল ক্যাপ', 'Pile caps')} print={print}>
+        <Part title={f.caps.raft ? tr('পাইল র‍্যাফট', 'Pile raft') : tr('পাইল ক্যাপ', 'Pile caps')} print={print}>
           <table className="table">
             <thead>
               <tr>
@@ -134,6 +141,14 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
               `${DETAIL.cap.bottom} mm bars ${mmText(DETAIL.cap.bottomAt)} mm apart both ways at the bottom, bent up the sides, and ${DETAIL.cap.top} mm bars ${mmText(DETAIL.cap.topAt)} mm apart both ways at the top. Cover ${mmText(DETAIL.cap.cover)} mm.`,
             )}</li>
             <li>{tr(`ক্যাপের নিচে ${mmText(DETAIL.cap.lean)} মিমি লিন কংক্রিট: ${m3(f.caps.leanM3)}।`, `${mmText(DETAIL.cap.lean)} mm of lean concrete under the caps: ${m3(f.caps.leanM3)}.`)}</li>
+            {f.caps.raft && <li>{tr(
+              `প্রতিটি কলামের নিচে আলাদা ক্যাপ দিলে ক্যাপগুলো প্রায় গায়ে গায়ে লেগে যেত, তাই পুরো ভবনের নিচে একটাই পাইল র‍্যাফট ধরা হয়েছে। মাপ প্রকৌশলীর সাথে মিলিয়ে নিন।`,
+              `Separate caps under each column would almost touch, so one pile raft under the whole building is used. Check its size with the engineer.`,
+            )}</li>}
+            {!f.caps.raft && capShare(f.caps.groups, r.volumes.footprint) > CAPS_CROWDED && <li className="font-semibold text-bad">{tr(
+              `ক্যাপগুলো ভবনের নিচের জায়গার প্রায় ${Math.round(capShare(f.caps.groups, r.volumes.footprint) * 100)}% জুড়ে, পাশের ক্যাপের মাঝে প্রায় ফাঁক নেই। এমন হলে আলাদা ক্যাপের বদলে পাইল র‍্যাফট, অথবা বড় বা লম্বা পাইল নিয়ে প্রকৌশলীর সাথে কথা বলুন।`,
+              `The caps cover about ${Math.round(capShare(f.caps.groups, r.volumes.footprint) * 100)}% of the ground under the building, with hardly any gap between them. Ask the engineer about a pile raft instead of separate caps, or larger or longer piles.`,
+            )}</li>}
             {Math.abs(f.caps.m3 - i.capConcrete) > 0.05 && <li>{tr(
               `এস্টিমেটে ক্যাপের কংক্রিট ${m3(i.capConcrete)} দেওয়া আছে, তাই রড ও লিন কংক্রিট সেই অনুপাতে ধরা হয়েছে।`,
               `The estimate has ${m3(i.capConcrete)} of cap concrete, so the cap steel and lean concrete are scaled to it.`,
@@ -155,8 +170,8 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
               `${f.column.ties.mm} mm ties ${mmText(f.column.ties.closeAt)} mm apart for ${mmText(f.column.ties.closeLength)} mm at the bottom and top of each floor, and ${mmText(f.column.ties.at)} mm apart between: ${f.column.ties.perFloor} a floor.`,
             )}</li>
             {f.column.bars.some((b) => b.role === 'starter') && <li>{tr(
-              `প্রতিটি কলামের মূল রড পাইল ক্যাপের ভেতর থেকে শুরু হবে (ক্যাপে বসানো রড)। প্রতি তলায় রড জোড়া দিতে ${mmText((DETAIL.lap * main.mm) / 1000)} মিমির মতো ওভারল্যাপ।`,
-              'Each column’s main bars start inside the pile cap (starter bars), and are joined at every floor with an overlap.',
+              `প্রতিটি কলামের মূল রড ${f.caps?.raft ? 'পাইল র‍্যাফটের' : 'পাইল ক্যাপের'} ভেতর থেকে শুরু হবে (${f.caps?.raft ? 'র‍্যাফটে' : 'ক্যাপে'} বসানো রড)। প্রতি তলায় রড জোড়া দিতে ${mmText((DETAIL.lap * main.mm) / 1000)} মিমির মতো ওভারল্যাপ।`,
+              `Each column’s main bars start inside the ${f.caps?.raft ? 'pile raft' : 'pile cap'} (starter bars), and are joined at every floor with an overlap.`,
             )}</li>}
             {f.column.stages.length > 1 && <li>{tr(
               `ওপরের তলায় কলাম ছোট: ${f.column.stages.map((st) => `${floorRange(st, 'bn')} ${mmText(st.width)} × ${mmText(st.depth)} মিমি, ${st.bars[0].count}টি ${st.bars[0].mm} মিমি রড`).join('; ')}।`,
@@ -188,19 +203,21 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
               <tr key={x.id}><td>{x.name[lang]}</td><td className="num">{tr(`${formatNumber(x.quantity)}টি`, formatNumber(x.quantity))}</td><td className="num">{money(x.cost)}</td></tr>
             ))}
             <tr className="font-semibold"><td colSpan={2}>{tr('পাইলের মোট', 'Piles in all')}</td><td className="num">{money(c.pile.total)}</td></tr>
-            <tr><td colSpan={3} className="font-semibold">{tr('পাইল ক্যাপ', 'Pile caps')}</td></tr>
+            <tr><td colSpan={3} className="font-semibold">{f.caps?.raft ? tr('পাইল র‍্যাফট', 'Pile raft') : tr('পাইল ক্যাপ', 'Pile caps')}</td></tr>
             <tr><td>{tr(`কংক্রিট ও লিন কংক্রিট ${m3(c.cap.concrete.m3)}: সিমেন্ট`, `Concrete and lean concrete ${m3(c.cap.concrete.m3)}: cement`)}</td><td className="num">{bags(c.cap.concrete.cement)}</td><td className="num">{money(c.cap.concrete.cement * r.cost.rates.cement)}</td></tr>
             <tr><td>{tr('বালি', 'Sand')}</td><td className="num">{m3(c.cap.concrete.sand)}</td><td className="num">{money(c.cap.concrete.sand * r.cost.rates.sand)}</td></tr>
-            <tr><td>{tr('পাথর কুচি', 'Stone chips')}</td><td className="num">{m3(c.cap.concrete.stone)}</td><td className="num">{money(c.cap.concrete.stone * r.cost.rates.stone)}</td></tr>
+            {c.cap.concrete.stone > 0 && <tr><td>{tr('পাথর কুচি', 'Stone chips')}</td><td className="num">{m3(c.cap.concrete.stone)}</td><td className="num">{money(c.cap.concrete.stone * r.cost.rates.stone)}</td></tr>}
+            {c.cap.concrete.local_sand > 0 && <tr><td>{tr('লোকাল বালি (লিন কংক্রিটে)', 'Local sand (in the lean concrete)')}</td><td className="num">{m3(c.cap.concrete.local_sand)}</td><td className="num">{money(c.cap.concrete.local_sand * r.cost.rates.local_sand)}</td></tr>}
+            {c.cap.concrete.brick_chips > 0 && <tr><td>{tr('ইটের খোয়া', 'Brick chips')}</td><td className="num">{m3(c.cap.concrete.brick_chips)}</td><td className="num">{money(c.cap.concrete.brick_chips * r.cost.rates.brick_chips)}</td></tr>}
             <tr><td>{tr('রড', 'Steel')}</td><td className="num">{kg(c.cap.steel)}</td><td className="num">{money(c.cap.steel * r.cost.rates.steel)}</td></tr>
             <tr><td>{tr('শ্রমিক', 'Labour')}</td><td className="num">{`${i.labourConcrete ?? i.labourPct}%`}</td><td className="num">{money(c.cap.labour)}</td></tr>
-            <tr className="font-semibold"><td colSpan={2}>{tr('পাইল ক্যাপের মোট', 'Pile caps in all')}</td><td className="num">{money(c.cap.total)}</td></tr>
+            <tr className="font-semibold"><td colSpan={2}>{f.caps?.raft ? tr('পাইল র‍্যাফটের মোট', 'Pile raft in all') : tr('পাইল ক্যাপের মোট', 'Pile caps in all')}</td><td className="num">{money(c.cap.total)}</td></tr>
           </tbody>
-          <tfoot><tr><td colSpan={2}>{tr('পাইল ও পাইল ক্যাপ মিলে', 'Piles and pile caps')}</td><td className="num">{money(c.total)}</td></tr></tfoot>
+          <tfoot><tr><td colSpan={2}>{f.caps?.raft ? tr('পাইল ও পাইল র‍্যাফট মিলে', 'Piles and pile raft') : tr('পাইল ও পাইল ক্যাপ মিলে', 'Piles and pile caps')}</td><td className="num">{money(c.total)}</td></tr></tfoot>
         </table>
         <p className={note}>{tr(
-          `${i.waste}% অপচয় ধরা আছে (রডে ${i.wasteSteel ?? i.waste}%)। এই খরচ পুরো ভবনের এস্টিমেটের ভেতরেই আছে, আলাদা যোগ হবে না। ${c.pile.extra.length ? 'পাইলের মাথা ভাঙা ও পাইলের পরীক্ষা ওপরে ধরা আছে; ' : ''}খোঁড়া মাটি সরানো "অন্যান্য কাজ" অংশে। ঠিকাদারের যন্ত্রপাতি পাইলিংয়ের দরে ধরা থাকতে হবে।`,
-          `Includes ${i.waste}% waste (${i.wasteSteel ?? i.waste}% on steel). This is part of the whole-building estimate, not extra. ${c.pile.extra.length ? 'Breaking the pile heads and the pile tests are counted above; ' : ''}carting away dug soil is under "Other work". The contractor's equipment must be in the piling rate.`,
+          `${i.waste}% অপচয় ধরা আছে (রডে ${i.wasteSteel ?? i.waste}%)। এই খরচ পুরো ভবনের এস্টিমেটের ভেতরেই আছে, আলাদা যোগ হবে না। ${c.pile.extra.length ? `${c.pile.extra.map((x) => x.name.bn).join(', ')} ওপরে ধরা আছে। ` : ''}${carting ? 'খোঁড়া মাটি সরানো "অন্যান্য কাজ" অংশে। ' : 'খোঁড়া মাটি সরানো এই এস্টিমেটে ধরা হয়নি। '}${noLoadTest ? 'পাইল লোড টেস্ট ধরা হয়নি। ' : ''}ঠিকাদারের যন্ত্রপাতি পাইলিংয়ের দরে ধরা থাকতে হবে।`,
+          `Includes ${i.waste}% waste (${i.wasteSteel ?? i.waste}% on steel). This is part of the whole-building estimate, not extra. ${c.pile.extra.length ? `${c.pile.extra.map((x) => x.name.en).join(', ')}: counted above. ` : ''}${carting ? 'Carting away dug soil is under "Other work". ' : 'Carting away dug soil is not in this estimate. '}${noLoadTest ? 'A pile load test is not counted. ' : ''}The contractor's equipment must be in the piling rate.`,
         )}</p>
       </Part>
       <p className={note}>{['pileBarMm', 'pileBars', 'pileTieMm', 'pileTieCloseAt', 'pileTieAt', 'pileCover', 'columnBarMm', 'columnBars', 'columnTieAt'].some((k) => i[k])
@@ -224,7 +241,7 @@ export default function PilingEstimate({ inputs, result }: { inputs: Inputs; res
   const { tr } = useApp();
   if (!result.quantities.foundation.pile) return null;
   return (
-    <Card title={tr('পাইলিংয়ের হিসাব', 'Piling estimate')} subtitle={tr('রড, রিং, কংক্রিট, পাইল ক্যাপ, কলাম আর খরচ', 'Bars, rings, concrete, pile caps, columns and cost')}>
+    <Card icon={ArrowDownToLine} title={tr('পাইলিংয়ের হিসাব', 'Piling estimate')} subtitle={tr('রড, রিং, কংক্রিট, পাইল ক্যাপ, কলাম আর খরচ', 'Bars, rings, concrete, pile caps, columns and cost')}>
       <div className="overflow-x-auto"><PilingTables inputs={inputs} result={result} /></div>
     </Card>
   );

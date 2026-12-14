@@ -6,7 +6,8 @@
  * uses the rounded quantity, so quantity × rate always matches the cost shown.
  */
 import { beamDetail, FRAME, groundSlabSteel, liftWallM3, slabDetail, stairM3 } from './bars';
-import { columnGrid, columnStages, FOOTING, foundation } from './piling';
+import { columnGrid, columnStages, FOOTING, foundation, LEAN } from './piling';
+import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
 import { hasLift, isOn, LIFT_FLOORS, otherWorks } from './works';
 
 export { LIFT_FLOORS };
@@ -20,22 +21,34 @@ export type Inputs = Record<string, any>;
 export type MaterialId = 'cement' | 'sand' | 'local_sand' | 'stone' | 'brick_chips' | 'steel' | 'bricks' | 'tiles';
 export const MATERIAL_IDS: MaterialId[] = ['cement', 'sand', 'local_sand', 'stone', 'brick_chips', 'steel', 'bricks', 'tiles'];
 
-/** Lean concrete 1:3:6 under caps, grade beams and the ground-floor slab, per m³: bags, m³ of sand, m³ of brick chips. */
-export const LEAN = { cement: 4.4, sand: 0.46, coarse: 0.92, thickness: 0.075 };
+/** Lean concrete 1:3:6 (piling.ts, so the piling table can use it too). */
+export { LEAN };
 /**
  * From this many floors the frame is cast with stone chips. Below it, brick chips are allowed. Piles always use stone
  * (they are cast under water and need the strength), lean concrete always uses brick chips. The whole frame uses one
  * kind, because stone columns with brick-chip beams crack where they meet. Assumed [VERIFY with the engineer].
  */
 export const STONE_FROM_FLOORS = 5;
-/** Bricks in 1 m² of flat brick soling under the ground floor. */
+/** Bricks in 1 m² of flat brick soling under the ground floor, and its thickness (one brick laid flat). */
 export const SOLING_BRICKS = 32;
+export const SOLING_THICKNESS = 0.075;
 /** A ceiling takes about half the plaster of a wall face (6 mm instead of 12 mm). */
 export const CEILING_SHARE = 0.5;
 /** Parapet round the roof: height and thickness in metres. */
 export const PARAPET = { height: 1, thickness: 0.127 };
 /** Wall tiles: m² for each washroom and each kitchen, up to door height. Assumed [VERIFY]. */
 export const WALL_TILES = { washroom: 18, kitchen: 6 };
+/**
+ * The cement-sand bed under tiles, and a parking floor's plain cement floor, in metres of wet 1:4 mortar: 25 mm under
+ * floors, 12 mm behind wall tiles. 1 m3 of wet 1:4 mortar takes about 7.3 bags of cement and 1.02 m3 of sand, and the
+ * cement slurry and grout about 0.01 bag a m2 more. Assumed [VERIFY with the contractor].
+ */
+export const TILE_BED = { floor: 0.025, wall: 0.012, cement: 7.3, sand: 1.02, slurry: 0.01 };
+/** Cement (bags) and sand (m3) for the tile beds and plain cement floors. */
+export function tileBed(floorM2: number, wallM2: number) {
+  const m3 = floorM2 * TILE_BED.floor + wallM2 * TILE_BED.wall;
+  return { m3, cement: m3 * TILE_BED.cement + (floorM2 + wallM2) * TILE_BED.slurry, sand: m3 * TILE_BED.sand };
+}
 
 export type Aggregate = 'stone' | 'brick';
 /** Which coarse aggregate each part uses. */
@@ -50,7 +63,7 @@ export type TaskId = 'piling' | 'concrete' | 'brick' | 'plaster' | 'tile';
 type Amounts = Record<MaterialId, number>;
 
 export const SQFT_TO_M2 = 0.09290304;
-export const SQFT_PER_KATHA = 720;
+export { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA };
 export const SMALL_PLOT_KATHA = 5; // app assumption, used only for a warning
 /** Dry mortar volume divided by the wet (set) volume. Assumed [VERIFY]. */
 export const DRY_MORTAR = 1.33;
@@ -92,6 +105,8 @@ export const hasGroundStorey = (i: Inputs) => !i.noGround && i.floors >= 1;
 /** Homes on the ground floor: the flats entered (as many as above if left empty), one house, or none with parking. */
 export const groundHomes = (i: Inputs) => {
   const use = groundUse(i);
+  // With one floor the ground floor is the only floor, so its flats are the flats per floor.
+  if (use === 'flats' && (i.buildingFloors ?? i.floors) <= 1) return i.units;
   return use === 'parking' ? 0 : use === 'house' ? 1 : Math.max(1, Math.round(Number(i.groundUnits ?? i.units) || i.units));
 };
 /** Homes in the building: the flats on the floors above the ground floor and the ground floor's homes. */
@@ -140,10 +155,18 @@ export function bricksFromSize(i: Inputs): number {
 }
 export const bricksPerM3 = (i: Inputs): number => i.bricksPerM3 ?? bricksFromSize(i);
 
-/** Grade beam size: at least 250 × 450 mm, and never smaller than the floor beams. */
-export const gradeBeamSize = (i: Inputs) => ({
-  width: Math.max(FRAME.gradeBeam.width, i.beamWidth ?? 0), depth: Math.max(FRAME.gradeBeam.depth, i.beamDepth ?? 0),
-});
+/**
+ * Grade beam size: at least 250 × 450 mm, and never smaller than the floor beams. They run only along the column lines
+ * of the grid (the floors above also have secondary beams), so they are never longer than the floor beams.
+ */
+export const gradeBeamSize = (i: Inputs) => {
+  const g = columnGrid(i);
+  const lines = g.columnsY * g.lengthM + g.columnsX * g.widthM;
+  return {
+    width: Math.max(FRAME.gradeBeam.width, i.beamWidth ?? 0), depth: Math.max(FRAME.gradeBeam.depth, i.beamDepth ?? 0),
+    length: Number.isFinite(lines) && lines > 0 ? Math.min(i.beamLength, lines) : i.beamLength,
+  };
+};
 
 interface StoreyWalls { length: number; gross: number; openings: number; net: number }
 /**
@@ -187,7 +210,7 @@ export function calculateVolumes(i: Inputs) {
   const concrete = {
     pile: pileVolume(i.pileCount, i.pileDia, i.pileLength, i.pileShape),
     cap: i.capConcrete as number,
-    gradeBeam: ground ? boxVolume(1, i.beamLength, gb.width, gb.depth) : 0,
+    gradeBeam: ground ? boxVolume(1, gb.length, gb.width, gb.depth) : 0,
     groundSlab: ground ? footprint * FRAME.groundSlab.thickness : 0,
     // The slab covers the whole floor, so the parts of columns and beams inside it are left out.
     // Beam length is measured between column faces, so beams and columns do not overlap either.
@@ -199,7 +222,7 @@ export function calculateVolumes(i: Inputs) {
     liftWall: hasLift(i) ? i.floors * liftWallM3(i.columnHeight, i.buildingFloors ?? i.floors) : 0,
   };
   /** Lean concrete under the grade beams and the ground-floor slab (the caps have their own, in the foundation). */
-  const lean = ground ? (gb.width + 0.15) * LEAN.thickness * i.beamLength + footprint * LEAN.thickness : 0;
+  const lean = ground ? (gb.width + 0.15) * LEAN.thickness * gb.length + footprint * LEAN.thickness : 0;
   const parapet = ground ? perimeter * PARAPET.height * PARAPET.thickness : 0;
   // The walls of a typical floor, and of the ground floor when it is used differently (parking, a house, or another
   // number of flats).
@@ -237,9 +260,10 @@ export function calculateVolumes(i: Inputs) {
     + Math.max(0, area.m2 - i.beamWidth * i.beamLength * i.floors)
     + (i.stairCount ?? 1) * i.floors * 12 * (stairM3(i.columnHeight) / 2.3)
     + (concrete.liftWall > 0 ? (2 * concrete.liftWall) / FRAME.lift.wall : 0)
-    + (ground ? 2 * gb.depth * i.beamLength : 0)
-    // Caps as squares of the same plan area: 4 sides × depth, for each column.
-    + (ground && concrete.cap > 0 && capDepth > 0
+    + (ground ? 2 * gb.depth * gb.length : 0)
+    // A raft has one edge all round; caps are squares of the same plan area: 4 sides × depth, for each column.
+    + (ground && concrete.cap > 0 && caps?.raft ? 2 * (caps.groups[0].a + caps.groups[0].b) * caps.groups[0].h
+      : ground && concrete.cap > 0 && capDepth > 0
       ? Math.max(1, i.columnCount) * 4 * Math.sqrt(concrete.cap / capDepth / Math.max(1, i.columnCount)) * capDepth : 0);
   return {
     removed,
@@ -273,18 +297,36 @@ export function calculateVolumes(i: Inputs) {
     // A parking floor gets a plain cement floor, not tiles [VERIFY].
     tileArea: tiles ? area.m2 - (parkingFloor ? footprint : 0) : 0,
     wallTileArea: !tiles ? 0 : flatsBuilt * wetTiles + (parkingFloor ? PARKING.washrooms * WALL_TILES.washroom : 0),
+    /** The parking floor's plain cement floor, laid with the tiles. */
+    cementFloorArea: tiles && parkingFloor ? footprint : 0,
     soling: ground ? footprint : 0,
+    // Sand under the ground floor. The floor is raised by fillDepth; the ground-floor slab, its lean concrete and the
+    // brick soling take the top of that height, and the grade beams their own part, so only the rest is sand.
+    fill: ground ? fillVolume(i, footprint, gb) : 0,
     // As deep as the pile caps, and at least 1 m in all for the grade beams.
     // Footings: a pit for each, 300 mm wider all round, plus the top 450 mm everywhere for the grade beams and soling;
     // never less than the 1 m dug everywhere without a foundation.
     excavation: !ground ? 0 : caps?.footing && concrete.cap > 0
       ? Math.max(footprint * (0.85 + 0.15), caps.groups.reduce((s, g) => s + g.caps * (g.a + 0.6) * (g.b + 0.6) * (digDepth + 0.15), 0) + footprint * 0.45)
-      : footprint * (Math.max(concrete.cap > 0 ? digDepth : 0, 0.85) + 0.15),
+      // A pile raft reaches past the outer columns, so its pit is the raft and 300 mm all round.
+      : caps?.raft && concrete.cap > 0
+        ? Math.max(footprint, caps.groups.reduce((s, g) => s + g.caps * (g.a + 0.6) * (g.b + 0.6), 0)) * (Math.max(digDepth, 0.85) + 0.15)
+        : footprint * (Math.max(concrete.cap > 0 ? digDepth : 0, 0.85) + 0.15),
     formwork,
   };
 }
 
 export type Volumes = ReturnType<typeof calculateVolumes>;
+
+/** The layers on the sand under the ground floor: slab, lean concrete and brick soling, in metres. */
+export const FLOOR_LAYERS = FRAME.groundSlab.thickness + LEAN.thickness + SOLING_THICKNESS;
+export function fillVolume(i: Inputs, footprint: number, gb: { width: number; depth: number; length: number }) {
+  const raise = Number(i.fillDepth ?? 0) || 0;
+  const sand = raise - FLOOR_LAYERS;
+  if (!(sand > 0)) return 0;
+  const beams = gb.width * gb.length * Math.max(0, Math.min(gb.depth, raise) - FLOOR_LAYERS);
+  return Math.max(0, footprint * sand - beams);
+}
 
 /**
  * Piles and pile caps use the foundation take-off (src/estimator/piling.ts): the pile bars, spiral and rings, the
@@ -296,7 +338,7 @@ export type Volumes = ReturnType<typeof calculateVolumes>;
 export function frameSteel(i: Inputs, v: Volumes) {
   const gb = gradeBeamSize(i);
   const beam = beamDetail(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors);
-  const gradeBeam = v.concrete.gradeBeam > 0 ? beamDetail(i, gb.width, gb.depth, i.beamLength, true) : null;
+  const gradeBeam = v.concrete.gradeBeam > 0 ? beamDetail(i, gb.width, gb.depth, gb.length, true) : null;
   const slab = slabDetail(i, v.area.m2, i.slabThickness);
   const ground = v.concrete.groundSlab > 0 ? groundSlabSteel(v.footprint) : null;
   const stairKg = v.concrete.stair * FRAME.stair.steelPerM3;
@@ -327,10 +369,11 @@ export function calculateQuantities(i: Inputs, v: Volumes = calculateVolumes(i))
   const lean = v.lean + found.capLeanM3;
   const steel = frame.steelKg + pileSteel + capSteel + columnSteel;
   const plaster = v.plasterArea + v.ceilingArea * CEILING_SHARE;
+  const bed = tileBed(v.tileArea + v.cementFloorArea, v.wallTileArea);
   const net: Amounts = {
-    cement: mix * i.cementPerM3 + lean * LEAN.cement + v.mortar * i.mortarCement + plaster * i.plasterCement,
+    cement: mix * i.cementPerM3 + lean * LEAN.cement + v.mortar * i.mortarCement + plaster * i.plasterCement + bed.cement,
     sand: mix * i.sandPerM3,
-    local_sand: lean * LEAN.sand + v.mortar * i.mortarSand + plaster * i.plasterSand,
+    local_sand: lean * LEAN.sand + v.mortar * i.mortarSand + plaster * i.plasterSand + bed.sand,
     stone: pileMix * i.stonePerM3 + (agg.frame === 'stone' ? frameMix * i.stonePerM3 : 0),
     brick_chips: lean * LEAN.coarse + (agg.frame === 'brick' ? frameMix * i.stonePerM3 : 0),
     steel,
@@ -341,8 +384,17 @@ export function calculateQuantities(i: Inputs, v: Volumes = calculateVolumes(i))
     const gross = net[k] * wasteOf(i, k);
     return [k, k === 'cement' || k === 'bricks' ? ceil(gross) : gross];
   })) as Amounts;
-  return { net, total, foundation: found, frame, aggregates: agg, mix, frameMix, lean, pileMix, pileSteel, plaster };
+  return { net, total, foundation: found, frame, aggregates: agg, mix, frameMix, lean, pileMix, pileSteel, plaster, bed };
 }
+
+/**
+ * The bored piling rate is for a 500 mm (20 inch) pile. A wider bore takes a larger rig, more mud and more time, so
+ * the rate a metre goes up with the width, and a narrower one costs less [VERIFY with piling contractors' quotes].
+ * Without this, many thin piles look cheaper than fewer wide ones only because every metre was priced the same.
+ * Precast piles are priced by the metre as entered.
+ */
+export const BORING_RATE_DIA = 0.508;
+export const boringScale = (i: Inputs) => (i.pileType === 'precast' || !(Number(i.pileDia) > 0) ? 1 : Number(i.pileDia) / BORING_RATE_DIA);
 
 export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantities>, v: Volumes) {
   const { sqft } = v.area;
@@ -355,7 +407,7 @@ export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantitie
   const materials = Object.values(byMaterial).reduce((a, b) => a + b, 0);
   const pileRate: number | null = i.pileType === 'precast' ? i.ratePrecastPile : i.rateBoredPile;
   const pileRateMissing = (pileRate === null || pileRate === undefined) && i.pileCount > 0;
-  const pilingWork = i.pileCount * i.pileLength * (pileRate ?? 0);
+  const pilingWork = i.pileCount * i.pileLength * (pileRate ?? 0) * boringScale(i);
   // If the piling rate already pays the piling workers, the labour percentage leaves out pile materials.
   const waste = wasteOf(i, 'cement');
   const steelWaste = wasteOf(i, 'steel');
@@ -371,7 +423,8 @@ export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantitie
     brick: (((v.wall + v.parapet) * bricksPerM3(i) + v.soling * SOLING_BRICKS) * rates.bricks
       + v.mortar * (i.mortarCement * rates.cement + i.mortarSand * rates.local_sand)) * waste,
     plaster: q.plaster * (i.plasterCement * rates.cement + i.plasterSand * rates.local_sand) * waste,
-    tile: byMaterial.tiles,
+    // The tiles and the cement-sand bed under them.
+    tile: byMaterial.tiles + (q.bed.cement * rates.cement + q.bed.sand * rates.local_sand) * waste,
   };
   const taskRates = {
     concrete: i.labourConcrete ?? null, brick: i.labourBrick ?? null, plaster: i.labourPlaster ?? null, tile: i.labourTile ?? null,
@@ -386,7 +439,7 @@ export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantitie
   // Without a piling rate, this is only a subtotal. The screens and files never call it a total.
   const total = materials + labour + pilingWork + works.total;
   // Interior work: tiles with their labour, paint, doors and windows, plumbing and electrical work.
-  const interior = byMaterial.tiles * (1 + (taskRates.tile ?? i.labourPct) / 100) + works.interior;
+  const interior = tasks.tile * (1 + (taskRates.tile ?? i.labourPct) / 100) + works.interior;
   // Pile materials, the labour on them unless the piling rate already pays it, the piling work, and breaking the pile
   // heads and testing the piles (priced as finished work). Part of the total.
   const pileWork = works.rows.filter((w) => w.id === 'pileHead' || w.id === 'integrity' || w.id === 'loadTest').reduce((a, w) => a + w.cost, 0);
@@ -419,24 +472,76 @@ export function calculateLabour(i: Inputs, v: Volumes) {
     ['plaster', v.plasterArea + v.ceilingArea * CEILING_SHARE, i.crewPlaster, i.outPlaster],
     ['tile', v.tileArea + v.wallTileArea, i.crewTile, i.outTile],
   ];
-  // Without piles (no soil report yet) there is no piling row at all.
+  const floors = Math.max(1, Math.round(i.floors) || 1);
+  const gangs = crewsFor(i, v.footprint);
+  // Without piles (no soil report yet) there is no piling row at all. A crew entered is one team; a bigger building
+  // has more teams of the same size working side by side (gangs), each with the same daily output.
   const rows = tasks.filter(([task, quantity]) => task !== 'piling' || quantity > 0).map(([task, quantity, crew, output]) => {
-    const days = quantity > 0 ? ceil(quantity / output) : 0;
-    return { task, quantity, crew, output, days, personDays: days * crew };
+    const n = gangs[task];
+    const days = quantity > 0 ? ceil(quantity / (output * n)) : 0;
+    return { task, quantity, crew: crew * n, output: output * n, gangs: n, days, personDays: days * crew * n };
   });
   const totalDays = rows.reduce((a, r) => a + r.days, 0);
-  // Each task can start before the last one ends, by a share of the shorter one. Nothing overlaps with piling.
-  const active = rows.filter((r) => r.days > 0);
-  const saved = active.reduce((a, r, n) => (n === 0 || active[n - 1].task === 'piling' ? a
-    : a + Math.floor(Math.min(r.days, active[n - 1].days) * ((i.overlapPct ?? 0) / 100))), 0);
+  const overlap = (i.overlapPct ?? 0) / 100;
+  let elapsed = totalDays;
+  if (overlap > 0 && floors >= 2) {
+    elapsed = Math.min(totalDays, Math.ceil(floorByFloor(rows, floors, overlap, (v.concrete.cap + v.concrete.gradeBeam) / Math.max(1e-9, tasks[1][1])) - 1e-9));
+  } else if (overlap > 0) {
+    // One floor: each task can start before the last one ends, by a share of the shorter one. Nothing overlaps with piling.
+    const active = rows.filter((r) => r.days > 0);
+    elapsed = totalDays - active.reduce((a, r, n) => (n === 0 || active[n - 1].task === 'piling' ? a
+      : a + Math.floor(Math.min(r.days, active[n - 1].days) * overlap)), 0);
+  }
   return {
     rows,
     /** Days of work, one task after another. */
     totalDays,
-    /** Days from start to finish, with the overlap. */
-    elapsedDays: totalDays - saved,
+    /** Days from start to finish: floor by floor when tasks may overlap. */
+    elapsedDays: elapsed,
     totalPersonDays: rows.reduce((a, r) => a + r.personDays, 0),
   };
+}
+
+/**
+ * Teams working side by side on a bigger building [VERIFY with the contractor]: a second piling rig from 150 piles,
+ * a second concrete team from 500 m² of floor, and a second team for brickwork, plaster and tiles from 6 floors
+ * (they work on different floors at the same time). Never more than 2 of each.
+ */
+export const CREWS = { pilesPerRig: 150, floorM2PerConcreteTeam: 500, floorsPerFinishTeam: 5, most: 2 };
+
+export function crewsFor(i: Inputs, footprintM2: number): Record<TaskId, number> {
+  const c = CREWS;
+  const of = (x: number) => Math.min(c.most, Math.max(1, Math.ceil(x - 1e-9)));
+  const finish = of((Math.max(1, i.floors) || 1) / c.floorsPerFinishTeam);
+  return { piling: of((i.pileCount || 0) / c.pilesPerRig), concrete: of(footprintM2 / c.floorM2PerConcreteTeam), brick: finish, plaster: finish, tile: finish };
+}
+
+/**
+ * Floor by floor (line of balance): piling first, then the foundation concrete, then the frame one floor at a time.
+ * Brickwork on a floor starts once the slab above it is cast; plaster and tiles follow the task before them floor by
+ * floor, starting when that task has done (100 − overlap)% of the floor. Each team moves up one floor at a time and
+ * works on one floor at a time. Returns the day the last task ends.
+ */
+function floorByFloor(rows: { task: TaskId; days: number }[], floors: number, overlap: number, foundationShare: number) {
+  const days = (t: TaskId) => rows.find((r) => r.task === t)?.days ?? 0;
+  const concrete = days('concrete');
+  const foundation = concrete * Math.min(1, Math.max(0, foundationShare));
+  const perFloor = (concrete - foundation) / floors;
+  const start = days('piling') + foundation;
+  const frame = Array.from({ length: floors }, (_, k) => start + (k + 1) * perFloor);
+  let ready = frame.map((_, k) => frame[Math.min(k + 1, floors - 1)]);
+  let lead = 0; // how long the task before takes on one floor (none after the frame)
+  let end = frame[floors - 1];
+  for (const t of ['brick', 'plaster', 'tile'] as TaskId[]) {
+    const d = days(t) / floors;
+    if (!(d > 0)) continue;
+    const done: number[] = [];
+    for (let k = 0; k < floors; k += 1) done.push(Math.max(k ? done[k - 1] : 0, ready[k] - lead * overlap) + d);
+    ready = done;
+    lead = d;
+    end = Math.max(end, done[floors - 1]);
+  }
+  return end;
 }
 
 /** Working days to calendar days, with one weekly day off. */
@@ -446,7 +551,13 @@ export type ScheduleWarning =
   | { code: 'outputTooHigh'; task: TaskId; perWorker: number; limit: number }
   | { code: 'tooShort' | 'tooLong'; days: number };
 
-export function scheduleWarnings(labour: ReturnType<typeof calculateLabour>): ScheduleWarning[] {
+/**
+ * Working days after which the time to build looks too long: a year for a small building, and 40 more for each
+ * floor above the fifth (a 10-floor building usually takes two to two and a half years) [VERIFY with a contractor].
+ */
+export const longAfterDays = (floors = 1) => MAX_REALISTIC_DAYS + 40 * Math.max(0, (Number(floors) || 1) - 5);
+
+export function scheduleWarnings(labour: ReturnType<typeof calculateLabour>, floors = 1): ScheduleWarning[] {
   const out: ScheduleWarning[] = [];
   for (const r of labour.rows) {
     const limit = MAX_OUTPUT_PER_WORKER[r.task];
@@ -455,8 +566,8 @@ export function scheduleWarnings(labour: ReturnType<typeof calculateLabour>): Sc
     }
   }
   if (labour.elapsedDays < MIN_REALISTIC_DAYS) out.push({ code: 'tooShort', days: labour.elapsedDays });
-  // Overlap never hides a long job, so this uses all the days of work.
-  if (labour.totalDays > MAX_REALISTIC_DAYS) out.push({ code: 'tooLong', days: labour.totalDays });
+  // The time from start to finish, floor by floor with the teams the size of the building needs.
+  if (labour.elapsedDays > longAfterDays(floors)) out.push({ code: 'tooLong', days: labour.elapsedDays });
   return out;
 }
 
@@ -467,10 +578,11 @@ export function soilGuidance(i: Inputs, depths: number[] | null = null) {
   const size = i.floors >= LARGE_BUILDING_FLOORS ? 'large' : 'small';
   const spacing = BORING_SPACING[size];
   const footprintSqft = calculateAreas(i).floor;
-  const plotKnown = i.plotKatha !== null && i.plotKatha !== undefined;
+  const land = landSqft(i);
+  const plotKnown = land !== null;
   // Until the plot size is known, judge by the building footprint: the plot cannot be smaller.
-  const katha = plotKnown ? i.plotKatha : footprintSqft / SQFT_PER_KATHA;
-  const coverage = plotKnown ? (footprintSqft / (i.plotKatha * SQFT_PER_KATHA)) * 100 : null;
+  const katha = (land ?? footprintSqft) / SQFT_PER_KATHA;
+  const coverage = land !== null ? (footprintSqft / land) * 100 : null;
   const warnings: SoilWarning[] = [];
   if (i.soilVariability === 'erratic') warnings.push('erratic');
   if (katha <= SMALL_PLOT_KATHA) warnings.push(plotKnown ? 'smallPlot' : 'smallPlotGuess');

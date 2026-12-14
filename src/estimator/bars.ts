@@ -76,7 +76,7 @@ export function beamDetail(i: Inputs, width: number, depth: number, length: numb
     bar('bottom', main, bottom, length * lapShare(main)),
     bar('top', main, top, length * lapShare(main)),
     ...(topExtra > 0 ? [bar('topExtra', main, topExtra, (length * 2) / 3)] : []),
-    bar('rings', ring, Math.ceil(perSpan * spans), ringLength, at),
+    bar('rings', ring, Math.ceil(perSpan * spans - 1e-9), ringLength, at), // a whole number of spans stays whole
   ];
   const steelKg = bars.reduce((s, x) => s + x.kg, 0);
   return {

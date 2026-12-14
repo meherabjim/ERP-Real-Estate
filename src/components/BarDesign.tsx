@@ -1,3 +1,4 @@
+import { Grid3x3 } from 'lucide-react';
 /**
  * The bar design of every part, the way an engineer writes it on the drawings: how thick the main bars are, how
  * thick the rings are and how far apart they go near the supports and in the middle, and the cover. Then which parts
@@ -6,7 +7,7 @@
 import { useApp } from '../context/App';
 import { FRAME } from '../estimator/bars';
 import { aggregates, LEAN, STONE_FROM_FLOORS, type Inputs, type Result } from '../estimator/calc';
-import { DETAIL, FOOTING } from '../estimator/piling';
+import { DETAIL, FOOTING, RAFT } from '../estimator/piling';
 import { formatNumber } from '../lib/format';
 import { Card, TableScroll } from './ui';
 
@@ -38,7 +39,12 @@ function rows(r: Result): Row[] {
       middle: [`${mm(p.ties.at)} মিমি`, `${mm(p.ties.at)} mm`], cover: p.cover,
     });
   }
-  if (f.caps?.footing) {
+  if (f.caps?.raft && f.caps.footing) {
+    out.push({
+      part: ['র‍্যাফট', 'Raft'], main: [`নিচে ${RAFT.bottom} মিমি, দুই দিকে`, `${RAFT.bottom} mm at the bottom, both ways`],
+      rings: [`ওপরে ${RAFT.top} মিমি, দুই দিকে`, `${RAFT.top} mm at the top, both ways`], close: [`${mm(RAFT.at)} মিমি পরপর`, `${mm(RAFT.at)} mm apart`], middle: ['—', '—'], cover: FOOTING.cover,
+    });
+  } else if (f.caps?.footing) {
     const g = f.caps.groups;
     const bars = [...new Set(g.map((x) => x.bars[0].mm))].join('/');
     out.push({
@@ -48,7 +54,7 @@ function rows(r: Result): Row[] {
   } else if (f.caps) {
     const c = DETAIL.cap;
     out.push({
-      part: ['পাইল ক্যাপ', 'Pile caps'], main: [`নিচে ${c.bottom} মিমি, দুই দিকে`, `${c.bottom} mm at the bottom, both ways`],
+      part: f.caps.raft ? ['পাইল র‍্যাফট', 'Pile raft'] : ['পাইল ক্যাপ', 'Pile caps'], main: [`নিচে ${c.bottom} মিমি, দুই দিকে`, `${c.bottom} mm at the bottom, both ways`],
       rings: [`ওপরে ${c.top} মিমি, দুই দিকে`, `${c.top} mm at the top, both ways`],
       close: [`নিচে ${mm(c.bottomAt)} মিমি পরপর`, `bottom ${mm(c.bottomAt)} mm apart`], middle: [`ওপরে ${mm(c.topAt)} মিমি পরপর`, `top ${mm(c.topAt)} mm apart`], cover: c.cover,
     });
@@ -169,5 +175,5 @@ export function BarDesignTables({ inputs: i, result: r, print = false }: { input
         'Brick chips must come from first-class or picked jhama bricks, free of dust and soil, and be soaked before casting. Stone is ¾ inch (20 mm), washed.')}</p>
     </>
   );
-  return print ? body : <Card title={t('রডের নকশা ও পাথর-খোয়া', 'Bar design, stone and brick chips')} subtitle={t('কোন রড কত মোটা, রিং কত দূরে দূরে', 'How thick each bar is and how far apart the rings go')}>{body}</Card>;
+  return print ? body : <Card icon={Grid3x3} title={t('রডের নকশা ও পাথর-খোয়া', 'Bar design, stone and brick chips')} subtitle={t('কোন রড কত মোটা, রিং কত দূরে দূরে', 'How thick each bar is and how far apart the rings go')}>{body}</Card>;
 }

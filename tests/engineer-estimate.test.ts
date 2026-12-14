@@ -57,13 +57,20 @@ describe('stairs and lift', () => {
     const r = calculateEstimate({ ...base, floors: 4, stairCount: 2 });
     expect(r.volumes.concrete.stair).toBeCloseTo(8 * stairM3(3), 9);
   });
-  it('a lift from 6 floors, a second one above 40 flats, and a generator with it', () => {
-    const v = (floors: number, units: number) => workQuantities({ ...base, floors, units }, calculateEstimate({ ...base, floors, units }).volumes);
-    expect([v(5, 2).lift, v(5, 2).generator]).toEqual([0, 0]);
-    expect([v(6, 2).lift, v(6, 2).generator]).toEqual([1, 1]);
-    expect(v(11, 4).lift).toBe(2);
-    expect(calculateEstimate({ ...base, floors: 5 }).volumes.concrete.liftWall).toBe(0);
-    expect(calculateEstimate({ ...base, floors: 6 }).volumes.concrete.liftWall).toBeGreaterThan(0);
+  it('a lift only when chosen, whatever the floors; a second one above 40 flats, and a generator with it', () => {
+    const v = (floors: number, units: number, withLift: string) => {
+      const i = { ...base, floors, units, withLift };
+      return workQuantities(i, calculateEstimate(i).volumes);
+    };
+    // A new estimate starts without a lift, even at 10 floors.
+    expect(base.withLift).toBe('no');
+    expect([v(10, 2, 'no').lift, v(10, 2, 'no').generator]).toEqual([0, 0]);
+    expect([v(3, 2, 'yes').lift, v(3, 2, 'yes').generator]).toEqual([1, 1]);
+    expect(v(11, 4, 'yes').lift).toBe(2);
+    expect(calculateEstimate({ ...base, floors: 10 }).volumes.concrete.liftWall).toBe(0);
+    expect(calculateEstimate({ ...base, floors: 6, withLift: 'yes' }).volumes.concrete.liftWall).toBeGreaterThan(0);
+    // Older estimates saved with "auto" keep the old rule: a lift from 6 floors.
+    expect([v(5, 2, 'auto').lift, v(6, 2, 'auto').lift]).toEqual([0, 1]);
   });
 });
 
@@ -85,7 +92,7 @@ describe('stone or brick chips', () => {
     const r = calculateEstimate(base);
     const q = r.quantities;
     expect(q.net.sand).toBeCloseTo(q.mix * base.sandPerM3, 6);
-    expect(q.net.local_sand).toBeCloseTo(q.lean * 0.46 + r.volumes.mortar * base.mortarSand + q.plaster * base.plasterSand, 6);
+    expect(q.net.local_sand).toBeCloseTo(q.lean * 0.46 + r.volumes.mortar * base.mortarSand + q.plaster * base.plasterSand + q.bed.sand, 6);
   });
 });
 
@@ -118,7 +125,12 @@ describe('work priced as finished work', () => {
     const r = calculateEstimate(i);
     const q = workQuantities(i, r.volumes);
     const footprint = 2 * 1500 * 0.09290304;
-    expect(q.filling).toBeCloseTo(footprint * 0.6, 6);
+    // The floor is raised 0.6 m: the slab (0.125), lean concrete (0.075) and soling (0.075) take 0.275 m of it, and
+    // the 250 mm wide grade beams the rest of their 450 mm below those; only the rest is sand.
+    const gradeBeams = r.quantities.frame.gradeBeam!.length;
+    expect(q.filling).toBeCloseTo(footprint * (0.6 - 0.275) - 0.25 * gradeBeams * (0.45 - 0.275), 6);
+    expect(q.filling).toBeLessThan(footprint * 0.6 * 0.55);
+    expect(workQuantities({ ...i, fillDepth: 0.2 }, calculateEstimate({ ...i, fillDepth: 0.2 }).volumes).filling).toBe(0);
     expect(q.roof).toBeCloseTo(footprint, 6);
     // 5 katha = 3,600 sq ft, 60 ft a side: 4 x 18.288 m less 4 m for the gate.
     expect(q.boundary).toBeCloseTo(4 * 18.288 - 4, 6);
@@ -131,7 +143,7 @@ describe('work priced as finished work', () => {
     expect(workQuantities({ ...i, noGround: true }, calculateEstimate({ ...i, noGround: true }).volumes)).toMatchObject({ earthwork: 0, filling: 0, roof: 0, boundary: 0, septic: 0 });
   });
   it('a 6-floor building of 2 flats of 1,200 sq ft costs about ৳2,000–3,000 a sq ft, without the land, as builders say', () => {
-    const r = calculateEstimate({ ...base, floors: 6, units: 2, unitArea: 1200, beamLength: 179, wallLength: 134, columnCount: 20, columnWidth: 0.45, columnDepth: 0.45, pileCount: 0, capConcrete: 0 });
+    const r = calculateEstimate({ ...base, floors: 6, withLift: 'yes', units: 2, unitArea: 1200, beamLength: 179, wallLength: 134, columnCount: 20, columnWidth: 0.45, columnDepth: 0.45, pileCount: 0, capConcrete: 0 });
     expect(r.cost.perSqft).toBeGreaterThan(2000);
     expect(r.cost.perSqft).toBeLessThan(3000);
     // Steel 3.5–4.5 kg and cement 0.3–0.45 bags a sq ft, as the thumb rules say.
