@@ -11,6 +11,27 @@ export const sqlFiles: SqlFiles = {
   seed: read('demo/seed_demo.sql'),
 };
 
+/**
+ * The scope every estimate had before step 4 of the estimate plan, when a missing switch was on: the roof waterproofing
+ * and sand filling in, one stair flight a floor, and substation and fire system automatic from 6 floors. Migration
+ * 20260101005200 writes the same into saved estimates; the checks written for "everything ticked" use it too.
+ */
+export const OLD_SCOPE = { withRoof: true, withFilling: true, withStair: 'yes', withRoofStair: true, withSubstation: 'auto', withFire: 'auto' } as const;
+
+/**
+ * What migration 20260101005200 (step 4) does to a saved estimate's inputs, in the same order: the switches that were
+ * on when missing written in as on, filling as the old excavation switch, and the stairs as before. Read from the
+ * migration itself, so the two cannot drift apart (scope-switches.test.ts runs the migration on a database too).
+ */
+export function step4Saved(inputs: Record<string, unknown>): Record<string, unknown> {
+  const sql = read('migrations/20260101005200_scope_switches.sql');
+  const first = JSON.parse(/inputs = '(\{"withBoundary"[^']*)'::jsonb/.exec(sql)![1]);
+  const stairs = JSON.parse(/inputs = '(\{"withStair"[^']*)'::jsonb/.exec(sql)![1]);
+  const a = { ...first, ...inputs };
+  const b = { withFilling: a.withEarthwork ?? true, ...a };
+  return { ...stairs, ...b };
+}
+
 export const REQUIRED_DOCS = ['deed', 'bia_deeds', 'khatian', 'mutation', 'dcr', 'tax_receipt', 'land_photos', 'owner_nid'];
 export const FORM = {
   area_name: 'Uttara', district: 'Dhaka, Uttara', address: 'Road 1', dag_no: '10', khatian_no: '20', deed_no: '1234/2010', area_katha: 5,

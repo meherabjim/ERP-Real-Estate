@@ -71,21 +71,51 @@ export const WATER_DAYS = 2;
 const GATE = 4;
 const FT = 0.3048;
 
-/** A switch that is on unless it was turned off. Older estimates have no switch, so everything stays in. */
-export const isOn = (i: Inputs, key: string) => i[key] !== false;
+/**
+ * A switch that is on only when it was turned on (step 4 of the estimate plan): a missing switch is off, so nothing is
+ * added without the user choosing it. Saved estimates got their switches written once by a migration
+ * (20260101005200_scope_switches.sql), so their totals did not change.
+ */
+export const isOn = (i: Inputs, key: string) => i[key] === true;
+
+/** Floors from which a building gets stairs on "auto": a 1-floor building has none unless the user asks. */
+export const STAIR_FLOORS = 2;
+
+/** Whether the building has stairs between its floors: "auto" from 2 floors, or as the user chose. */
+export function hasStair(i: Inputs) {
+  const c = i.withStair ?? 'auto';
+  return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= STAIR_FLOORS);
+}
+
+/**
+ * Stair flights in this part of the building, for each stair: one between each floor and the one below it (none below
+ * the ground floor), and one more up to the roof (the mumty) when "stair to the roof" is ticked and this part reaches
+ * the top. A part that starts above the ground (floors added) has a flight up to each of its floors.
+ */
+export function stairFlights(i: Inputs): number {
+  const floors = Math.max(0, Number(i.floors) || 0);
+  const first = Math.max(0, Number(i.firstFloor) || 0);
+  const top = first + floors >= (i.buildingFloors ?? floors);
+  const between = hasStair(i) ? Math.max(0, floors - (first > 0 ? 0 : 1)) : 0;
+  const roof = isOn(i, 'withRoofStair') && top && floors > 0 ? 1 : 0;
+  return (i.stairCount ?? 1) * (between + roof);
+}
 
 /**
  * Whether the building has a lift. "auto" follows the rule (from 6 floors of the whole building); the user can also
  * ask for one in a smaller building, or leave it out.
  */
 export function hasLift(i: Inputs) {
-  const c = i.withLift ?? 'auto';
+  // A missing choice is "no" (structure only, step 4). [DECIDE] Plan 8.3 asks for "auto" here and 4c for structure
+  // only; the safer "no" is kept, and a warning still says a lift is needed from 6 floors.
+  const c = i.withLift ?? 'no';
   return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= LIFT_FLOORS);
 }
 
 /** Floors from which a substation and a fire fighting system are counted on "auto". [VERIFY] with the fire service and the power company. */
 export const SERVICES_FLOORS = 6;
-const auto = (i: Inputs, key: string) => { const c = i[key] ?? 'auto'; return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= SERVICES_FLOORS); };
+// A missing choice is "no": a new estimate is the structure only (step 4); saved estimates got "auto" written in.
+const auto = (i: Inputs, key: string) => { const c = i[key] ?? 'no'; return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= SERVICES_FLOORS); };
 export const hasSubstation = (i: Inputs) => auto(i, 'withSubstation');
 export const hasFire = (i: Inputs) => auto(i, 'withFire');
 /** Load tests when the user plans them: 1 in 100 piles, at least 1 [VERIFY with BNBC and the engineer]. */
@@ -124,7 +154,7 @@ export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   const plot = land ? 4 * Math.sqrt(land) * FT - GATE : 0;
   return {
     earthwork: ground && isOn(i, 'withEarthwork') ? v.excavation : 0,
-    filling: ground && isOn(i, 'withEarthwork') ? v.fill : 0,
+    filling: ground && isOn(i, 'withFilling') ? v.fill : 0,
     shuttering: isOn(i, 'withShuttering') ? v.formwork : 0,
     roof: ground && isOn(i, 'withRoof') ? v.footprint : 0,
     paint: paint ? v.plasterArea + v.ceilingArea : 0,
@@ -198,7 +228,11 @@ export function otherWorks(i: Inputs, v: Volumes) {
     ...(isOn(i, 'withFinishes') && !isOn(i, 'withDoors') ? [t('দরজা-জানালা', 'Doors and windows')] : []),
     ...(isOn(i, 'withFinishes') && !isOn(i, 'withTiles') ? [t('টাইলস', 'Tiles')] : []),
     ...(!isOn(i, 'withBoundary') ? [t('সীমানা দেয়াল', 'Boundary wall')] : []),
-    ...(!isOn(i, 'withEarthwork') ? [t('মাটি কাটা ও বালি ভরাট', 'Excavation and sand filling')] : []),
+    ...(!isOn(i, 'withEarthwork') ? [t('ভিতের মাটি কাটা', 'Excavation for the foundation')] : []),
+    ...(!isOn(i, 'withFilling') ? [t('নিচতলার মেঝের নিচে বালি ভরাট', 'Sand filling under the ground floor')] : []),
+    ...(i.withStair === 'no' && (i.buildingFloors ?? i.floors) >= STAIR_FLOORS ? [t('সিঁড়ি', 'Stairs')] : []),
+    ...(!isOn(i, 'withRoofStair') ? [t('ছাদে ওঠার সিঁড়ি', 'Stair to the roof')] : []),
+    ...(!hasSubstation(i) && (i.buildingFloors ?? i.floors) >= SERVICES_FLOORS ? [t('বিদ্যুৎ সাবস্টেশন', 'Electric substation')] : []),
     ...(!isOn(i, 'withShuttering') ? [t('শাটারিং', 'Shuttering')] : []),
     ...(!isOn(i, 'withRoof') ? [t('ছাদের পানিরোধী কাজ', 'Roof waterproofing')] : []),
     ...(!isOn(i, 'withCarting') ? [t('কাটা মাটি সরানো', 'Carting away dug soil')] : []),

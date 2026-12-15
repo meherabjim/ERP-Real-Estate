@@ -11,12 +11,12 @@ import { aggregates, calculateEstimate, type Inputs } from '../src/estimator/cal
 import { FIELDS } from '../src/estimator/fields';
 import { localAmount, localRate, resultRows } from '../src/estimator/tables';
 import { workQuantities } from '../src/estimator/works';
-import { sqlFiles } from './helpers';
+import { OLD_SCOPE, sqlFiles } from './helpers';
 
 let base: Inputs;
 beforeAll(() => {
   base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
-    withCarting: true, withIntegrity: true, withFees: true }; // everything ticked, as these checks were written
+    withCarting: true, withIntegrity: true, withFees: true, ...OLD_SCOPE }; // everything ticked, as these checks were written
 });
 
 describe('beam bars', () => {

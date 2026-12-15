@@ -4,6 +4,7 @@
  * (the totals round cement and bricks up to whole bags and bricks).
  */
 import { FRAME } from './bars';
+import { stairFlights } from './works';
 import {
   bricksPerM3, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, wasteOf,
   type Inputs, type MaterialId, type Result,
@@ -102,8 +103,8 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
     },
     {
       id: 'stair', name: t('সিঁড়ি', 'Stairs'),
-      work: t(`প্রতি তলায় ${i.stairCount ?? 1}টি সিঁড়ি, ${n(FRAME.stair.width * 1000, 0)} মিমি চওড়া; ${n(v.concrete.stair, 2)} ঘনমিটার`,
-        `${i.stairCount ?? 1} stair${(i.stairCount ?? 1) === 1 ? '' : 's'} a floor, ${n(FRAME.stair.width * 1000, 0)} mm wide; ${n(v.concrete.stair, 2)} m³`),
+      work: t(`${stairFlights(i)}টি সিঁড়ির ধাপ-সারি (দুই তলার মাঝে একটি করে), ${n(FRAME.stair.width * 1000, 0)} মিমি চওড়া; ${n(v.concrete.stair, 2)} ঘনমিটার`,
+        `${stairFlights(i)} flight${stairFlights(i) === 1 ? '' : 's'} (one between each two floors), ${n(FRAME.stair.width * 1000, 0)} mm wide; ${n(v.concrete.stair, 2)} m³`),
       amounts: concrete(v.concrete.stair, fr.stairKg, frameStone),
     },
     {

@@ -62,6 +62,17 @@ const WHOLE = new Set(['cement', 'bricks', 'steel']);
 export const amountStep = (id: string) => (WHOLE.has(id) ? 1 : 0.01);
 
 /** The app does not price everything, so it never calls this the total cost of a building. */
+/**
+ * The scope line under the total (step 4): "structure only" when none of the extra works is on, so a low figure is
+ * never read as a finished building. Otherwise null.
+ */
+export function scopeText(i: Inputs, lang: Lang): string | null {
+  const extras = ['withFinishes', 'withElectrical', 'withWater', 'withBoundary', 'withFees', 'withRoof', 'withFilling'].some((k) => isOn(i, k))
+    || hasLift(i) || hasGenerator(i) || hasSubstation(i) || hasFire(i);
+  if (extras) return null;
+  return lang === 'bn' ? 'পরিধি: শুধু কাঠামো (ফিনিশিং, বিদ্যুৎ, পানি ও অন্য কাজ ধরা হয়নি)' : 'Scope: structure only (finishes, electrical, water and other works not included)';
+}
+
 export const costName = (r: Result, lang: Lang, source: FoundationSource = sourceOf({}, r)) => (r.cost.pileRateMissing
   ? t('অসম্পূর্ণ, পাইলিংয়ের দর নেই: আংশিক যোগফল', 'Incomplete – piling rate missing: subtotal')
   : source === 'none' ? t('অসম্পূর্ণ, ফাউন্ডেশন নেই: আংশিক যোগফল', 'Incomplete – no foundation: subtotal')

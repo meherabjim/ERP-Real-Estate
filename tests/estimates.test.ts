@@ -8,7 +8,7 @@ import { FIELDS } from '../src/estimator/fields';
 import { checkInputs, coverageText, groundFlat, landText, parseInputs, plotMisfitText, type Limits } from '../src/estimator/inputs';
 import { fitRooms, fitSpace, roomPlanText, sizedLengths, withRoomsFitted } from '../src/estimator/space';
 import { costName, NOT_INCLUDED, notIncluded, resultRows, wholeCost } from '../src/estimator/tables';
-import { TestDb } from './helpers';
+import { OLD_SCOPE, TestDb } from './helpers';
 
 let db: TestDb;
 let admin: string;
@@ -27,7 +27,7 @@ beforeAll(async () => {
   // The hand calculations were made without a piling work rate, so it is left empty here. The default is checked below.
   base = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), openingArea: 0, rateBoredPile: null, // everything ticked, as these checks were written
     withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
-    withCarting: true, withIntegrity: true, withFees: true };
+    withCarting: true, withIntegrity: true, withFees: true, ...OLD_SCOPE };
   // The older hand calculations are for the frame above the ground only: no grade beams, ground floor, parapet or stairs.
   // They were made before the contingency on the piles, as saved estimates are, which get 0% (migration 4700).
   old = { ...base, pileCount: 16, bricksPerM3: 500, noGround: true, stairCount: 0, foundationContingencyPct: 0 };
@@ -356,7 +356,7 @@ describe('inputs', () => {
     for (const f of FIELDS) {
       const row = rows.find((r) => r.key === f.key)!;
       // The hand calculations set openingArea to 0 and tick every switch, so those defaults are read from the database row itself.
-      expect(['openingArea', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', 'withCarting', 'withIntegrity', 'withFees'].includes(f.key) ? row.default_value : base[f.key], f.key).toEqual(f.value);
+      expect(['openingArea', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', 'withCarting', 'withIntegrity', 'withFees', ...Object.keys(OLD_SCOPE)].includes(f.key) ? row.default_value : base[f.key], f.key).toEqual(f.value);
       expect(row.optional, f.key).toBe(Boolean(f.optional));
       if (f.type === 'select') expect([...row.choices].sort(), f.key).toEqual(Object.keys(f.options!).sort());
       if (f.type === 'number' || f.type === 'depths') expect([row.min_value, row.max_value], f.key).toEqual([f.min, f.max]);
@@ -580,7 +580,8 @@ describe('the cost of one part of the building', () => {
     expect(one.total).toBeCloseTo(calculateEstimate({ ...base, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 2, firstFloor: 1 }).cost.total + roof + tank, 6);
     const three = partEstimate({ ...base, floors: 5 }, 'addFloors', 2);
     expect(three.floors).toBe(3);
-    expect(three.total).toBeCloseTo(calculateEstimate({ ...base, floors: 3, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 5 }).cost.total + three.add!.roof + three.add!.tank, 6);
+    // The added floors start on the third floor: a stair flight up to each of them (step 4).
+    expect(three.total).toBeCloseTo(calculateEstimate({ ...base, floors: 3, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 5, firstFloor: 2 }).cost.total + three.add!.roof + three.add!.tank, 6);
     expect(three.total).toBeLessThan(calculateEstimate({ ...base, floors: 3 }).cost.total);
   });  it('one floor: the building without its foundation shared between its floors, the foundation between the floors it is for', () => {
     const i = ten();

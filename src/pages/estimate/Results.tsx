@@ -5,7 +5,7 @@ import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, ty
 import { sourceOf } from '../../estimator/design';
 import { PartCost, PartPicker } from '../../components/CostPart';
 import { unitName } from '../../estimator/fields';
-import { boughtAmount, costName, elementIds, flatShare, flatShareText, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
+import { boughtAmount, costName, elementIds, flatShare, flatShareText, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
 import { BarDesignTables } from '../../components/BarDesign';
 import { OtherWorksTable } from '../../components/OtherWorks';
 import { formatNumber } from '../../lib/format';
@@ -59,6 +59,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
         <Building className="pointer-events-none absolute -end-8 -bottom-10 size-48 opacity-10" aria-hidden />
         <p className="flex items-center gap-2 text-sm font-semibold opacity-90"><Calculator size={16} aria-hidden />{costName(r, lang, source)}</p>
         <p className="mt-1 text-4xl font-bold tracking-tight">{wholeMoney(cost.total)}</p>
+        {scopeText(inputs, lang) && <p className="mt-1 text-sm font-semibold opacity-90" data-testid="scope">{scopeText(inputs, lang)}</p>}
         <dl className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {tiles.map(({ icon: Icon, name, value }) => (
             <div key={name} className="rounded-xl bg-white/12 px-3 py-2.5 ring-1 ring-white/15">

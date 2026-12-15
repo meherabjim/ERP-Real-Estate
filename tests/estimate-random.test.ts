@@ -256,7 +256,9 @@ function separate(i: Inputs) {
   const across = Math.min(i.slabBarAt ? i.slabBarAt / 1000 : 0.15, sparsest);
   const along = Math.min(across + 0.05, sparsest);
   const slabKgPerM2 = (1 / across + 2 / along) * (slabMm * slabMm / 162) * 1.1;
-  // One stair a floor: two flights of steps with a 150 mm waist, and two landings.
+  // A stair between two floors: two flights of steps with a 150 mm waist, and two landings. From step 4 of the plan,
+  // one below every floor but the ground floor when the building has stairs ("auto" from 2 floors), and one more up to
+  // the roof when that is ticked.
   const risers = Math.max(2, Math.round(i.columnHeight / 0.15));
   const going = (Math.ceil(risers / 2) - 1) * 0.25;
   const oneStair = 2 * Math.hypot(going, i.columnHeight / 2) * 1.2 * 0.15 + 0.5 * i.columnHeight * 0.25 * 1.2 + 2 * 2.5 * 1.2 * 0.15;
@@ -264,6 +266,8 @@ function separate(i: Inputs) {
   const hasLift = i.withLift === 'yes' || (i.withLift !== 'no' && i.floors >= 6);
   const hasGenerator = i.withGenerator === 'yes' || (i.withGenerator !== 'no' && hasLift);
   const finishes = i.withFinishes !== false; const water = i.withWater !== false;
+  const stairsHere = i.withStair === 'yes' || (i.withStair !== 'no' && i.floors >= 2);
+  const flightsBelow = (floor: number) => (floor > 0 && stairsHere ? 1 : 0) + (floor === i.floors - 1 && i.withRoofStair === true ? 1 : 0);
   for (let floor = 0; floor < i.floors; floor += 1) {
     const [cw, cd] = sides(i, floor);
     const size = i.units * i.unitArea * 0.3048 * 0.3048;
@@ -275,15 +279,15 @@ function separate(i: Inputs) {
     columnConcrete += i.columnCount * cw * cd * clear;
     const drop = i.beamDepth - i.slabThickness; // the part of the beam that hangs below the slab
     if (drop > 0) concrete += i.beamLength * i.beamWidth * drop;
-    concrete += oneStair * i.stairCount;
-    stairs += oneStair * i.stairCount;
+    concrete += oneStair * i.stairCount * flightsBelow(floor);
+    stairs += oneStair * i.stairCount * flightsBelow(floor);
     if (hasLift) {
       const liftFloor = (2 * (2.3 + 2.6) - 1.1) * 0.2 * (i.columnHeight + 1.5 / i.floors);
       concrete += liftFloor;
       lift += liftFloor;
     }
     forms += 2 * (cw + cd) * clear * i.columnCount + (2 * Math.max(0, drop) + i.beamWidth) * i.beamLength
-      + i.stairCount * 12 * oneStair / 2.3;
+      + i.stairCount * flightsBelow(floor) * 12 * oneStair / 2.3;
 
     const height = i.wallHeight > clear ? clear : i.wallHeight;
     const flatsHere = floor === 0 ? groundFlats : i.units;
@@ -412,7 +416,8 @@ function separate(i: Inputs) {
   const sandFill = i.fillDepth > 0.275 ? Math.max(0, footprint * (i.fillDepth - 0.275) - gbW * gbL * Math.max(0, Math.min(gbD, i.fillDepth) - 0.275)) : 0;
   const pileSite = i.pileCount * ((on('withPileHead') ? i.ratePileHead : 0) + (on('withIntegrity') ? i.rateIntegrity : 0))
     + (i.pileLoadTest === true && i.pileCount > 0 ? Math.ceil(i.pileCount / 100) * i.rateLoadTest : 0);
-  const otherWork = (on('withEarthwork') ? dug * i.rateEarthwork + sandFill * i.rateFilling : 0)
+  // Excavation and sand filling each have their own switch (step 4).
+  const otherWork = (on('withEarthwork') ? dug * i.rateEarthwork : 0) + (on('withFilling') ? sandFill * i.rateFilling : 0)
     + (on('withShuttering') ? forms * i.rateShuttering : 0)
     + (on('withRoof') ? footprint * i.rateRoof : 0)
     + (finishes && on('withPaint') ? (plaster + area) * i.ratePaint : 0) + (finishes && on('withDoors') ? openings * i.rateDoors : 0)

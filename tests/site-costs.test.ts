@@ -15,12 +15,12 @@ import { selfChecks } from '../src/estimator/selfCheck';
 import { pileCheck, pileValueKn, type Capacity } from '../src/estimator/strict';
 import { amountStep, boughtAmount, costName, flatShareText, NO_FOUNDATION, NOT_INCLUDED, notIncluded, valueText } from '../src/estimator/tables';
 import { loadTests } from '../src/estimator/works';
-import { sqlFiles } from './helpers';
+import { OLD_SCOPE, sqlFiles } from './helpers';
 
 let base: Inputs;
 beforeAll(() => {
   base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
-    withCarting: true, withIntegrity: true, withFees: true }; // everything ticked, as these checks were written
+    withCarting: true, withIntegrity: true, withFees: true, ...OLD_SCOPE }; // everything ticked, as these checks were written
 });
 const rows = (i: Inputs) => Object.fromEntries(calculateEstimate(i).cost.works.rows.map((r) => [r.id, r]));
 /** A report value with the report's own safety factor of 3, as the database gives it (no halving any more). */

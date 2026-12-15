@@ -12,7 +12,7 @@ import { SiteGuideList } from './SiteGuide';
 import type { SoilFacts } from '../estimator/siteGuide';
 import { MaterialsTable } from './MaterialsByPart';
 import { SelfCheckTable } from './SelfCheck';
-import { costName, elementIds, ELEMENTS, flatShare, localAmount, materialIds, MATERIALS, notIncluded, scheduleText, TASKS, valueFields, valueText, wholeCost, wholeMoney } from '../estimator/tables';
+import { costName, elementIds, ELEMENTS, flatShare, localAmount, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, valueFields, valueText, wholeCost, wholeMoney } from '../estimator/tables';
 import { BarDesignTables } from './BarDesign';
 import { OtherWorksTable } from './OtherWorks';
 import { useCompany } from '../lib/company';
@@ -131,6 +131,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         <div className="rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] p-4">
           <p className="text-[8.5pt] font-semibold text-muted">{p && part !== 'building' ? partTitle(part, inputs, built, tr) : costName(r, lang, source)}</p>
           <p className="mt-1 text-[24pt] leading-none font-bold text-night">{wholeMoney(p ? p.total : cost.total)}</p>
+          {scopeText(inputs, lang) && <p className="mt-2 text-[8.5pt] font-semibold text-night">{scopeText(inputs, lang)}</p>}
           {p && p.pileRateMissing && <p className="mt-2 text-[8.5pt] text-bad">{tr('পাইলিং কাজের দর নেই, তাই এই খরচ আসলের চেয়ে কম।', 'The piling rate is missing, so this cost is too low.')}</p>}
           {!p && cost.piles > 0 && (
             <p className="mt-2 text-[8.5pt] text-muted">

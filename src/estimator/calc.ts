@@ -8,7 +8,7 @@
 import { beamDetail, FRAME, groundSlabSteel, liftWallM3, slabDetail, stairM3 } from './bars';
 import { columnGrid, columnStages, FOOTING, foundation, LEAN } from './piling';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
-import { contingencyRow, hasLift, isOn, LIFT_FLOORS, LITRES_PER_PERSON, otherWorks, PEOPLE_PER_FLAT } from './works';
+import { contingencyRow, hasLift, isOn, LIFT_FLOORS, LITRES_PER_PERSON, otherWorks, PEOPLE_PER_FLAT, stairFlights } from './works';
 
 export { LIFT_FLOORS };
 
@@ -217,7 +217,8 @@ export function calculateVolumes(i: Inputs) {
     column: stages.reduce((a, s) => a + boxVolume(i.columnCount * s.floors, s.width, s.depth, i.columnHeight - i.slabThickness), 0),
     beam: boxVolume(i.floors, i.beamLength, i.beamWidth, Math.max(0, i.beamDepth - i.slabThickness)),
     slab: slabVolume(area.m2, i.slabThickness),
-    stair: (i.stairCount ?? 1) * i.floors * stairM3(i.columnHeight),
+    // Flights by the stair rule (works.ts stairFlights): none for 1 floor unless asked, plus the stair to the roof.
+    stair: stairFlights(i) * stairM3(i.columnHeight),
     // A part of the building (partEstimate) keeps the lift walls of the whole building's floors.
     liftWall: hasLift(i) ? i.floors * liftWallM3(i.columnHeight, i.buildingFloors ?? i.floors) : 0,
   };
@@ -258,7 +259,7 @@ export function calculateVolumes(i: Inputs) {
   const formwork = stages.reduce((a, s) => a + 2 * (s.width + s.depth) * s.floors, 0) * (i.columnHeight - i.slabThickness) * i.columnCount
     + (2 * Math.max(0, i.beamDepth - i.slabThickness) + i.beamWidth) * i.beamLength * i.floors
     + Math.max(0, area.m2 - i.beamWidth * i.beamLength * i.floors)
-    + (i.stairCount ?? 1) * i.floors * 12 * (stairM3(i.columnHeight) / 2.3)
+    + stairFlights(i) * 12 * (stairM3(i.columnHeight) / 2.3)
     + (concrete.liftWall > 0 ? (2 * concrete.liftWall) / FRAME.lift.wall : 0)
     + (ground ? 2 * gb.depth * gb.length : 0)
     // A raft has one edge all round; caps are squares of the same plan area: 4 sides × depth, for each column.

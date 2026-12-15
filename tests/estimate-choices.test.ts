@@ -12,12 +12,12 @@ import { pileValueKn } from '../src/estimator/strict';
 import { FIELDS } from '../src/estimator/fields';
 import { footingDetail, footingSize } from '../src/estimator/piling';
 import { costName, notIncluded, NO_FOUNDATION } from '../src/estimator/tables';
-import { sqlFiles } from './helpers';
+import { OLD_SCOPE, sqlFiles, step4Saved } from './helpers';
 
 let base: Inputs;
 beforeAll(() => {
   base = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
-    withCarting: true, withIntegrity: true, withFees: true }; // everything ticked, as these checks were written
+    withCarting: true, withIntegrity: true, withFees: true, ...OLD_SCOPE }; // everything ticked, as these checks were written
 });
 
 const noReport = (extra: Inputs): Inputs => {
@@ -66,11 +66,13 @@ describe('what to include', () => {
     expect(rows({ ...three, withGenerator: 'yes' })).not.toContain('lift');
   });
 
-  it('opens older estimates, which have no switches, with everything in', () => {
+  it('opens older estimates, which have no switches, with everything in once migration 5200 has written them in', () => {
     const old: Inputs = { ...base, floors: 6, pileCount: 0, capConcrete: 0 };
-    for (const k of ['withLift', 'withGenerator', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary']) delete old[k];
+    for (const k of ['withLift', 'withGenerator', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', ...Object.keys(OLD_SCOPE)]) delete old[k];
+    // Since step 4 a missing switch is off, so without the migration such an estimate is the structure only.
+    expect(calculateEstimate(old).cost.total).toBeLessThan(calculateEstimate({ ...base, floors: 6, pileCount: 0, capConcrete: 0 }).cost.total);
     // Their lift follows the old rule (from 6 floors), as "auto".
-    expect(calculateEstimate(old).cost.total).toBe(calculateEstimate({ ...base, floors: 6, pileCount: 0, capConcrete: 0, withLift: 'auto', withGenerator: 'auto' }).cost.total);
+    expect(calculateEstimate(step4Saved(old)).cost.total).toBe(calculateEstimate({ ...base, floors: 6, pileCount: 0, capConcrete: 0, withLift: 'auto', withGenerator: 'auto' }).cost.total);
   });
 });
 
@@ -149,7 +151,8 @@ describe('updating saved estimates', () => {
       (select count(*)::int from public.estimator_inputs i where not e.inputs ? i.key) as missing from public.estimates e`);
     expect(e.missing).toBe(0);
     expect(e.inputs).toMatchObject({ withLift: 'auto', withGenerator: 'auto', withElectrical: true, withWater: true, withFinishes: true, withBoundary: true, soilBearing: 100, footingLoad: null });
-    expect(calculateEstimate(e.inputs).cost.total).toBe(calculateEstimate(before).cost.total);
+    // Both as they are today, after the step-4 migration writes in the switches that were on when missing.
+    expect(calculateEstimate(step4Saved(e.inputs)).cost.total).toBe(calculateEstimate(step4Saved(before)).cost.total);
     await pg.close();
   }, 60000);
 });
@@ -216,17 +219,18 @@ describe('a switch for every work priced on its own', () => {
     const i = { ...base, floors: 3, pileCount: 40, capConcrete: 10 };
     const all = calculateEstimate(i).cost.works.rows.map((r) => r.id);
     for (const id of ['earthwork', 'filling', 'shuttering', 'roof', 'carting', 'pileHead', 'integrity']) expect(all, id).toContain(id);
-    const off = calculateEstimate({ ...i, withEarthwork: false, withShuttering: false, withRoof: false, withCarting: false, withPileHead: false, withIntegrity: false, withFees: false });
+    const off = calculateEstimate({ ...i, withEarthwork: false, withFilling: false, withShuttering: false, withRoof: false, withCarting: false, withPileHead: false, withIntegrity: false, withFees: false });
     const ids = off.cost.works.rows.map((r) => r.id);
     for (const id of ['earthwork', 'filling', 'shuttering', 'roof', 'carting', 'pileHead', 'integrity', 'fees']) expect(ids, id).not.toContain(id);
     const text = notIncluded(off, 'en');
-    for (const x of ['Excavation and sand filling', 'Shuttering', 'Roof waterproofing', 'Carting away dug soil', 'Breaking the pile heads', 'Pile integrity tests']) expect(text.toLowerCase()).toContain(x.toLowerCase());
+    for (const x of ['Excavation for the foundation', 'Sand filling under the ground floor', 'Shuttering', 'Roof waterproofing', 'Carting away dug soil', 'Breaking the pile heads', 'Pile integrity tests']) expect(text.toLowerCase()).toContain(x.toLowerCase());
   });
 
-  it('starts new estimates without carting, integrity tests and fees', () => {
+  it('starts new estimates without carting, integrity tests, fees, sand filling and roof waterproofing', () => {
     const v = (k: string) => FIELDS.find((f) => f.key === k)!.value;
-    expect([v('withEarthwork'), v('withShuttering'), v('withRoof'), v('withPileHead')]).toEqual([true, true, true, true]);
-    expect([v('withCarting'), v('withIntegrity'), v('withFees')]).toEqual([false, false, false]);
+    expect([v('withEarthwork'), v('withShuttering'), v('withPileHead')]).toEqual([true, true, true]);
+    // Structure only by default (step 4 of the plan): roof waterproofing and sand filling are ticked by the user.
+    expect([v('withCarting'), v('withIntegrity'), v('withFees'), v('withRoof'), v('withFilling')]).toEqual([false, false, false, false, false]);
   });
 });
 
