@@ -68,7 +68,10 @@ export function StartBuild({ project, name, onClose }: { project: string; name: 
     <FormDialog
       title={tr(`নির্মাণ শুরু করুন: ${name}`, `Start construction: ${name}`)} initial={{ starts: today() }} onClose={onClose}
       fields={[
-        { name: 'starts', label: tr('শুরুর তারিখ', 'Start date'), type: 'date', required: true },
+        {
+          name: 'starts', label: tr('শুরুর তারিখ', 'Start date'), type: 'date', required: true,
+          hint: tr('কাজ পরে শুরু হলে সেই দিনের তারিখ দিন। ততদিন প্রকল্পটি "সামনে আসছে" দেখাবে।', 'If work starts later, give that day. Until then the project shows as "Upcoming".'),
+        },
         { name: 'ends', label: tr('শেষ হওয়ার কথা', 'Planned end date'), type: 'date', required: true },
       ]}
       onSave={async (v) => {

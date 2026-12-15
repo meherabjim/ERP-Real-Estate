@@ -12,6 +12,20 @@ onUserChange(() => {
   opened.clear();
 });
 
+function open(backend: Parameters<typeof loadFile>[0], id: string) {
+  if (!opened.has(id)) opened.set(id, loadFile(backend, id).then((blob) => URL.createObjectURL(blob)));
+  return opened.get(id)!;
+}
+
+/** Starts loading photos that will be shown soon, such as the next projects in the dashboard band. */
+export function usePreloadPhotos(ids: (string | null)[]) {
+  const { backend } = useApp();
+  const key = ids.filter(Boolean).join(',');
+  useEffect(() => {
+    for (const id of key ? key.split(',') : []) open(backend, id).catch(() => opened.delete(id)); // a failed photo is tried again later
+  }, [backend, key]);
+}
+
 /** `quiet` shows nothing until the photo is ready, so a picture behind it stays visible. */
 export function Photo({ id, alt, className = '', quiet = false }: { id: string | null; alt: string; className?: string; quiet?: boolean }) {
   const { backend } = useApp();
@@ -22,8 +36,7 @@ export function Photo({ id, alt, className = '', quiet = false }: { id: string |
     setTooSmall(false);
     if (!id) return undefined;
     let active = true;
-    if (!opened.has(id)) opened.set(id, loadFile(backend, id).then((blob) => URL.createObjectURL(blob)));
-    opened.get(id)!.then((u) => { if (active) setUrl(u); }, () => opened.delete(id)); // a failed photo is tried again next time
+    open(backend, id).then((u) => { if (active) setUrl(u); }, () => opened.delete(id)); // a failed photo is tried again next time
     return () => { active = false; };
   }, [backend, id]);
   // A tiny image, such as a one-pixel sample, would stretch into a block of colour.

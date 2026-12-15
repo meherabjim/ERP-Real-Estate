@@ -1,7 +1,7 @@
 /** Every project and where it is: upcoming, ongoing or finished. For the admin this is also where construction starts and opens. */
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { HardHat, Layers, Pencil, Play } from 'lucide-react';
+import { ArrowLeft, HardHat, Layers, Pencil, Play } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { PHASES, phaseOf, type Phase } from '../lib/build';
 import type { FileRow, Project } from '../lib/models';
@@ -27,6 +27,8 @@ export default function Projects() {
   const [soilFor, setSoilFor] = useState<string | null>(null);
   const [starting, setStarting] = useState<Project | null>(null);
   const shown = (['ongoing', 'upcoming', 'finished'] as const).find((x) => x === params.get('show')) ?? 'all';
+  // "See details" on the dashboard opens just that project.
+  const one = params.get('project');
   const phase = (p: Project) => phaseOf(progress.find((x) => x.project_id === p.id), today());
   const ORDER: Record<Phase, number> = { ongoing: 0, upcoming: 1, finished: 2 };
   const result = useData('projects', async (b) => {
@@ -51,10 +53,14 @@ export default function Projects() {
       <Ready result={result}>
         {({ projects, photos, soil, soilFiles }) => {
           const count = (x: Phase) => projects.filter((p) => phase(p) === x).length;
-          const list = projects.filter((p) => shown === 'all' || phase(p) === shown).sort((a, b) => ORDER[phase(a)] - ORDER[phase(b)]);
+          const list = one ? projects.filter((p) => p.id === one)
+            : projects.filter((p) => shown === 'all' || phase(p) === shown).sort((a, b) => ORDER[phase(a)] - ORDER[phase(b)]);
           return (
           <>
-            {projects.length > 0 && (
+            {one && (
+              <Link to="/projects" className="btn mb-5 min-h-11!"><ArrowLeft size={18} aria-hidden />{tr(`সব প্রকল্প (${projects.length})`, `All projects (${projects.length})`)}</Link>
+            )}
+            {!one && projects.length > 0 && (
               <Tabs
                 value={shown} onChange={(v) => setParams(v === 'all' ? {} : { show: v }, { replace: true })}
                 tabs={[['all', tr(`সব (${projects.length})`, `All (${projects.length})`)],
@@ -62,7 +68,7 @@ export default function Projects() {
               />
             )}
             {list.length === 0 && <Empty>{projects.length ? tr('এই ভাগে কোনো প্রকল্প নেই।', 'No projects here.') : tr('দেখার মতো কোনো প্রকল্প নেই।', 'There are no projects to show.')}</Empty>}
-            <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className={one ? 'max-w-3xl' : 'grid items-start gap-5 lg:grid-cols-2'}>
               {list.map((p) => {
                 const mine = photos.filter((f) => f.ref_id === p.id);
                 const now = phase(p);
@@ -78,7 +84,7 @@ export default function Projects() {
                     )}
                   >
                     <div className="space-y-3 text-sm">
-                      <Photo id={mine[0]?.id ?? null} alt={both(p.name, p.name_en)} className="aspect-16/9 w-full rounded-xl" />
+                      <Photo id={mine.at(-1)?.id ?? null} alt={both(p.name, p.name_en)} className="aspect-16/9 w-full rounded-xl" />
                       <p className="whitespace-pre-line">{both(p.description, p.description_en) || '—'}</p>
                       <PublicProgress progress={progress.find((x) => x.project_id === p.id)} />
                       {info?.filter((x) => x.project.id === p.id).map((x) => <ProjectActions key={p.id} info={x} />)}

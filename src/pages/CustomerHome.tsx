@@ -4,16 +4,16 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight, Building, Calculator, Check, ChevronDown, FileText, KeyRound, Mail, MapPin, Phone, Wallet, type LucideIcon,
 } from 'lucide-react';
-// Photo of Dhaka by fsaleheen, CC0. See the README.
-import city from '../assets/dhaka-city.webp';
+import { bannerProjects, HomeBanner } from '../components/HomeBanner';
 import { PublicProgress } from '../components/build';
 import MyRequests from '../components/MyRequests';
-import { isStarted, NewProject, ProjectActions, useProjects, type ProjectInfo } from '../components/projects';
+import { ProjectActions, useProjects, type ProjectInfo } from '../components/projects';
 import { Photo } from '../components/photo';
 import { Badge, Card, Empty, Ready } from '../components/ui';
 import { useApp, useData, sharedRead } from '../context/App';
 import { useCompany } from '../lib/company';
-import { canOpen, iconOf, useSite, useSiteImage } from '../lib/site';
+import { useRemembered } from '../lib/remember';
+import { canOpen, iconOf, useSite } from '../lib/site';
 import { formatDate, formatMoney, formatNumber, today } from '../lib/format';
 import type { Application, Due, Stage } from '../lib/models';
 import type { Agreement, Flat, FlatRequest } from '../lib/property';
@@ -25,19 +25,11 @@ export default function CustomerHome({ work, buying = true }: { work: ReactNode;
   const { tr } = useApp();
   const list = useProjects();
   const projects = list.data;
-  const newest = isStarted(projects?.[0]) ? projects![0] : null;
+  // Projects being built or just opened take turns in the band at the top, so they are not repeated in the list below.
+  const inBanner = projects ? bannerProjects(projects) : undefined;
   return (
     <>
-      {/* The newest project that has started comes first. Without one, the welcome section is shown.
-          While the projects load, an empty band of the same size keeps the welcome section from flashing first. */}
-      {projects === undefined && !list.error
-        ? (
-          <section className="relative isolate min-h-[22rem] overflow-hidden bg-night" aria-busy="true">
-            <img src={city} alt="" className="absolute inset-0 -z-20 size-full object-cover" />
-            <div className="absolute inset-0 -z-10 bg-linear-to-r from-night via-night/85 to-night/35" />
-          </section>
-        )
-        : newest ? <NewProject info={newest} /> : <Hero />}
+      <HomeBanner projects={inBanner} />
       {buying && <div className={`${wrap} relative z-10 -mt-10`}><MySummary /></div>}
       <div className={`${wrap} space-y-14 py-10 sm:py-14`}>
         {buying && <Choices />}
@@ -50,9 +42,9 @@ export default function CustomerHome({ work, buying = true }: { work: ReactNode;
             </div>
           </section>
         )}
-        <div className="space-y-5 empty:hidden">{work}</div>
+        <div className={buying ? 'grid items-start gap-5 empty:hidden lg:grid-cols-2' : 'space-y-5 empty:hidden'}>{work}</div>
+        <PublishedProjects projects={(projects ?? []).filter((x) => !inBanner?.includes(x)).slice(0, 3)} />
         {buying && <FlatsForSale />}
-        <PublishedProjects projects={(projects ?? []).filter((x) => x !== newest).slice(0, 3)} />
         {buying && <Services />}
       </div>
       {buying && <HowItWorks />}
@@ -61,27 +53,29 @@ export default function CustomerHome({ work, buying = true }: { work: ReactNode;
   );
 }
 
+const CHOICE_PAGES = ['/flats', '/applications', '/estimates/new', '/estimates', '/payments'];
+
 /** Each thing a user can start here. */
 function Choices() {
   const { me, tr } = useApp();
-  const counts = useData('home-counts', async (b) => {
+  const counts = useRemembered(`counts|${me!.id}`, useData('home-counts', async (b) => {
     const flats = await sharedRead(b, 'list_flats', () => b.rpc<Flat[]>('list_flats'));
     return { sale: flats.filter((f) => f.can_buy).length, rent: flats.filter((f) => f.can_rent).length };
-  }).data;
+  }).data);
   const found = (n: number | undefined) => (n === undefined ? '' : n ? tr(`এখন ${n}টি আছে`, `${n} listed now`) : tr('এখন নেই', 'None right now'));
+  // Every action is a card of the same size, so the row has no gaps.
   const items = ([
     [Building, tr('ফ্ল্যাট কিনুন', 'Buy a flat'), tr('পছন্দের ফ্ল্যাট কেনার আবেদন করুন।', 'Apply to buy the flat you like.'), '/flats?show=sale', found(counts?.sale)],
+    [KeyRound, tr('ফ্ল্যাট ভাড়া নিন', 'Rent a flat'), tr('খালি ফ্ল্যাট বা দোকান ভাড়ার আবেদন করুন।', 'Apply to rent an empty flat or shop.'), '/flats?show=rent', found(counts?.rent)],
     [FileText, tr('জমি বিক্রির আবেদন', 'Apply to sell land'), tr('জমির তথ্য ও কাগজ দিন, আমাদের টিম যাচাই করবে।', 'Add your land’s details and papers for our team to check.'), '/applications', ''],
+    [Calculator, tr('ভবনের এস্টিমেট', 'Building estimate'), tr('মালামাল, শ্রমিক ও খরচের আনুমানিক হিসাব।', 'A rough count of materials, labour and cost.'), '/estimates/new', ''],
+    [Wallet, tr('পেমেন্ট করুন', 'Make a payment'), tr('বাকি টাকা দিন, রসিদ দেখুন।', 'Pay what is due and see your receipts.'), '/payments', ''],
   ] as [LucideIcon, string, string, string, string][]).filter((x) => canOpen(x[3].split('?')[0], me!));
-  const more = ([
-    [KeyRound, tr('ফ্ল্যাট ভাড়া নিন', 'Rent a flat'), '/flats?show=rent'],
-    [Calculator, tr('ভবনের এস্টিমেট', 'Building estimate'), '/estimates/new'],
-    [Wallet, tr('পেমেন্ট করুন', 'Make a payment'), '/payments'],
-  ] as [LucideIcon, string, string][]).filter((x) => canOpen(x[2].split('?')[0], me!));
+  const cols = items.length >= 5 ? 'lg:grid-cols-5' : items.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3';
   return (
     <section aria-labelledby="choices">
       <Title id="choices" title={tr('আপনি কী করতে চান?', 'What would you like to do?')} text={tr('প্রতিটি আলাদা আবেদন, যেটি দরকার সেটিই করুন।', 'Each one is a separate application, so choose only what you need.')} />
-      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className={`grid grid-cols-2 gap-3 sm:gap-4 ${cols}`}>
         {items.map(([Icon, name, text, to, count]) => (
           <li key={to}>
             <Link to={to} className="card group flex h-full flex-col gap-3 hover:border-accent hover:shadow-md">
@@ -89,15 +83,12 @@ function Choices() {
                 <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-night text-gold"><Icon size={23} aria-hidden /></span>
                 {count && <span className="text-xs font-medium text-muted">{count}</span>}
               </span>
-              <span className="min-w-0"><b className="block text-lg font-semibold group-hover:text-accent">{name}</b><span className="mt-1 block text-sm text-muted">{text}</span></span>
+              <span className="min-w-0"><b className="block font-semibold group-hover:text-accent sm:text-lg">{name}</b><span className="mt-1 hidden text-sm text-muted sm:block">{text}</span></span>
               <span className="mt-auto inline-flex items-center gap-1.5 text-sm font-semibold text-accent">{tr('শুরু করুন', 'Start')}<ArrowRight size={16} className="transition-transform group-hover:translate-x-1" aria-hidden /></span>
             </Link>
           </li>
         ))}
       </ul>
-      <nav aria-label={tr('আরও কাজ', 'More actions')} className="mt-4 flex flex-wrap gap-2.5">
-        {more.map(([Icon, name, to]) => <Link key={to} to={to} className="btn min-h-11!"><Icon size={18} aria-hidden />{name}</Link>)}
-      </nav>
     </section>
   );
 }
@@ -144,24 +135,6 @@ function Title({ id, title, text, to }: { id?: string; title: string; text?: str
   );
 }
 
-function Hero() {
-  const { me, tr, typed } = useApp();
-  const name = typed(me!.full_name);
-  const hero = useSite().text('hero');
-  const photo = useSiteImage('home_photo', city);
-  return (
-    <section className="on-night relative isolate overflow-hidden bg-night text-white">
-      {photo.src && <img src={photo.src} alt="" className="absolute inset-0 -z-20 size-full object-cover" />}
-      <div className="absolute inset-0 -z-10 bg-linear-to-r from-night via-night/80 to-night/25" />
-      <div className={`${wrap} pt-14 pb-24 sm:pt-20 sm:pb-28`}>
-        <p className="font-semibold text-gold">{name ? tr(`স্বাগতম, ${name}`, `Welcome, ${name}`) : tr('স্বাগতম', 'Welcome')}</p>
-        <h1 className="mt-3 max-w-2xl text-3xl leading-snug font-bold sm:text-5xl sm:leading-tight">{hero.title}</h1>
-        <p className="mt-4 max-w-xl text-white/90">{hero.body}</p>
-      </div>
-    </section>
-  );
-}
-
 /** What the user owns, has applied for and still has to pay. */
 function MySummary() {
   const { me, tr } = useApp();
@@ -180,7 +153,7 @@ function MySummary() {
       balance: open.reduce((a, d) => a + d.balance, 0), next: open[0]?.due_date ?? null,
     };
   });
-  const s = result.data;
+  const s = useRemembered(`summary|${me!.id}`, result.data);
   const late = Boolean(s?.next && s.next < today());
   const items: [LucideIcon, string, string, string, string][] = [
     [Building, tr('আমার ফ্ল্যাট', 'My flats'), s ? String(s.homes) : '—', tr('কেনা ও ভাড়ার চালু চুক্তি', 'Active purchase and rent agreements'), '/property'],
@@ -245,12 +218,13 @@ function NextSteps() {
 function Services() {
   const { me } = useApp();
   const site = useSite();
-  const items = site.list('service').filter((x) => canOpen(x.link, me!));
+  // A box that opens a page already offered under "What would you like to do?" is not shown twice.
+  const items = site.list('service').filter((x) => canOpen(x.link, me!) && !CHOICE_PAGES.includes(x.link));
   if (!items.length) return null;
   return (
     <section>
       <Title title={site.text('services').title} text={site.text('services').body} />
-      <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className={`grid gap-5 sm:grid-cols-2 ${items.length % 3 === 0 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
         {items.map((x) => {
           const Icon = iconOf(x.icon);
           return (
@@ -306,8 +280,8 @@ function PublishedProjects({ projects }: { projects: ProjectInfo[] }) {
         {projects.map((info) => {
           const p = info.project;
           return (
-            <li key={p.id} className="card flex flex-col overflow-hidden p-0!">
-              <Photo id={info.photo} alt={lang === 'bn' ? p.name : p.name_en} className="aspect-16/10 w-full" />
+            <li key={p.id} className={`card flex flex-col overflow-hidden p-0! ${projects.length === 1 ? 'sm:col-span-2 sm:flex-row lg:col-span-3' : ''}`}>
+              <Photo id={info.photo} alt={lang === 'bn' ? p.name : p.name_en} className={`aspect-16/10 w-full ${projects.length === 1 ? 'sm:w-2/5 sm:shrink-0' : ''}`} />
               <div className="flex flex-1 flex-col gap-4 p-5">
                 <div>
                   <h3 className="font-semibold">{lang === 'bn' ? p.name : p.name_en}</h3>

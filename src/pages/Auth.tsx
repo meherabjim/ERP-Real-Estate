@@ -90,7 +90,7 @@ export default function AuthPage({ setup }: { setup: SetupStatus | null }) {
   };
   return (
     <AuthFrame>
-      <div className="rounded-3xl border border-line bg-surface p-6 shadow-xl shadow-night/5 sm:p-8">
+      <div>
         <div className="mb-6">
           <h2 className="text-3xl font-bold tracking-tight">{heading[tab][0]}</h2>
           <p className="mt-1.5 text-muted">{heading[tab][1]}</p>
@@ -360,7 +360,7 @@ export function ConsentPage() {
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
   return (
     <AuthFrame>
-      <div className="card space-y-4">
+      <div className="space-y-4">
         <h2 className="font-semibold">{tr('শুরু করার আগে পড়ুন ও সম্মতি দিন', 'Please read and agree before you start')}</h2>
         <Ready result={legal}>
           {(docs) => (

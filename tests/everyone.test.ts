@@ -116,7 +116,7 @@ describe('the website’s words', () => {
       if (r.link) expect(Object.keys(LINKS), r.key).toContain(r.link);
     }
     // Every heading the pages ask for exists, so no page can show an empty heading.
-    const code = ['pages/CustomerHome.tsx', 'components/AuthFrame.tsx'].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('');
+    const code = ['pages/CustomerHome.tsx', 'components/HomeBanner.tsx', 'components/AuthFrame.tsx'].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('');
     const used = new Set([...code.matchAll(/\.text\('([a-z_]+)'\)/g)].map((m) => m[1]));
     expect([...used].sort()).toEqual(rows.filter((r) => r.section === 'page_text').map((r) => r.key).sort());
   });

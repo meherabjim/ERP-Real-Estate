@@ -39,7 +39,6 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
     ['/applications', staff ? tr('জমির আবেদন', 'Land applications') : tr('জমি বিক্রি', 'Sell land'), user.modules.includes('land')],
     ['/construction', tr('নির্মাণ', 'Construction'), staff && user.modules.includes('construction')],
     ['/estimates', tr('এস্টিমেট', 'Estimates'), user.modules.includes('construction')],
-    ['/soil', tr('মাটির রিপোর্ট', 'Soil reports'), user.modules.includes('construction')],
   ] as [string, string, boolean][]).filter((l) => l[2]);
   const mine: [string, string][] = [
     // Staff cannot buy, so they have nothing of their own to list.

@@ -8,6 +8,7 @@ import { forgetStoredDrafts } from '../lib/memory';
 import type { Note } from '../lib/models';
 import { useSiteImage } from '../lib/site';
 import { IconButton } from './ui';
+import { forgetRemembered } from '../lib/remember';
 
 export function Brand({ light = false }: { light?: boolean }) {
   const company = useCompany();
@@ -35,6 +36,7 @@ export function useLogOut() {
     try {
       await backend.signOut();
       forgetStoredDrafts(); // unsaved estimates kept in this browser
+      forgetRemembered(); // what the dashboard showed last time
       navigate('/', { replace: true }); // the next person should not start on this person's page
     } catch (e) {
       notify(explain(e), 'bad');

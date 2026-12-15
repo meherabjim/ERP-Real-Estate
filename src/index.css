@@ -156,3 +156,11 @@
   .estimate-report thead { display: table-header-group; }
   .estimate-report tfoot { display: table-row-group; } /* so a total is printed once, at the end */
 }
+
+/* In the dashboard band the old project slides out to the left and the new one slides in from the right. */
+@keyframes slide-in { from { opacity: 0; transform: translateX(56px); } to { opacity: 1; transform: none; } }
+@keyframes slide-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-56px); } }
+.slide-in { animation: slide-in 0.8s cubic-bezier(0.22, 0.8, 0.24, 1) 0.4s both; } /* starts once the old one is nearly gone */
+.slide-in.slide-late { animation-delay: 0.55s; }
+.slide-out { animation: slide-out 0.45s cubic-bezier(0.2, 0, 0.4, 1) both; } /* quick to fade, so the two never mix */
+@media (prefers-reduced-motion: reduce) { .slide-in, .slide-out { animation: none; } }

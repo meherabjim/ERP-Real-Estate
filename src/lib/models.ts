@@ -89,7 +89,7 @@ export interface Visit {
 export interface Project {
   id: string; code: string; name: string; location: string; description: string;
   name_en: string; location_en: string; description_en: string; latitude: number | null;
-  longitude: number | null; published: boolean;
+  longitude: number | null; published: boolean; published_at?: string | null;
 }
 export interface Member { id: string; project_id: string; relation: string; note_bn: string; note_en: string }
 export interface Due extends Labelled {
