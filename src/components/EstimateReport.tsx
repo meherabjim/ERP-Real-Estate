@@ -31,7 +31,7 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   );
 }
 
-export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, partOptions = {}, guide, roomPlan = null }: {
+export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, partOptions = {}, guide, roomPlan = null, soilWarnings = [] }: {
   title: string; refNo: string; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
@@ -42,6 +42,8 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
   partOptions?: PartOptions;
   /** The rooms that fit, when some asked for do not (space.ts). */
   roomPlan?: [string, string] | null;
+  /** What the soil report should warn about (soil/design.ts soilFlags). */
+  soilWarnings?: [string, string][];
 }) {
   const { tr, lang } = useApp();
   const company = useCompany();
@@ -150,6 +152,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         {farText(inputs)?.high && <p className="font-semibold text-bad">{tr(...farText(inputs)!.text)}</p>}
         {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
         {[...serviceWarnings(inputs), ...wallWarnings(inputs)].map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
+        {soilWarnings.map((w) => <p key={w[1]} className="font-semibold text-bad">{tr(w[0], w[1])}</p>)}
         {source === 'none' && (
           <p className="font-semibold text-bad">{tr('মোট খরচ অসম্পূর্ণ: কোনো ফাউন্ডেশন ধরা যায়নি, কারণ ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।', 'The total is incomplete: no foundation could be counted, as even assumed piles do not fit under the building. A soil report and an engineer’s design are needed. The flat and floor shares leave it out too.')}</p>
         )}

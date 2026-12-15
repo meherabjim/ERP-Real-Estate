@@ -6,8 +6,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Building, ChartColumn, ClipboardList, FolderKanban, House, Landmark, Layers, Ruler, Copy, FileSpreadsheet, Printer, RefreshCw, RotateCcw, Save, SlidersHorizontal, Upload, FileText, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import {
-  bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, syncDepths, wallFromRooms, type CostPart, type Inputs, type PartOptions,
+  bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, STRIP, syncDepths, wallFromRooms, type CostPart, type Inputs, type PartOptions,
 } from '../estimator/calc';
+import { FOOTING } from '../estimator/piling';
+import { bearingAt, pileChoicesFrom, soilFlags } from '../soil/design';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
 import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, unitName, type InputField } from '../estimator/fields';
 import { checkInputs, coverageText, farText, landText, parseInputs, plotMisfitText, same, type DefaultRow } from '../estimator/inputs';
@@ -132,10 +134,13 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
 
   // The pile design signed at step 6 of the project, if the user can see it.
   const design = useData(project ? `structure-${project}` : null, async (b) => (await b.select<GateSign>('build_gate_signs', { eq: { project_id: project, gate: 'structure' } }))[0]?.design ?? null).data ?? null;
-  // The soil report's capacity for every bored pile size it covers: the same sizes as before a report.
+  // The soil report's capacity for every bored pile size it covers that reaches the pile bearing layer (soil/design.ts):
+  // the usual sizes, without the lengths that stop above that layer. With no such layer, all the usual sizes.
   const plan = useData(soil ? `soil-plan-${soil}` : null, async (b) => {
-    const capacities = await loadCapacities(b, soil, 'bored', PILE_CHOICES);
-    return PILE_CHOICES.map((s, n) => ({ ...s, capacity: capacities[n] }));
+    const doc = (await b.rpc<{ doc: SoilDoc }>('soil_report_data', { p_report: soil }))?.doc;
+    const sizes = doc ? pileChoicesFrom(doc).choices : PILE_CHOICES;
+    const capacities = await loadCapacities(b, soil, 'bored', sizes);
+    return sizes.map((s, n) => ({ ...s, capacity: capacities[n] }));
   });
   // The foundation is worked out every time, the way an engineer sizes a building first, so 1 floor and 10 floors each
   // get their own piles, caps and columns: the lowest-cost bored pile size with the soil report's capacity. Without a
@@ -174,14 +179,22 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const soilDoc = useData(soil ? `soil-doc-${soil}` : null, (b) => b.rpc<{ doc: SoilDoc }>('soil_report_data', { p_report: soil }));
   const clayFactor = Number(entered.clayBearingFactor) || 6;
   const shallow = useMemo(() => (soilDoc.data?.doc ? shallowSoil(soilDoc.data.doc.boreholes, clayFactor) : null), [soilDoc.data, clayFactor]);
+  // At footing level a strength test (UCS) of the clay can give less than the SPT: then the lower is used.
+  const tested = useMemo(() => {
+    const b = soilDoc.data?.doc ? bearingAt(soilDoc.data.doc, FOOTING.depth, clayFactor) : null;
+    return b && b.method === 'ucs' && shallow && b.bearing < shallow.bearing ? b : null;
+  }, [soilDoc.data, clayFactor, shallow]);
+  // The bearing at a load-bearing wall's strip footing, and what the report should warn about.
+  const stripSoil = useMemo(() => (soilDoc.data?.doc ? bearingAt(soilDoc.data.doc, STRIP.dig, clayFactor) : null), [soilDoc.data, clayFactor]);
+  const flags = useMemo(() => (soilDoc.data?.doc ? soilFlags(soilDoc.data.doc) : []), [soilDoc.data]);
   // The report's bearing capacity is used unless the user entered their own.
   const ownBearing = !same(parsed.soilBearing, defaults.soilBearing?.value);
   // The foundation and where it comes from (design.ts chooseFoundation): the signed design, piles from the report,
   // footings, a raft, piles on the assumed soil friction, or none when even those do not fit.
   const choice = useMemo(() => {
-    const ground = shallow && !ownBearing ? { ...fitted, soilBearing: shallow.bearing } : fitted;
-    return chooseFoundation(ground, { plan: pilePlan, soil: shallow, report: Boolean(soil), design: useDesign });
-  }, [useDesign, fitted, shallow, ownBearing, pilePlan, soil]);
+    const ground = shallow && !ownBearing ? { ...fitted, soilBearing: tested?.bearing ?? shallow.bearing } : fitted;
+    return chooseFoundation(ground, { plan: pilePlan, soil: shallow, report: Boolean(soil), design: useDesign, strip: stripSoil });
+  }, [useDesign, fitted, shallow, tested, ownBearing, pilePlan, soil, stripSoil]);
   const inputs = choice.inputs;
   const source = choice.source;
   // The piles in use, from the report or on the assumed friction.
@@ -349,7 +362,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <>
     <EstimateReport
       title={printedPart === 'building' ? (part === 'start' ? `${tr(PART_NAMES.start[0], PART_NAMES.start[1])} · ${shownTitle}` : shownTitle) : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} valid={valid} inputs={inputs} result={result}
-      capacity={capacity} part={printedPart} built={built} partOptions={partOptions} roomPlan={roomPlan}
+      capacity={capacity} part={printedPart} built={built} partOptions={partOptions} roomPlan={roomPlan} soilWarnings={flags.map((f) => f.text)}
       guide={{ perPileKn: useDesign ? null : perPileKn, fromReport: source === 'report', soil: soilFacts, loadTest: useDesign ? null : loadTest, sizeWhy: useDesign || !planned?.tooMany ? null : pileSizeWhy(planned.tooMany, planned.patch) }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
@@ -458,8 +471,12 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                       {shallow && <> {tr(
                         `মাটির রিপোর্টের SPT থেকে ভারবহন ক্ষমতা: ${shallow.borehole}, ${Number(shallow.depth.toFixed(1))} মিটারে ${shallow.soil === 'sand' ? 'বালি' : shallow.soil === 'silt' ? 'পলি' : 'কাদা'}, ${shallow.factor} × N ${shallow.n} = ${shallow.bearing} কিলোনিউটন/বর্গমিটার${ownBearing ? `; আপনার দেওয়া ${formatNumber(Number(inputs.soilBearing))} ব্যবহার হচ্ছে` : ''}।`,
                         `Bearing capacity from the soil report's SPT: ${shallow.borehole}, ${shallow.soil} at ${Number(shallow.depth.toFixed(1))} m, ${shallow.factor} × N ${shallow.n} = ${shallow.bearing} kN/m²${ownBearing ? `; the ${formatNumber(Number(inputs.soilBearing))} you entered is used` : ''}.`)}</>}
+                      {tested && !ownBearing && <> {tr(
+                        `${tested.borehole}-এ ${Number(tested.depth.toFixed(1))} মিটারে কাদার চাপশক্তি পরীক্ষায় ${formatNumber(tested.qu ?? 0)} কিলোপ্যাসকেল, তা থেকে মাটি নেয় ${tested.bearing} কিলোনিউটন/বর্গমিটার; কম বলে এটিই ধরা হয়েছে।`,
+                        `A strength test of the clay in ${tested.borehole} at ${Number(tested.depth.toFixed(1))} m gives ${formatNumber(tested.qu ?? 0)} kPa, so the soil carries ${tested.bearing} kN/m²; it is lower, so it is used.`)}</>}
                     </Notice>
                   )}
+                  {flags.map((f) => <Notice key={f.id} tone={f.level === 'serious' ? 'bad' : 'warn'} className="mt-4">{tr(f.text[0], f.text[1])}</Notice>)}
                   {design && (
                     <Notice tone={useDesign && designMatches ? 'good' : 'warn'} className="mt-4">
                       {tr(`প্রকল্পের কাঠামোর নকশা (6 নম্বর ধাপে সই করা): ${design.pile_count}টি ${design.pile_type === 'bored' ? 'বোরড' : 'প্রিকাস্ট'} পাইল, ব্যাস ${design.diameter_m} মিটার, দৈর্ঘ্য ${design.length_m} মিটার। লোড টেস্ট ${design.load_test === 'required' ? 'লাগবে' : 'লাগবে না'}।`,

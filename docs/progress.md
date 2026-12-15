@@ -239,3 +239,45 @@ database. Each step ends with the full test suite and one local commit. Items wa
 - **[DECIDE]:**
   - No price for each wiring point (the plan's idea for one small room). It needs a new rate and a minimum that the
     contractor must set, so the average for each sq ft stays. [VERIFY with the contractor]
+
+## Step 8: the soil report drives the design (sections 15.1, 15.2)
+
+- **What changed:**
+  - New `src/soil/design.ts` (pure functions):
+    - `designWater`: the shallowest water level of the logs and the summary page, and whether they differ by over 0.5 m.
+    - `bearingAt(doc, depth)`: the weakest borehole, readings from that depth to 1.5 m below. Sand 10 × N, clay and
+      silt 6 × N (the engineer's factor). A clay strength test (UCS) nearby gives qu × 5.14 / 2 / 3; the lower is used.
+    - `bearingLayer`: where every reading below stays at N 30 or more, in every borehole. The weakest hole decides;
+      the pile tip is 2 m into it.
+    - `pileChoicesFrom` / `pileLengthsFrom`: the usual pile sizes that reach the tip.
+    - `soilFlags`: water above footing level, the water gap, soft top soil, no firm ground, loose sand under water,
+      boreholes that differ by 3 m or more, no bearing layer, a tip deeper than every length, and "the app cannot find
+      a liquefaction (or settlement) check".
+  - Estimate page:
+    - asks the report for pile capacities only for the sizes that reach the tip;
+    - uses the clay strength test at footing level when it gives less than the SPT, with a note;
+    - shows the soil warnings under the foundation, and in the print.
+  - Load-bearing walls: `stripPressure` (concrete, brickwork, the strip, people and finishes, over the strip's
+    bottom). With a report, a strip that the soil cannot carry gets a clear warning: deeper, wider, new sand or short
+    piles, by an engineer.
+- **Files:** new `src/soil/design.ts`; `src/estimator/design.ts`, `src/pages/EstimatePage.tsx`,
+  `src/components/EstimateReport.tsx`.
+- **New migration:** none.
+- **Tests:** new `tests/soil-design.test.ts` (11 tests) on a made-up report shaped like the plan's 15.1 example:
+  - water 1.07 m (BH-4), and the gap to the summary page's 3.05 m;
+  - bearing 6 kN/m² at 1.5 m;
+  - layer from 18.3 m (BH-3), tip 20.3 m, so only 21.3 and 24.4 m piles are asked for;
+  - the warnings;
+  - a 100 sq ft room puts 35–50 kN/m² on the soil and gets the warning on this soil.
+- **Test result:** 584 passed, 3 skipped. Benchmark 523 of 615 (**85.04%**, unchanged).
+- **[DECIDE]:**
+  - Deeper footings are not tried. When footings fail at 1.5 m, the app goes on to a raft or piles as before (dearer,
+    safer). A deeper footing needs a footing depth in the cost, which is not there yet.
+  - A strip footing that the soil cannot carry stays in the cost with a warning. The app does not switch it to piles
+    by itself.
+  - With a clay strength test and the SPT, the lower is used. [VERIFY]
+  - The pile tip goes 2 m into the N 30 layer (the plan's default). The report's own conclusion in the example was
+    19.8 m (1.5 m in), and that length is now left out. [VERIFY with the engineer]
+  - The lengths tried are the app's usual ones that reach the tip, not the lengths in the report's tables.
+  - When there is no layer, or it is deeper than every length, all the usual sizes are kept, with a warning.
+  - The strip check uses the report only, not a bearing typed in by hand.

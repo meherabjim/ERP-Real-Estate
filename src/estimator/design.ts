@@ -11,7 +11,7 @@
  * - at least 2 piles under each column, 3 pile widths apart, and the cap 150 mm past the piles
  * - concrete 25 MPa, steel 420 MPa, 1.5% steel in columns, loads multiplied by 1.4 for the column size
  */
-import { calculateEstimate, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB } from './calc';
+import { calculateEstimate, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB, STRIP } from './calc';
 import { capDetail, capSize, columnGrid, pileRoom, FOOTING, footingDetail, footingSize, pilesPerColumn } from './piling';
 import type { Text } from './fields';
 import { floorLoad, ownWeight, pileValueKn, type Capacity } from './strict';
@@ -139,6 +139,20 @@ export const AUTO_KEYS = [
   'columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete', 'footingLoad', 'pileType', 'pileShape', 'pileDia', 'pileLength',
   'beamLength', 'wallLength', 'autoWall', // from the size of the building and its rooms (space.ts)
 ] as const;
+
+/** Brickwork's weight in kN/m³ for the pressure under a wall footing (the same as strict.ts) [VERIFY]. */
+const BRICK_KN = 18;
+
+/**
+ * The pressure under a load-bearing wall's strip footing, kN/m²: the building's concrete and brickwork, the strip's
+ * own bricks, and the people, furniture and finishes on every floor, over the bottom of the strip. Null without a strip.
+ */
+export function stripPressure(i: Inputs, r: Result = calculateEstimate(i)): number | null {
+  const strip = r.volumes.strip;
+  if (!strip || !(strip.brick > 0)) return null;
+  const area = strip.brick / STRIP.brickHeight;
+  return (ownWeight(r) + strip.brick * BRICK_KN + floorLoad(i, r)) / area;
+}
 
 /** Whether a building this tall can be put on footings without a soil report. */
 export const footingsWithoutReport = (i: Inputs) => (i.buildingFloors ?? i.floors) <= FOOTING.maxFloors;
@@ -304,7 +318,11 @@ export function assumedPiles(i: Inputs): { plan: PilePlan | null; fits: boolean 
  * capacity to use (from the report where it has one). The patch marks assumed piles with pileWithoutTest, so a saved
  * estimate still says so.
  */
-export function chooseFoundation(i: Inputs, o: { plan: PilePlan | null; soil: ShallowSoil | null; report: boolean; design?: boolean }): FoundationChoice {
+export function chooseFoundation(i: Inputs, o: {
+  plan: PilePlan | null; soil: ShallowSoil | null; report: boolean; design?: boolean;
+  /** The soil report's bearing capacity at the strip footing's depth (soil/design.ts bearingAt), for load-bearing walls. */
+  strip?: { bearing: number; borehole: string; depth: number } | null;
+}): FoundationChoice {
   if (o.design) {
     return { kind: 'pile', source: 'design', plan: null, patch: { pileWithoutTest: false }, inputs: { ...i, pileWithoutTest: false }, why: tx('প্রকল্পের সই করা কাঠামোর নকশা অনুযায়ী পাইল।', 'Piles from the project’s signed structural design.'), warn: null };
   }
@@ -317,7 +335,7 @@ export function chooseFoundation(i: Inputs, o: { plan: PilePlan | null; soil: Sh
       kind: 'strip', source: 'strip', plan: null, patch, inputs: { ...i, ...patch },
       why: chosen ? tx('আপনি ভারবাহী ইটের দেয়াল বেছে নিয়েছেন: দেয়ালের নিচে ইটের ধাপ ফুটিং, কলাম-বিম নেই।', 'You chose load-bearing brick walls: a stepped brick footing under the walls, no columns or beams.')
         : tx(`ছোট কাজ (${SMALL_JOB.floors} তলা ও ${SMALL_JOB.sqft} বর্গফুট পর্যন্ত): ভারবাহী ইটের দেয়াল, নিচে ইটের ধাপ ফুটিং, কলাম-বিম নেই।`, `A small job (up to ${SMALL_JOB.floors} floors and ${SMALL_JOB.sqft} sq ft): load-bearing brick walls on a stepped brick footing, no columns or beams.`),
-      warn: tx('ভারবাহী দেয়ালের ছাদ ও ফুটিং প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Check the roof and the footing of load-bearing walls with an engineer.'),
+      warn: stripWarn(i, patch, o.strip ?? null),
     };
   }
   const ff = foundationFloorsOf(i);
@@ -386,6 +404,21 @@ export function chooseFoundation(i: Inputs, o: { plan: PilePlan | null; soil: Sh
   }
   const why = tx(`পাইল, কারণ ${because.bn}।`, `Piles, because ${because.en}.`);
   return o.plan ? fromReport(why) : guessed(why);
+}
+
+/**
+ * The warning for a strip footing. With the soil report's bearing at the strip's depth, the pressure under the strip is
+ * checked against it: when the soil cannot carry it, the strip stays in the cost (an engineer must choose deeper,
+ * wider, new sand or short piles) and the warning says so [DECIDE: kept, with a warning].
+ */
+function stripWarn(i: Inputs, patch: Inputs, soil: { bearing: number; borehole: string; depth: number } | null): Text {
+  const usual = tx('ভারবাহী দেয়ালের ছাদ ও ফুটিং প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Check the roof and the footing of load-bearing walls with an engineer.');
+  const p = soil ? stripPressure({ ...i, ...patch }) : null;
+  if (!soil || p === null || p <= soil.bearing) return usual;
+  const n = (x: number) => String(Math.round(x));
+  const at = String(Number(soil.depth.toFixed(2)));
+  return tx(`দেয়ালের ফুটিংয়ের নিচে চাপ প্রায় ${n(p)} কিলোনিউটন/বর্গমিটার, কিন্তু মাটির রিপোর্ট অনুযায়ী ${soil.borehole}-এ ${at} মিটারে মাটি নেয় মাত্র ${n(soil.bearing)}। এই মাটিতে এই ফুটিং চলবে না: আরও গভীরে বা চওড়া করে, নরম মাটি সরিয়ে বালি দিয়ে, বা ছোট পাইলে। প্রকৌশলীকে দিয়ে নকশা করান; এই খরচ সাধারণ ফুটিংয়ের।`,
+    `The pressure under the wall footing is about ${n(p)} kN/m², but the soil report says the soil in ${soil.borehole} at ${at} m carries only ${n(soil.bearing)}. This footing will not do on this soil: go deeper or wider, replace the soft soil with sand, or use short piles. Have an engineer design it; this cost is for the usual footing.`);
 }
 
 /**
