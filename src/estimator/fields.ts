@@ -243,8 +243,10 @@ export const SECTIONS: Section[] = [
         ['এক তলার সব দেয়ালের দৈর্ঘ্যের যোগফল; কলামের ভেতরের অংশ ধরবেন না। ভুল হলে ইট ও প্লাস্টারের হিসাব ভুল হবে।', 'Sum of all wall lengths on one floor; leave out the parts inside columns. If wrong, bricks and plaster are wrong.']),
       f('wallHeight', 3, 2, 6, 'm', 'architect', ['দেয়ালের উচ্চতা', 'Wall height'],
         ['গাঁথনির উচ্চতা। অ্যাপ স্ল্যাবের নিচ পর্যন্তই ধরে। বেশি ধরলে ইট ও প্লাস্টার বেশি আসবে।', 'Height of the brickwork on one floor. The app stops at the underside of the slab. If too high, bricks and plaster come out too high.']),
-      f('wallThickness', 0.127, 0.075, 0.4, 'm', 'architect', ['দেয়ালের পুরুত্ব', 'Wall thickness'],
-        ['0.127 মি. = 5 ইঞ্চি দেয়াল। বাইরের দেয়াল 10 ইঞ্চি হলে সেখানে ইট প্রায় দ্বিগুণ লাগবে।', '0.127 m is a 5-inch wall. A 10-inch outer wall needs about twice the bricks.']),
+      f('wallThickness', 0.127, 0.075, 0.4, 'm', 'architect', ['ভেতরের দেয়ালের পুরুত্ব', 'Inner wall thickness'],
+        ['ঘর, বাথরুম ও ফ্ল্যাটের মাঝের দেয়াল। 0.127 মি. = 5 ইঞ্চি দেয়াল।', 'Walls between rooms, washrooms and flats. 0.127 m is a 5-inch wall.']),
+      f('outerWallThickness', 0.25, 0.075, 0.4, 'm', 'architect', ['বাইরের দেয়ালের পুরুত্ব', 'Outer wall thickness'],
+        ['ভবনের চারপাশের দেয়াল। 0.25 মি. = 10 ইঞ্চি দেয়াল, এতে 5 ইঞ্চির প্রায় দ্বিগুণ ইট লাগে। অনেক নতুন ভবনে বাইরেও 5 ইঞ্চি দেয়াল হয়; নকশা দেখে দিন।', 'The walls round the building. 0.25 m is a 10-inch wall, with about twice the bricks of a 5-inch one. Many new buildings use 5-inch outer walls too, so check the drawings.'], ASSUMED),
       f('openingArea', null, 0, 5000, 'm²', 'architect', ['প্রতি তলায় দরজা-জানালার মোট আয়তন', 'Door and window area per floor'],
         ['এই জায়গা ইট ও প্লাস্টার থেকে বাদ যায়। ফাঁকা থাকলে ঘরের সংখ্যা থেকে অনুমান করা হয় (2টি ফ্ল্যাট, 3টি শোবার ঘরে প্রতি তলায় প্রায় 58 বর্গমিটার)। স্থপতির আসল মান দিন।', 'This area is taken off the bricks and plaster. While it is empty, it is assumed from the rooms (about 58 m² a floor for 2 flats with 3 bedrooms). Enter the architect’s real value.'], { optional: true }),
       f('wallUnderBeam', null, 0, 5000, 'm', 'architect', ['প্রতি তলায় বিমের নিচের দেয়াল', 'Length of wall under beams per floor'],
@@ -403,8 +405,8 @@ SECTIONS.push({
       ['ভেতরে ও বাইরের দেয়াল আর ছাদের নিচে রং। ফিনিশিং চালু থাকলে কাজ করে।', 'Paint on the walls inside and out and on the ceilings. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
     f('withDoors', true, 0, 0, '', 'architect', ['দরজা-জানালা ধরুন', 'Include doors and windows'],
       ['সব দরজা ও জানালা। ফিনিশিং চালু থাকলে কাজ করে।', 'All doors and windows. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
-    f('withTiles', true, 0, 0, '', 'architect', ['টাইলস ধরুন', 'Include tiles'],
-      ['মেঝে, বাথরুম ও রান্নাঘরের দেয়ালের টাইলস। ফিনিশিং চালু থাকলে কাজ করে।', 'Tiles on the floors and the washroom and kitchen walls. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
+    f('withTiles', false, 0, 0, '', 'architect', ['টাইলস ধরুন', 'Include tiles'],
+      ['মেঝে, বাথরুম ও রান্নাঘরের দেয়ালের টাইলস। টাইলস দেওয়া দেয়ালে প্লাস্টার ধরা হয় না। টাইলস না ধরলে মেঝে সাধারণ সিমেন্টের (নেট ফিনিশ)।', 'Tiles on the floors and the washroom and kitchen walls. Tiled walls get no plaster. Without tiles the floors get a plain cement finish.'], { type: 'checkbox', noConfirm: true }),
     f('withEarthwork', true, 0, 0, '', 'contractor', ['ভিতের মাটি কাটা ধরুন', 'Include excavation for the foundation'],
       ['ভিত, গ্রেড বিম ও মেঝের নিচের স্তরের জন্য মাটি কাটা।', 'Digging for the foundation, the grade beams and the layers under the floor.'], { type: 'checkbox', noConfirm: true }),
     f('withFilling', false, 0, 0, '', 'contractor', ['নিচতলার মেঝের নিচে বালি ভরাট ধরুন', 'Include sand filling under the ground floor'],
@@ -468,9 +470,9 @@ SECTIONS.push({
  */
 export const PRICE_OF: Record<string, string[]> = {
   withLift: ['rateLift'], withGenerator: ['rateGenerator'], withElectrical: ['rateElectrical'],
-  withWater: ['ratePlumbing', 'rateWaterTank', 'rateSeptic'], withFinishes: ['withPaint', 'ratePaint', 'withDoors', 'rateDoors', 'withTiles', 'rateTiles'],
+  withWater: ['ratePlumbing', 'rateWaterTank', 'rateSeptic'], withFinishes: ['withPaint', 'ratePaint', 'withDoors', 'rateDoors'], withTiles: ['rateTiles'],
   withBoundary: ['rateBoundary'], withSubstation: ['rateSubstation'], withFire: ['rateFire'], pileLoadTest: ['rateLoadTest'],
-  groundUse: ['groundUnits'], withEarthwork: ['fillDepth', 'rateEarthwork', 'rateFilling'], withShuttering: ['rateShuttering'], withRoof: ['rateRoof'],
+  groundUse: ['groundUnits'], withEarthwork: ['rateEarthwork'], withFilling: ['fillDepth', 'rateFilling'], withShuttering: ['rateShuttering'], withRoof: ['rateRoof'],
   withCarting: ['rateCarting'], withFees: ['feesAmount'], withPileHead: ['ratePileHead'], withIntegrity: ['rateIntegrity'],
 };
 export const NEAR_SWITCH = new Set(Object.values(PRICE_OF).flat());

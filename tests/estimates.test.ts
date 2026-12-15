@@ -56,7 +56,8 @@ describe('calculations', () => {
     expect(r.volumes.concrete.beam).toBeCloseTo(14.95, 6);
     expect(r.volumes.concreteTotal).toBeCloseTo(127.344, 3);
     expect(r.volumes.wall).toBeCloseTo(54.76875, 6);
-    expect(r.volumes.plasterArea).toBeCloseTo(862.5, 6);
+    // Step 5: 120 m² of tiled walls (2 flats × (3 washrooms × 18 + 1 kitchen × 6)) get tiles instead of plaster: 862.5 before, 742.5 now (−120 m²).
+    expect(r.volumes.plasterArea).toBeCloseTo(862.5 - 120, 6);
     // Mortar is 0.3 dry ÷ 1.33 = 0.2256 m³ wet per m³ of wall, so 30 fewer bags than when 0.3 was used as wet mortar.
     // Piles are poured with 0.6 m extra at the head and 10% extra for the hole, and 75 mm of lean concrete goes under the caps.
     // Concrete 1:1.5:3 (8 bags), lean concrete 1:3:6, plaster 0.09 bags a m² with the ceilings at half. It was 1,250 bags
@@ -66,10 +67,16 @@ describe('calculations', () => {
     const bedM3 = r.volumes.tileArea * 0.025 + r.volumes.wallTileArea * 0.012;
     expect(r.quantities.bed.m3).toBeCloseTo(bedM3, 9);
     expect(r.quantities.bed.cement).toBeCloseTo(bedM3 * 7.3 + (r.volumes.tileArea + r.volumes.wallTileArea) * 0.01, 9);
-    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1398, 28754]);
-    expect(Math.round(r.cost.materials)).toBe(3696903); // 3,655,200 before the tile bed; 3,092,340 with stone at 3,200 and beam and slab steel at 100 kg a m³
-    expect(Math.round(r.cost.total)).toBe(6008460); // with 25% labour and the work priced as finished work
-    expect(r.labour.totalDays).toBe(116); // 103 before the ceilings were plastered
+    // Step 5, no plaster on the 120 m² of tiled walls: 120 × 0.09 × 1.05 = 11.34 bags, 11 whole bags fewer (1,398 → 1,387).
+    expect([r.quantities.total.cement, r.quantities.total.bricks]).toEqual([1387, 28754]);
+    // Step 5: 3,696,903 → 3,690,093 (−6,810): cement 11 bags × 500 = 5,500 and local sand 120 × 0.013 × 1.05 × 800 =
+    // 1,310. At 11.34 bags the cement would be 5,670: the 170 taka gap is whole cement bags.
+    expect(Math.round(r.cost.materials)).toBe(3690093); // 3,655,200 before the tile bed; 3,092,340 with stone at 3,200 and beam and slab steel at 100 kg a m³
+    // Step 5: 6,008,460 → 5,969,947 (−38,513) = plaster materials 6,810 + plaster labour 25% of it 1,702.5 + paint on
+    // the tiled walls 120 m² × 250 = 30,000 (38,512.5, rounded).
+    expect(Math.round(r.cost.total)).toBe(5969947); // with 25% labour and the work priced as finished work
+    // Step 5: 116 → 112 days: the plaster takes 30 days instead of 34 without the 120 m² of tiled walls.
+    expect(r.labour.totalDays).toBe(112); // 103 before the ceilings were plastered
     expect(r.cost.shell + r.cost.interior).toBeCloseTo(r.cost.total, 6);
     expect(scheduleWarnings(r.labour)).toEqual([]);
   });
@@ -150,7 +157,9 @@ describe('calculations', () => {
   it('counts shared volumes once', () => {
     // With the old pile size, the old formulas gave 3,074,212. Removing the overlaps leaves 2,925,529.
     const r = calculateEstimate({ ...old, pileDia: 0.4, pileLength: 15 });
-    expect(Math.round(r.cost.total)).toBe(5369988); // 5,318,484 before the tile bed; 3,140,511 before the beam and slab bar lists, two sands and finished work
+    // Step 5: 5,369,988 → 5,331,475 (−38,513) = plaster materials 6,810 (11 whole cement bags 5,500 + local sand 1,310;
+    // 170 taka less than 11.34 bags, from whole bags) + plaster labour 1,702.5 + paint 120 m² × 250 = 30,000.
+    expect(Math.round(r.cost.total)).toBe(5331475); // 5,369,988 before tiled walls lost their plaster and paint; 5,318,484 before the tile bed; 3,140,511 before the beam and slab bar lists, two sands and finished work
     expect(r.volumes.concreteTotal).toBeCloseTo(98.158, 3);
     expect(r.volumes.removed.beam).toBeCloseTo(5.75, 6);
     expect(r.volumes.removed.column).toBeCloseTo(0.27, 6);
@@ -164,8 +173,11 @@ describe('calculations', () => {
   it('takes openings and beams off the walls, but never more than the wall', () => {
     const r = calculateEstimate({ ...old, openingArea: 40, wallUnderBeam: 100 });
     expect(r.volumes.wall).toBeCloseTo(45.56125, 6); // (431.25 - 40 - 100 x 0.325) x 0.127
-    expect(r.volumes.plasterArea).toBeCloseTo(782.5, 6);
-    expect(Math.round(r.cost.total)).toBe(6098520); // 6,046,390 before the tile bed; 3,460,546 before the beam and slab bar lists, two sands and finished work
+    // Step 5: 782.5 → 662.5 m², the 120 m² of tiled walls (2 flats × (3 washrooms × 18 + 1 kitchen × 6)) get tiles instead of plaster.
+    expect(r.volumes.plasterArea).toBeCloseTo(782.5 - 120, 6);
+    // Step 5: 6,098,520 → 6,060,007 (−38,513) = plaster materials 6,811 (11 whole cement bags 5,500 + local sand 1,311;
+    // the 170 taka below 11.34 bags is whole bags) + plaster labour 1,702.5 + paint 120 m² × 250 = 30,000 (rounded).
+    expect(Math.round(r.cost.total)).toBe(6060007); // 6,098,520 before tiled walls lost their plaster and paint; 6,046,390 before the tile bed; 3,460,546 before the beam and slab bar lists, two sands and finished work
     const none = calculateEstimate({ ...old, openingArea: 5000, wallUnderBeam: 5000 });
     expect([none.volumes.wall, none.volumes.plasterArea, none.quantities.total.bricks]).toEqual([0, 0, 0]);
     // A 0.23 m beam fills only part of a 0.4 m wall.
@@ -176,7 +188,9 @@ describe('calculations', () => {
     const r = calculateEstimate({ ...old, rateBoredPile: 1000 });
     expect(r.cost.pilingWork).toBeCloseTo(292800, 6);
     expect(r.cost.labourNotRepeated).toBeCloseTo(317024.18, 2); // 25% of the pile materials, with stone at 7,800
-    expect(Math.round(r.cost.total)).toBe(5984235); // 5,932,106 before the tile bed
+    // Step 5: 5,984,235 → 5,945,722 (−38,513) = plaster materials 6,810 (11 whole cement bags 5,500 + local sand 1,310;
+    // 170 taka below 11.34 bags, from whole bags) + plaster labour 1,702.5 + paint 120 m² × 250 = 30,000 (rounded).
+    expect(Math.round(r.cost.total)).toBe(5945722); // 5,984,235 before tiled walls lost their plaster and paint; 5,932,106 before the tile bed
     const separate = calculateEstimate({ ...old, rateBoredPile: 1000, pileLabourIncluded: false });
     expect(separate.cost.total - r.cost.total).toBeCloseTo(317024.18, 2);
     expect(calculateEstimate(old).cost.labourNotRepeated).toBe(0); // no rate, so nothing else pays for it
@@ -189,7 +203,8 @@ describe('calculations', () => {
     }
     expect(two.volumes.concrete.pile).toBe(one.volumes.concrete.pile);
     expect(two.volumes.concrete.cap).toBe(one.volumes.concrete.cap);
-    expect([two.volumes.wall, two.volumes.plasterArea, two.volumes.area.sqft]).toEqual([one.volumes.wall * 2, 1725, 6000]);
+    // Step 5: plaster 1,725 → 1,485 m²: 2 floors × 120 m² of tiled walls get tiles instead of plaster.
+    expect([two.volumes.wall, two.volumes.plasterArea, two.volumes.area.sqft]).toEqual([one.volumes.wall * 2, 1725 - 240, 6000]);
     // The building covers the same amount of land however many floors it has.
     expect(soilGuidance({ ...old, floors: 2, plotKatha: 5 }).coverage).toBe(soilGuidance({ ...old, plotKatha: 5 }).coverage);
   });
@@ -496,7 +511,13 @@ describe('the amounts shown', () => {
     // 6,45,96,715 before the sand under the ground floor left out the slab, lean concrete, soling and grade beams on it.
     // 6,45,59,285 before the bed under the tiles.
     // 6,50,78,081 before the 10% contingency on the piles (6,09,420 of 60,94,200), its own line among the other work.
-    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30704657, 7676164, 27306680, 65687501]);
+    // 6,56,87,501 before step 5, when the 1,200 m² of tiled walls (10 floors × 120) were also plastered and painted:
+    // - materials 30,704,657 → 30,635,053 (−69,604): cement 113 whole bags × 500 = 56,500 (1,200 × 0.09 × 1.05 = 113.4
+    //   bags, so 200 taka less from whole bags) and local sand 1,200 × 0.013 × 1.05 × 800 = 13,104;
+    // - labour 7,676,164 → 7,658,763 (−17,401): 25% of the plaster materials;
+    // - other work 27,306,680 → 27,006,680 (−300,000): paint, 1,200 m² × 250;
+    // - total 65,687,501 → 65,300,496 (−387,005 = 69,604 + 17,401 + 300,000).
+    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30635053, 7658763, 27006680, 65300496]);
     expect(c.works.rows.find((w) => w.id === 'contingency')?.cost).toBe(Math.round(c.piles * 0.1));
     for (let n = 0; n < 200; n += 1) {
       const r = calculateEstimate({ ...base, floors: 1 + (n % 12), unitArea: 700 + n * 7.3, rateSteel: 90 + n / 7, waste: n % 9, rateBoredPile: n % 3 ? 900.35 + n : null });
@@ -522,7 +543,9 @@ describe('the cost of the piles', () => {
     // The piles bring their 10% contingency with them, as its own line.
     expect(Math.abs(calculateEstimate(noCaps).cost.total - calculateEstimate(noCaps).cost.piles * 1.1 - calculateEstimate({ ...noCaps, pileCount: 0 }).cost.total)).toBeLessThan(600);
     expect(none.cost.total).toBeGreaterThan(0);
-    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(45); // 48% before the 10% contingency on the piles was its own line, 64% before the ground floor and the finished work were priced, 47% before the grade beams ran only along the column lines
+    // Step 5: 45% → 46%. The piles cost the same; the total is 38,513 lower (13,416,439 → 13,377,926: plaster
+    // materials 6,810 with 11 whole cement bags, plaster labour 1,702.5, paint 120 m² × 250 = 30,000).
+    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(46); // 45% before tiled walls lost their plaster and paint; 48% before the 10% contingency on the piles was its own line, 64% before the ground floor and the finished work were priced, 47% before the grade beams ran only along the column lines
     expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(15);
     expect(wholeCost(now).piles).toBeLessThanOrEqual(wholeCost(now).total);
     const priced = calculateEstimate({ ...one, rateBoredPile: 1500 });
@@ -538,7 +561,8 @@ describe('doors and windows, assumed from the rooms', () => {
     expect(openingsFromRooms({ ...empty, bedrooms: 4 })).toBeCloseTo(57.72 + 2 * 3.48, 6);
     const ten = calculateEstimate({ ...empty, floors: 10 });
     expect(ten.volumes.wall).toBeCloseTo((150 * 2.875 - 57.72) * 0.127 * 10, 6); // 474.38 m³, not the solid 547.69
-    expect(ten.volumes.plasterArea).toBeCloseTo((150 * 2.875 - 57.72) * 2 * 10, 6);
+    // Step 5: less the 1,200 m² of tiled walls (10 floors × 120), which get tiles instead of plaster: 7,470.6 → 6,270.6.
+    expect(ten.volumes.plasterArea).toBeCloseTo((150 * 2.875 - 57.72) * 2 * 10 - 1200, 6);
     expect(calculateEstimate({ ...empty, floors: 10, openingArea: 58 }).volumes.wall).toBeCloseTo((431.25 - 58) * 0.127 * 10, 6);
     expect(calculateEstimate({ ...empty, openingArea: 0 }).volumes.wall).toBeCloseTo(54.76875, 6); // solid walls when the architect says so
   });

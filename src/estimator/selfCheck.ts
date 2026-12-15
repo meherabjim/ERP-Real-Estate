@@ -4,7 +4,7 @@
  * range is not wrong by itself, but it is worth a second look, and the check says why it may be so.
  *
  * Ranges [VERIFY with a quantity surveyor]:
- * - steel 3 to 5 kg (4 to 5.5 with piles), cement 0.35 to 0.55 bag, bricks 6 to 11, stone or brick chips 0.8 to 1.6 cft:
+ * - steel 3 to 5 kg (4 to 5.5 with piles), cement 0.35 to 0.55 bag, wall bricks 6 to 11, stone or brick chips 0.8 to 1.6 cft:
  *   common thumb rules, and about 4.5 kg of rod and 0.35 bag of cement for a typical apartment building (REHAB 2022,
  *   https://www.sthapatto-angon.com/blog/building-construction-cost-bangladesh).
  * - the whole cost with finishing: 1,800 to 2,400 taka on footings, 2,400 to 3,200 with piles (2026 guides give
@@ -12,17 +12,28 @@
  * - piles usually take 15% to 30% of the cost of a building on piles.
  */
 import { formatNumber } from '../lib/format';
-import type { Inputs, Result } from './calc';
+import { outerWall, type Inputs, type Result } from './calc';
 import { earthquakeCheck } from './design';
 import { pileRoom } from './piling';
 import { isOn } from './works';
 
 export const CFT_PER_M3 = 35.3147;
 
-export const USUAL = (piles: boolean) => ({
+/**
+ * The upper limit for wall bricks a sq ft. The 6 to 11 thumb rule is for 5-inch (127 mm) walls; a 10-inch (250 mm)
+ * outer wall takes about twice the bricks of its part, so the limit is 14 there, and in between in proportion.
+ * [DECIDE] [VERIFY with a quantity surveyor]
+ */
+export function brickLimit(outerWall: number): number {
+  const t = Math.min(0.25, Math.max(0.127, outerWall));
+  return 11 + ((t - 0.127) / (0.25 - 0.127)) * 3;
+}
+
+/** The usual ranges. `outerWall` is the outer wall thickness in m (the brick limit follows it); 127 mm if not given. */
+export const USUAL = (piles: boolean, outerWall = 0.127) => ({
   steel: (piles ? [4.0, 5.5] : [3.0, 5.0]) as [number, number],
   cement: [0.35, 0.55] as [number, number],
-  bricks: [6, 11] as [number, number],
+  bricks: [6, brickLimit(outerWall)] as [number, number],
   chips: [0.8, 1.6] as [number, number],
   cost: (piles ? [2400, 3200] : [1800, 2400]) as [number, number],
 });
@@ -53,12 +64,16 @@ export interface SelfCheck {
   why?: [string, string];
 }
 
-/** Per sq ft of built-up area, as the page and the benchmark test work them out. */
+/**
+ * Per sq ft of built-up area, as the page and the benchmark test work them out. Bricks are the wall bricks only
+ * (outer and inner walls): the 6 to 11 thumb rule is for walls, so the soling and the parapet are shown on their own
+ * lines (soling a sq ft is high on a low building, as one ground floor carries few floors).
+ */
 export function perSqft(r: Result) {
   const sqft = r.volumes.area.sqft;
   const t = r.quantities.total;
   return {
-    steel: t.steel / sqft, cement: t.cement / sqft, bricks: t.bricks / sqft,
+    steel: t.steel / sqft, cement: t.cement / sqft, bricks: r.quantities.brickParts.wall / sqft,
     chips: ((t.stone + t.brick_chips) * CFT_PER_M3) / sqft, cost: r.cost.total / sqft,
   };
 }
@@ -68,8 +83,8 @@ const fmt = (x: number, digits: number) => formatNumber(Number(x.toFixed(digits)
 export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
   if (!(r.volumes.area.sqft > 0)) return [];
   const piles = Boolean(r.quantities.foundation.pile);
-  const usual = USUAL(piles);
-  if (!(r.volumes.tileArea > 0)) usual.cement = [usual.cement[0] - TILE_BED_CEMENT, usual.cement[1] - TILE_BED_CEMENT];
+  const usual = USUAL(piles, outerWall(i));
+  if (!(r.volumes.tileArea + r.volumes.cementFloorArea > 0)) usual.cement = [usual.cement[0] - TILE_BED_CEMENT, usual.cement[1] - TILE_BED_CEMENT];
   const per = perSqft(r);
   const state = (v: number, [lo, hi]: [number, number]): CheckState => (v < lo ? 'low' : v > hi ? 'high' : 'ok');
   const out: SelfCheck[] = [];
@@ -124,10 +139,18 @@ export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
     high: floors <= 2 ? small : pileHeavy(pileCement, q.total.cement, ...usual.cement, ['ব্যাগ', 'bags'], 2) ?? ['কংক্রিট বা প্লাস্টার বেশি হতে পারে; মিশ্রণের অনুপাত আর ভিতের মাপ দেখুন।', 'There may be a lot of concrete or plaster; check the mixes and the foundation size.'],
     low: noFoundation ? missing : ['সিমেন্ট স্বাভাবিকের চেয়ে কম; ঢালাইয়ের মিশ্রণ, প্লাস্টার বা দেয়ালের দৈর্ঘ্য দেখুন।', 'Less cement than usual; check the concrete mix, the plaster and the wall length.'],
   });
-  add('bricks', ['প্রতি বর্গফুটে ইট', 'Bricks per sq ft'], ['টি', 'bricks'], 1, {
+  add('bricks', ['প্রতি বর্গফুটে দেয়ালের ইট', 'Wall bricks per sq ft'], ['টি', 'bricks'], 1, {
     high: ['দেয়াল বেশি লম্বা বা পুরু হতে পারে; দেয়ালের দৈর্ঘ্য দেখুন।', 'The walls may be long or thick; check the wall length.'],
     low: i.groundUse === 'parking' ? ['নিচতলায় পার্কিং বলে সেখানে দেয়াল কম, তাই ইট কম আসে।', 'The ground floor is parking with few walls, so fewer bricks.'] : ['ইট স্বাভাবিকের চেয়ে কম; দেয়ালের দৈর্ঘ্য ও দরজা-জানালার আয়তন দেখুন।', 'Fewer bricks than usual; check the wall length and the door and window area.'],
   });
+  // The soling and the parapet: shown on their own, not in the wall range.
+  const apart = (id: string, name: [string, string], bricks: number) => {
+    if (!(bricks > 0)) return;
+    const v = bricks / r.volumes.area.sqft;
+    out.push({ id, name, state: 'ok', value: [`${fmt(v, 1)} টি`, `${fmt(v, 1)} bricks`], usual: ['দেয়ালের হিসাবের বাইরে, আলাদা দেখানো', 'Shown apart from the walls'] });
+  };
+  apart('solingBricks', ['প্রতি বর্গফুটে সোলিংয়ের ইট', 'Soling bricks per sq ft'], r.quantities.brickParts.soling);
+  apart('parapetBricks', ['প্রতি বর্গফুটে প্যারাপেটের ইট', 'Parapet bricks per sq ft'], r.quantities.brickParts.parapet);
   // The usual cost includes finishing, wiring and plumbing; without them it is not comparable.
   if (isOn(i, 'withFinishes') && isOn(i, 'withElectrical') && isOn(i, 'withWater')) {
     add('cost', ['প্রতি বর্গফুটে মোট খরচ', 'Whole cost per sq ft'], ['টাকা', 'taka'], 0, {

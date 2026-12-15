@@ -48,7 +48,8 @@ describe('what to include', () => {
   it('turns each item off, and lists it as not included', () => {
     const six = { ...base, floors: 6, units: 2, pileCount: 0, capConcrete: 0, plotKatha: 5 };
     const all = calculateEstimate(six);
-    const none = calculateEstimate({ ...six, withLift: 'no', withGenerator: 'no', withElectrical: false, withWater: false, withFinishes: false, withBoundary: false, withSubstation: 'no', withFire: 'no' });
+    // Tiles are their own tick since step 5, no longer under the finishes, so they are turned off on their own.
+    const none = calculateEstimate({ ...six, withLift: 'no', withGenerator: 'no', withElectrical: false, withWater: false, withFinishes: false, withTiles: false, withBoundary: false, withSubstation: 'no', withFire: 'no' });
     expect(none.cost.works.rows.map((r) => r.id).sort()).toEqual(['carting', 'earthwork', 'filling', 'roof', 'shuttering']);
     expect(none.volumes.concrete.liftWall).toBe(0);
     expect(none.quantities.total.tiles).toBe(0);

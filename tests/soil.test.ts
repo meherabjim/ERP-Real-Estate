@@ -390,7 +390,9 @@ describe('load and brick checks', () => {
   it('16 piles cannot carry even the concrete and walls of 10 floors', async () => {
     const cap = await capacity(sampleId);
     const sixteen = { pileCount: 16 };
-    const ten = { ...base, ...sixteen, floors: 10, withLift: 'yes', openingArea: 0, noGround: true, stairCount: 0 }; // solid walls and no stairs, as in the hand calculation
+    // The hand calculation assumes 5-inch walls everywhere; this checks the pile maths, not the wall default (step 5
+    // made new outer walls 250 mm), so the outer walls are 0.127 m here.
+    const ten = { ...base, ...sixteen, floors: 10, withLift: 'yes', openingArea: 0, noGround: true, stairCount: 0, outerWallThickness: 0.127 }; // solid walls and no stairs, as in the hand calculation
     const r = calculateEstimate(ten);
     // Hand calculation, 23,586 kN, with the lift walls a 10-floor building has: 8.7 m x 0.2 m x (3 m + 0.15 m of the pit) a floor.
     expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24, 0);
@@ -568,23 +570,26 @@ describe('checks on what the engineer recorded', () => {
 });
 
 describe('the foundation chosen from the report', () => {
-  const choose = async (id: string, floors: number) => {
+  const choose = async (id: string, floors: number, extra: Inputs = {}) => {
     const { doc } = await read(admin, id);
     const soil = shallowSoil(doc.boreholes);
     const sizes = JSON.stringify(PILE_CHOICES.map((x) => ({ diameter: x.pileDia, length: x.pileLength })));
     const caps = await db.rpc<Capacity[]>(admin, 'pile_capacities', { p_report: id, p_pile_type: 'bored', p_sizes: sizes });
-    const i = { ...base, floors, units: 2, unitArea: 1500, plotKatha: 5, soilBearing: soil!.bearing };
+    const i = { ...base, floors, units: 2, unitArea: 1500, plotKatha: 5, soilBearing: soil!.bearing, ...extra };
     return { soil, c: chooseFoundation(i, { plan: planFromReport(forFoundation(i), PILE_CHOICES.map((x, n) => ({ ...x, capacity: caps[n] }))), soil, report: true }) };
   };
 
   it('the first report: clay of N 4 at 1.5 m carries 6 × 4 = 24 kN/m²: 1 floor on a raft, 2 floors and more on piles', async () => {
-    const one = await choose(sampleId, 1);
+    // The counts below were worked out with 5-inch walls everywhere; this checks the foundation choice, not the wall
+    // default (step 5 made new outer walls 250 mm), so the outer walls are 0.127 m here.
+    const five = { outerWallThickness: 0.127 };
+    const one = await choose(sampleId, 1, five);
     expect(one.soil).toEqual({ bearing: 24, borehole: 'BH-2', depth: 1.524, soil: 'clay', n: 4, factor: 6, soft: null });
     expect(one.c).toMatchObject({ kind: 'mat', source: 'raft', warn: null, why: { en: 'A raft (one slab under the whole building): the soil carries 24 kN/m², enough for 1 floor.' } });
     expect([one.c.inputs.pileCount, one.c.inputs.capConcrete]).toEqual([0, 96.2]);
     // The whole 2-floor building over the raft presses the ground harder than 24 kN/m².
-    expect((await choose(sampleId, 2)).c).toMatchObject({ kind: 'pile', source: 'report', inputs: { pileCount: 40, pileWithoutTest: false }, why: { en: 'Piles, because the soil (24 kN/m²) cannot carry this load, not even on a raft.' } });
-    expect((await choose(sampleId, 10)).c).toMatchObject({ kind: 'pile', source: 'report', why: { en: 'Piles, because 10 floors are too heavy for footings.' } });
+    expect((await choose(sampleId, 2, five)).c).toMatchObject({ kind: 'pile', source: 'report', inputs: { pileCount: 40, pileWithoutTest: false }, why: { en: 'Piles, because the soil (24 kN/m²) cannot carry this load, not even on a raft.' } });
+    expect((await choose(sampleId, 10, five)).c).toMatchObject({ kind: 'pile', source: 'report', why: { en: 'Piles, because 10 floors are too heavy for footings.' } });
   });
 
   it('the second report: soft clay (N 1) at 1.5 m means piles', async () => {

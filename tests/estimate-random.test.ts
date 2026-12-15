@@ -231,6 +231,13 @@ function separate(i: Inputs) {
   const lean = (gbW + 0.15) * 0.075 * gbL + footprint * 0.075;
   const perimeter = 2 * (g.long + g.short);
   const parapet = perimeter * 1 * 0.127;
+  // The brick outer wall: the perimeter less the edge columns standing in it (corners and edges of the grid, in
+  // proportion when the column count differs), each its side averaged over the floors.
+  const gridColumns = g.nx * g.ny;
+  const edgeColumns = gridColumns > 0 ? i.columnCount * (gridColumns - Math.max(0, g.nx - 2) * Math.max(0, g.ny - 2)) / gridColumns : 0;
+  let sideSum = 0;
+  for (let floor = 0; floor < i.floors; floor += 1) { const [cw, cd] = sides(i, floor); sideSum += (cw + cd) / 2; }
+  const outerWallM = Math.max(0, perimeter - edgeColumns * (i.floors > 0 ? sideSum / i.floors : 0));
   let walls = 0;
   if (i.autoWall) {
     for (let unit = 0; unit < i.units; unit += 1) {
@@ -305,8 +312,23 @@ function separate(i: Inputs) {
     const beamBottom = i.columnHeight - i.beamDepth;
     const hidden = height > beamBottom ? height - beamBottom : 0;
     const beamLengthOnWall = Math.min(i.wallUnderBeam === null ? 0 : i.wallUnderBeam, wallsHere, i.beamLength);
-    const solid = (face - holes) * i.wallThickness;
-    const replaced = beamLengthOnWall * hidden * Math.min(i.beamWidth, i.wallThickness);
+    // Step 5: the outer walls (at most all the walls; none on a parking floor) at the outer thickness, the rest at the
+    // inner one. Windows, ventilators and balcony doors are in the outer walls (or, with the architect's total, a share
+    // by length); what does not fit in one wall goes in the other.
+    const outerHere = parkingHere ? 0 : Math.min(outerWallM, wallsHere);
+    const innerHere = wallsHere - outerHere;
+    const outerT = i.outerWallThickness ?? i.wallThickness;
+    const outerWish = parkingHere || wallsHere <= 0 ? 0
+      : i.openingArea === null ? flatsHere * (4.5 + i.bedrooms * 1.8 + i.washrooms * 0.36 + i.kitchens * 1.08 + i.balconies * 1.89)
+      : holes * outerHere / wallsHere;
+    const innerHoles = Math.min(holes - Math.min(outerWish, outerHere * height, holes), innerHere * height);
+    const outerHoles = holes - innerHoles;
+    const outerFace = Math.max(0, outerHere * height - outerHoles);
+    const innerFace = Math.max(0, innerHere * height - innerHoles);
+    const thick = outerFace + innerFace > 1e-9 ? (outerFace * outerT + innerFace * i.wallThickness) / (outerFace + innerFace)
+      : wallsHere > 0 ? (outerHere * outerT + innerHere * i.wallThickness) / wallsHere : i.wallThickness;
+    const solid = outerFace * outerT + innerFace * i.wallThickness;
+    const replaced = beamLengthOnWall * hidden * Math.min(i.beamWidth, thick);
     wall += Math.max(0, solid - replaced);
   }
   beamKgAll = beamKg(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors, false);
@@ -356,6 +378,12 @@ function separate(i: Inputs) {
   void columnConcrete;
   const steelNet = frameKg + columnKg + (found ? found.pileKg + found.capKg : feet ? feet.capKg : (pile + i.capConcrete) * i.steelPerM3);
   const pileSteel = found ? found.pileKg : pile * i.steelPerM3;
+  // Step 5: tiles are their own tick; tiled washroom and kitchen walls get no plaster (nor paint); floors without
+  // tiles get a plain cement floor on the same 25 mm bed.
+  const tiled = i.withTiles === true;
+  const builtFlats = i.units * (i.floors - 1) + groundFlats;
+  const wallTiles = tiled ? builtFlats * (i.washrooms * 18 + i.kitchens * 6) + (use === 'parking' ? 18 : 0) : 0;
+  plaster = Math.max(0, plaster - wallTiles);
   const mortar = (wall + parapet) * i.mortarRatio / 1.33; // the ratio is dry mortar; cement and sand are per m³ of wet mortar
   const plasterAll = plaster + area * 0.5; // ceilings take half the plaster of a wall
   const extra = (100 + i.waste) / 100;
@@ -363,13 +391,10 @@ function separate(i: Inputs) {
   const whole = (x: number) => Math.ceil(x - 1e-9);
   const stoneFrame = i.aggregate === 'stone' || (i.aggregate !== 'brick' && i.floors >= 5);
   const frameMix = mixed - pileMix;
-  const builtFlats = i.units * (i.floors - 1) + groundFlats;
-  const tiled = finishes && i.withTiles !== false;
-  const wallTiles = tiled ? builtFlats * (i.washrooms * 18 + i.kitchens * 6) + (use === 'parking' ? 18 : 0) : 0;
   const floorTiles = tiled ? area - (use === 'parking' ? footprint : 0) : 0;
   // The bed under the tiles (and a parking floor's cement floor): 25 mm under floors, 12 mm behind walls, of wet 1:4
   // mortar at 7.3 bags and 1.02 m3 of sand a m3, and 0.01 bag a m2 of slurry.
-  const bedFloor = floorTiles + (tiled && use === 'parking' ? footprint : 0);
+  const bedFloor = floorTiles + (!tiled ? area : use === 'parking' ? footprint : 0);
   const bedM3 = bedFloor * 0.025 + wallTiles * 0.012;
   const bedCement = bedM3 * 7.3 + (bedFloor + wallTiles) * 0.01;
   const bedSand = bedM3 * 1.02;

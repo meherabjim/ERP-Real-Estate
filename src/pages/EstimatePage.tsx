@@ -72,7 +72,7 @@ export default function EstimatePage() {
 }
 
 /** The parts of the finishes, shown only while the finishes are ticked. */
-const FINISH_PARTS = ['withPaint', 'withDoors', 'withTiles'];
+const FINISH_PARTS = ['withPaint', 'withDoors'];
 
 /** Opens the part of the form that holds an input, then moves to it. */
 function goTo(field: { key: string; section: string }) {

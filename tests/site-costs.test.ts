@@ -451,14 +451,18 @@ describe('a pile raft', () => {
     expect(selfChecks(base, calculateEstimate(base)).some((x) => x.id === 'foundation')).toBe(false);
   });
 
-  it('lowers the usual cement by the tile bed when the tiles are not counted', () => {
-    const on = calculateEstimate({ ...base, withFinishes: true });
-    const off = calculateEstimate({ ...base, withFinishes: false });
+  it('keeps the usual cement when the tiles are not counted, as the floors then get a plain cement finish', () => {
+    // Step 5: without tiles the floors get a plain cement (net finish) floor on the same 25 mm bed, so there is still a
+    // bed and the usual range stays. Only the 12 mm behind the wall tiles goes.
+    const on = calculateEstimate({ ...base, withTiles: true });
+    const off = calculateEstimate({ ...base, withTiles: false });
     expect(on.quantities.bed.cement).toBeGreaterThan(0);
-    expect(off.quantities.bed.cement).toBe(0);
+    expect(off.volumes.cementFloorArea).toBeCloseTo(off.volumes.area.m2, 9);
+    expect(off.quantities.bed.cement).toBeGreaterThan(0);
+    expect(off.quantities.bed.m3).toBeCloseTo(off.volumes.area.m2 * 0.025, 9);
     const usual = (i: Inputs, r: typeof on) => selfChecks(i, r).find((x) => x.id === 'cement')!.usual[1];
-    expect(usual({ ...base, withFinishes: true }, on)).toBe('0.35 to 0.55 bags');
-    expect(usual({ ...base, withFinishes: false }, off)).toBe('0.33 to 0.53 bags');
+    expect(usual({ ...base, withTiles: true }, on)).toBe('0.35 to 0.55 bags');
+    expect(usual({ ...base, withTiles: false }, off)).toBe('0.35 to 0.55 bags');
   });
 });
 

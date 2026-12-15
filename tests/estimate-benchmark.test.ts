@@ -12,7 +12,7 @@
  *   1,800 to 2,000 for a medium-quality RCC building on good soil and 2,500 to 3,000 with piles).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { calculateEstimate, type Inputs } from '../src/estimator/calc';
+import { calculateEstimate, outerWall, type Inputs } from '../src/estimator/calc';
 import { chooseFoundation } from '../src/estimator/design';
 import { checkInputs, type Limits } from '../src/estimator/inputs';
 import { perSqft, selfChecks, USUAL } from '../src/estimator/selfCheck';
@@ -21,7 +21,7 @@ import { fitSpace } from '../src/estimator/space';
 import { TestDb } from './helpers';
 
 // The same ranges the estimate checks itself against (src/estimator/selfCheck.ts).
-const RANGE = (piles: boolean): Record<string, [number, number]> => USUAL(piles);
+const RANGE = (piles: boolean, outer?: number): Record<string, [number, number]> => USUAL(piles, outer);
 
 let base: Inputs;
 let limits: Limits;
@@ -38,12 +38,13 @@ function estimate(floors: number, units: number, unitArea: number, bedrooms: num
   const raw: Inputs = {
     ...base, floors, units, unitArea, bedrooms, washrooms, groundUse, landUnit: 'katha',
     plotKatha: Math.ceil((units * unitArea) / 0.625 / 720), withLift: floors >= 6 ? 'yes' : 'no', // a real building of 6 floors or more has one
-    withFinishes: true, withElectrical: true, withWater: true, withBoundary: true,
+    // The benchmark is the full cost with finishes: tiles have been their own tick since step 5, so they are ticked too.
+    withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true,
   };
   expect(checkInputs(raw, limits)).toEqual({});
   const fitted = fitSpace(raw, false);
   const c = chooseFoundation(fitted, { plan: null, soil: null, report: false });
-  return { r: calculateEstimate(c.inputs), piles: c.source === 'assumedPiles', source: c.source };
+  return { r: calculateEstimate(c.inputs), piles: c.source === 'assumedPiles', source: c.source, outer: outerWall(c.inputs) };
 }
 
 describe('the estimate against published planning figures', () => {
@@ -54,11 +55,13 @@ describe('the estimate against published planning figures', () => {
       for (const [units, area, bed, bath] of [[1, 1200, 2, 2], [2, 1500, 3, 3], [4, 1100, 3, 2], [1, 2500, 4, 4], [3, 1250, 3, 3]]) {
         for (const ground of ['flats', 'parking', 'house']) {
           if ((ground === 'parking' && floors < 4) || (ground === 'house' && floors > 6)) continue;
-          const { r, piles, source } = estimate(floors, units, area, bed, bath, ground);
+          const { r, piles, source, outer } = estimate(floors, units, area, bed, bath, ground);
           // 15 floors of one 1200 sq ft flat: even 80 ft piles on the assumed soil do not fit under it (the owner's
           // decision of 2026-12-15: no foundation, the total marked incomplete). Its figures leave out the foundation,
           // so they are not compared with the ranges.
-          if (floors === 15 && units === 1 && area === 1200 && ground === 'flats') {
+          // The same tower with parking below joined it in step 5 (owner's decision of 2026-12-15): with 250 mm outer
+          // walls it is heavy enough that the assumed piles no longer fit (they still did with 127 mm walls).
+          if (floors === 15 && units === 1 && area === 1200 && (ground === 'flats' || ground === 'parking')) {
             expect([source, r.volumes.concrete.cap, r.volumes.concrete.pile]).toEqual(['none', 0, 0]);
             expect(costName(r, 'en', source)).toBe('Incomplete – no foundation: subtotal');
             expect(notIncluded(r, 'en', source).startsWith(NO_FOUNDATION.en)).toBe(true);
@@ -68,7 +71,8 @@ describe('the estimate against published planning figures', () => {
           expect(r.volumes.concrete.cap, `${floors} floors, ${units} × ${area}: no foundation`).toBeGreaterThan(0);
           const per: Record<string, number> = perSqft(r);
           for (const [k, v] of Object.entries(per)) {
-            const [lo, hi] = RANGE(piles)[k];
+            // The brick limit follows the outer wall thickness, as in the estimate's own check (step 5).
+            const [lo, hi] = RANGE(piles, outer)[k];
             checks += 1;
             if (v >= lo && v <= hi) inside += 1;
             else outside.push(`${floors} floors ${units} × ${area} ${ground}: ${k} ${v.toFixed(2)}`);
@@ -96,10 +100,11 @@ describe('the estimate against published planning figures', () => {
     const { r } = estimate(5, 2, 1500, 3, 3, 'flats');
     const i = { ...base, floors: 5, units: 2, unitArea: 1500, withFinishes: true, withElectrical: true, withWater: true };
     const checks = selfChecks(i, r);
-    expect(checks.map((c) => c.id)).toEqual(['steel', 'cement', 'bricks', 'cost']);
-    for (const c of checks) {
+    // The soling and parapet bricks are shown on their own lines, outside the wall-brick range (step 5).
+    expect(checks.map((c) => c.id)).toEqual(['steel', 'cement', 'bricks', 'solingBricks', 'parapetBricks', 'cost']);
+    for (const c of checks.filter((x) => !['solingBricks', 'parapetBricks'].includes(x.id))) {
       const v = perSqft(r)[c.id as keyof ReturnType<typeof perSqft>];
-      const [lo, hi] = USUAL(false)[c.id as 'steel'];
+      const [lo, hi] = USUAL(false, outerWall(i))[c.id as 'steel'];
       expect(c.state).toBe(v < lo ? 'low' : v > hi ? 'high' : 'ok');
       expect(Boolean(c.why)).toBe(c.state !== 'ok');
     }

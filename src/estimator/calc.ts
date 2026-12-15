@@ -168,7 +168,41 @@ export const gradeBeamSize = (i: Inputs) => {
   };
 };
 
-interface StoreyWalls { length: number; gross: number; openings: number; net: number }
+interface StoreyWalls {
+  length: number; gross: number; openings: number; net: number;
+  /** The average thickness of the wall left after the openings (outer and inner walls by their own faces). */
+  thickness: number;
+  /** m³ of solid wall a metre high, and m³ of the doors and windows, each at the thickness of the wall it is in. */
+  solid: number; openingM3: number;
+}
+
+/**
+ * The openings that are in the outer walls when they are assumed from the rooms: the windows (living, bedrooms,
+ * kitchen), the washroom ventilators and the balcony doors. The main door and the doors between rooms are inner.
+ */
+export const outerOpeningsFromRooms = (i: Inputs): number => {
+  const s = OPENING_SIZES;
+  return i.units * (s.living + i.bedrooms * s.bedroomWindow + i.washrooms * s.ventilator + i.kitchens * s.kitchenWindow + i.balconies * s.balconyDoor);
+};
+
+/**
+ * The brick outer wall on one floor, m: the building's perimeter less the columns that stand in it. Wall lengths leave
+ * out the parts inside columns (the wall length's own rule), so the outer walls do too. The columns on the edge of the
+ * grid (corners and edges), in proportion when the column count is not the grid's, each take their average side
+ * (over the column sizes of all floors).
+ */
+export function outerWallLength(i: Inputs, perimeter: number): number {
+  const g = columnGrid(i);
+  const count = Number(i.columnCount) || 0;
+  const edge = g.columns > 0 ? (count * (g.corners + g.edges)) / g.columns : 0;
+  const stages = columnStages(i);
+  const floors = stages.reduce((a, st) => a + st.floors, 0);
+  const side = floors > 0 ? stages.reduce((a, st) => a + st.floors * ((st.width + st.depth) / 2), 0) / floors : 0;
+  return Math.max(0, perimeter - edge * side);
+}
+
+/** Outer wall thickness, m: the input, or the inner wall's for estimates saved before there was one. */
+export const outerWall = (i: Inputs) => Number(i.outerWallThickness ?? i.wallThickness) || i.wallThickness;
 /**
  * The brick walls of one floor: their length, the wall face, the doors and windows, and the face left after the
  * openings and the parts under the beams. `units` is the number of flats on it, or a parking floor. Another number of
@@ -186,15 +220,34 @@ function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number): S
     length = i.autoWall ? rooms(units) : (i.wallLength * (perimeter + rooms(units))) / Math.max(1e-9, perimeter + rooms(i.units));
     open = i.openingArea != null ? (i.openingArea * units) / Math.max(1, i.units) : openingsFromRooms({ ...i, units });
   }
+  // Step 5: the outer walls (the building's perimeter less its columns, at most the whole length) at the outer
+  // thickness, the rest at the inner one. A parking floor's guard room and toilet are inner walls. [DECIDE] Room walls
+  // still use the metres per room; the plan's room-size formula (section 9, point 3) is left for later.
+  const outer = units === 'parking' ? 0 : Math.min(outerWallLength(i, perimeter), length);
+  const inner = length - outer;
+  const thickOut = outerWall(i);
   // A wall stops at the underside of the slab, or of the beam where there is one above it.
   const wallHeight = Math.min(i.wallHeight, i.columnHeight - i.slabThickness);
   const gross = length * wallHeight;
   const openings = Math.min(open, gross);
+  // Windows, ventilators and balcony doors are in the outer walls, the other doors in the inner ones. With the
+  // architect's total (no split known) the openings are shared by wall length. What does not fit in one goes in the other.
+  const outerWanted = units === 'parking' || length <= 0 ? 0
+    : i.openingArea == null ? outerOpeningsFromRooms({ ...i, units }) : (openings * outer) / length;
+  let outerOpen = Math.min(outerWanted, outer * wallHeight, openings);
+  const innerOpen = Math.min(openings - outerOpen, inner * wallHeight);
+  outerOpen = openings - innerOpen;
+  // Rounding can leave a face of ±1e-14 when the openings fill the wall: such a face is none.
+  const outerFace = Math.max(0, outer * wallHeight - outerOpen);
+  const innerFace = Math.max(0, inner * wallHeight - innerOpen);
+  const thickness = outerFace + innerFace > 1e-9 ? (outerFace * thickOut + innerFace * i.wallThickness) / (outerFace + innerFace)
+    : length > 0 ? (outer * thickOut + inner * i.wallThickness) / length : i.wallThickness;
   const beamOverlap = Math.max(0, wallHeight - (i.columnHeight - i.beamDepth));
   // A beam narrower than the wall fills only part of the wall's thickness.
-  const beamShare = Math.min(1, i.beamWidth / i.wallThickness);
+  const beamShare = Math.min(1, i.beamWidth / thickness);
   const underBeams = Math.min(Math.min(i.wallUnderBeam ?? 0, length, i.beamLength) * beamOverlap * beamShare, gross - openings);
-  return { length, gross, openings, net: gross - openings - underBeams };
+  return { length, gross, openings, net: gross - openings - underBeams, thickness,
+    solid: outer * thickOut + inner * i.wallThickness, openingM3: outerOpen * thickOut + innerOpen * i.wallThickness };
 }
 
 export function calculateVolumes(i: Inputs) {
@@ -234,14 +287,14 @@ export function calculateVolumes(i: Inputs) {
     ? storeyWalls(i, use === 'parking' ? 'parking' : use === 'house' ? i.units : groundHomes(i), perimeter) : null;
   const upper = i.floors - (low ? 1 : 0);
   const storeys = (f: (w: StoreyWalls) => number) => upper * f(typical) + (low ? f(low) : 0);
-  const wall = storeys((w) => w.net) * i.wallThickness;
+  const wall = storeys((w) => w.net * w.thickness);
   /** Volume in m3 that would be counted twice, or is not wall, without these corrections. */
   const removed = {
     beam: boxVolume(i.floors, i.beamLength, i.beamWidth, Math.min(i.beamDepth, i.slabThickness)),
     column: stages.reduce((a, s) => a + boxVolume(i.columnCount * s.floors, s.width, s.depth, i.slabThickness), 0),
-    wall: storeys((w) => w.length) * i.wallHeight * i.wallThickness - wall,
+    wall: storeys((w) => w.solid) * i.wallHeight - wall,
     /** The doors and windows, part of `wall` above. */
-    openings: storeys((w) => w.openings) * i.wallThickness,
+    openings: storeys((w) => w.openingM3),
   };
   // Washrooms and kitchens: in every flat, and in a parking floor's toilet.
   const wetRoom = (i.washrooms ?? 0) + (i.kitchens ?? 0);
@@ -249,7 +302,8 @@ export function calculateVolumes(i: Inputs) {
   const lowUnits = !low ? 0 : use === 'parking' ? 0 : use === 'house' ? i.units : groundHomes(i);
   const flatsBuilt = upper * i.units + lowUnits;
   const parkingFloor = Boolean(low) && use === 'parking';
-  const tiles = isOn(i, 'withFinishes') && isOn(i, 'withTiles');
+  // Tiles are their own tick (step 5), no longer under the finishes.
+  const tiles = isOn(i, 'withTiles');
   const caps = foundation(i).caps;
   const capDepth = caps ? Math.max(...caps.groups.map((g) => g.h)) : 0;
   // Footings sit 1.5 m down; pile caps as deep as they are.
@@ -292,14 +346,16 @@ export function calculateVolumes(i: Inputs) {
     // 0.30 dry is 0.226 wet, the space left by 402 bricks of 241 x 114 x 70 mm with 10 mm joints.
     mortar: (wall + parapet) * i.mortarRatio / DRY_MORTAR,
     // The sides of a beam above a wall are plastered too, so only openings are deducted. The parapet on both faces.
-    plasterArea: storeys((w) => w.gross - w.openings) * i.plasterFaces + (ground ? 2 * perimeter * PARAPET.height : 0),
+    // Tiled washroom and kitchen walls get the tile bed instead of plaster (step 5: tiles replace plaster, not add).
+    plasterArea: Math.max(0, storeys((w) => w.gross - w.openings) * i.plasterFaces + (ground ? 2 * perimeter * PARAPET.height : 0)
+      - (tiles ? flatsBuilt * wetTiles + (parkingFloor ? PARKING.washrooms * WALL_TILES.washroom : 0) : 0)),
     /** Every ceiling, plastered thinner than a wall. */
     ceilingArea: area.m2,
     // A parking floor gets a plain cement floor, not tiles [VERIFY].
     tileArea: tiles ? area.m2 - (parkingFloor ? footprint : 0) : 0,
     wallTileArea: !tiles ? 0 : flatsBuilt * wetTiles + (parkingFloor ? PARKING.washrooms * WALL_TILES.washroom : 0),
-    /** The parking floor's plain cement floor, laid with the tiles. */
-    cementFloorArea: tiles && parkingFloor ? footprint : 0,
+    /** Plain cement (net finish) floors: every floor without tiles, and a parking floor with them (step 5). */
+    cementFloorArea: !tiles ? area.m2 : parkingFloor ? footprint : 0,
     soling: ground ? footprint : 0,
     // Sand under the ground floor. The floor is raised by fillDepth; the ground-floor slab, its lean concrete and the
     // brick soling take the top of that height, and the grade beams their own part, so only the rest is sand.
@@ -385,7 +441,10 @@ export function calculateQuantities(i: Inputs, v: Volumes = calculateVolumes(i))
     const gross = net[k] * wasteOf(i, k);
     return [k, k === 'cement' || k === 'bricks' ? ceil(gross) : gross];
   })) as Amounts;
-  return { net, total, foundation: found, frame, aggregates: agg, mix, frameMix, lean, pileMix, pileSteel, plaster, bed };
+  /** The bricks bought (with waste) for the walls, the parapet and the soling, each on its own (the self-check). */
+  const brickWaste = wasteOf(i, 'bricks');
+  const brickParts = { wall: v.wall * bricksPerM3(i) * brickWaste, parapet: v.parapet * bricksPerM3(i) * brickWaste, soling: v.soling * SOLING_BRICKS * brickWaste };
+  return { net, total, foundation: found, frame, aggregates: agg, mix, frameMix, lean, pileMix, pileSteel, plaster, bed, brickParts };
 }
 
 /**

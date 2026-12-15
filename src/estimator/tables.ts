@@ -128,7 +128,7 @@ export function valueText(f: InputField, i: Inputs, lang: Lang): string {
   if (f.key === 'plotKatha') return landText(i)?.[lang === 'bn' ? 0 : 1] ?? '—';
   const bn = lang === 'bn';
   // Paint, doors and tiles count only with the finishes on, so they are not shown as "Yes" when the finishes are off.
-  if (['withPaint', 'withDoors', 'withTiles'].includes(f.key) && !isOn(i, 'withFinishes')) return bn ? 'না (ফিনিশিং বন্ধ)' : 'No (finishes are off)';
+  if (['withPaint', 'withDoors'].includes(f.key) && !isOn(i, 'withFinishes')) return bn ? 'না (ফিনিশিং বন্ধ)' : 'No (finishes are off)';
   // "Automatic" says what it came to.
   const decided: Record<string, (x: Inputs) => boolean> = { withLift: hasLift, withGenerator: hasGenerator, withSubstation: hasSubstation, withFire: hasFire };
   if (decided[f.key] && (i[f.key] ?? 'auto') === 'auto') {
