@@ -28,7 +28,7 @@ import { landSqft } from './land';
 
 export type WorkId = 'earthwork' | 'filling' | 'shuttering' | 'roof' | 'paint' | 'doors' | 'plumbing' | 'electrical'
   | 'lift' | 'generator' | 'water' | 'septic' | 'boundary' | 'pileHead' | 'integrity' | 'loadTest' | 'carting'
-  | 'substation' | 'fire' | 'fees';
+  | 'substation' | 'fire' | 'fees' | 'contingency';
 
 export interface WorkRow {
   id: WorkId; name: Text; quantity: number; unit: string; rate: number; cost: number; interior: boolean;
@@ -58,6 +58,8 @@ export const WORKS: Record<WorkId, { name: Text; unit: string; rate: string; int
   substation: { name: t('বিদ্যুৎ সাবস্টেশন', 'Electric substation'), unit: 'pcs', rate: 'rateSubstation', interior: false },
   fire: { name: t('অগ্নিনির্বাপণ ব্যবস্থা', 'Fire fighting system'), unit: 'sq ft', rate: 'rateFire', interior: false },
   fees: { name: t('রাজউক, নকশা ও অন্যান্য ফি', 'RAJUK, design and other fees'), unit: 'lump', rate: 'feesAmount', interior: false },
+  // A share of the pile cost, added in calc.ts once the pile cost is known (contingencyRow), not here.
+  contingency: { name: t('পাইলের সম্ভাব্য বাড়তি খরচ', 'Contingency on the piles'), unit: 'lump', rate: 'foundationContingencyPct', interior: false },
 };
 export const workIds = Object.keys(WORKS) as WorkId[];
 
@@ -141,7 +143,20 @@ export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
     substation: ground && hasSubstation(i) ? 1 : 0,
     fire: ground && hasFire(i) ? v.area.sqft : 0,
     fees: ground && isOn(i, 'withFees') ? 1 : 0,
+    contingency: 0,
   };
+}
+
+/**
+ * The contingency on the piles: a share of the pile cost (foundationContingencyPct) shown as its own line, so the
+ * safety margin is money in plain sight instead of extra piles. Null without piles or with 0%.
+ */
+export function contingencyRow(i: Inputs, pileCost: number): WorkRow | null {
+  const pct = Number(i.foundationContingencyPct) || 0;
+  if (!(i.pileCount > 0) || !(pct > 0) || !(pileCost > 0)) return null;
+  const cost = (pileCost * pct) / 100;
+  return { id: 'contingency', name: WORKS.contingency.name, quantity: 1, unit: 'lump', rate: cost, cost, interior: false,
+    basis: t(`পাইলের খরচের ${pct}%`, `${pct}% of the pile cost`) };
 }
 
 /** How the earthwork, sand filling and roof quantities come about, shown under their names. */

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { bricksFromSize, calculateEstimate, canCompareCost, crewsFor, longAfterDays, MATERIAL_IDS, openingsFromRooms, partEstimate, scheduleWarnings, slabVolume, soilGuidance, syncDepths, wasteOf, type Inputs } from '../src/estimator/calc';
+import { bricksFromSize, calculateEstimate, canCompareCost, crewsFor, longAfterDays, homeArea, homeCount, MATERIAL_IDS, openingsFromRooms, partEstimate, scheduleWarnings, slabVolume, soilGuidance, syncDepths, wasteOf, type Inputs } from '../src/estimator/calc';
 import { capDetail, capSize, columnDetail, foundation, pileDetail, pileGroups } from '../src/estimator/piling';
 import { preliminaryDesign, quakeForces } from '../src/estimator/design';
 import { autoPlan, smallestFlat } from '../src/estimator/autoplan';
@@ -29,7 +29,8 @@ beforeAll(async () => {
     withElectrical: true, withWater: true, withFinishes: true, withBoundary: true,
     withCarting: true, withIntegrity: true, withFees: true };
   // The older hand calculations are for the frame above the ground only: no grade beams, ground floor, parapet or stairs.
-  old = { ...base, pileCount: 16, bricksPerM3: 500, noGround: true, stairCount: 0 };
+  // They were made before the contingency on the piles, as saved estimates are, which get 0% (migration 4700).
+  old = { ...base, pileCount: 16, bricksPerM3: 500, noGround: true, stairCount: 0, foundationContingencyPct: 0 };
   limits = Object.fromEntries(rows.map((r) => [r.key, r]));
 });
 
@@ -265,8 +266,8 @@ describe('corrected rules', () => {
     expect(r.cost.pileRateMissing).toBe(false);
     expect(r.quantities.foundation.pile).toBeNull();
     expect(r.labour.rows.map((x) => x.task)).not.toContain('piling');
-    expect(costName(r, 'en')).toBe('Estimated building cost, without piles');
-    expect(notIncluded(r, 'en')).toMatch(/^Piles and pile caps \(added once there is a soil report\), boundary wall \(added once the plot area is entered\), land, RAJUK/);
+    expect(costName(r, 'en')).toBe('Incomplete – no foundation: subtotal');
+    expect(notIncluded(r, 'en')).toMatch(/^The foundation \(piles or footings\): even assumed piles do not fit under the building, so a soil report and an engineer’s design are needed, boundary wall \(added once the plot area is entered\), land, RAJUK/);
     expect(notIncluded(calculateEstimate({ ...base, rateBoredPile: 1000, plotKatha: 5 }), 'en')).toBe(NOT_INCLUDED.en);
   });
 
@@ -334,7 +335,7 @@ describe('corrected rules', () => {
     expect(soilGuidance({ ...base, boreDepths: [5, 5] }).warnings).not.toContain('shallowBoring'); // no report, so no depths
     expect(soilGuidance(base, [30, 18.3]).warnings).toContain('shallowBoring');
     expect(soilGuidance(base, [30.48, 28.956]).warnings).not.toContain('shallowBoring');
-    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize', 'footingLoad']);
+    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize', 'footingLoad', 'pileWithoutTest']);
   });
 
   it('starts with 60 piles, and accepts every pile size in the brief', async () => {
@@ -494,7 +495,9 @@ describe('the amounts shown', () => {
     // 6,48,32,189 before the grade beams ran only along the column lines (the floor beams also have secondary beams).
     // 6,45,96,715 before the sand under the ground floor left out the slab, lean concrete, soling and grade beams on it.
     // 6,45,59,285 before the bed under the tiles.
-    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30704657, 7676164, 26697260, 65078081]);
+    // 6,50,78,081 before the 10% contingency on the piles (6,09,420 of 60,94,200), its own line among the other work.
+    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30704657, 7676164, 27306680, 65687501]);
+    expect(c.works.rows.find((w) => w.id === 'contingency')?.cost).toBe(Math.round(c.piles * 0.1));
     for (let n = 0; n < 200; n += 1) {
       const r = calculateEstimate({ ...base, floors: 1 + (n % 12), unitArea: 700 + n * 7.3, rateSteel: 90 + n / 7, waste: n % 9, rateBoredPile: n % 3 ? 900.35 + n : null });
       const w = wholeCost(r);
@@ -516,9 +519,10 @@ describe('the cost of the piles', () => {
     // Without the caps, everything else is the same, apart from rounding cement up to whole bags. (With piles, the
     // cap steel comes from the cap bar list instead of the steel per m³.)
     const noCaps = { ...one, capConcrete: 0, columnCount: 0 }; // columns start in the caps, so they are left out too
-    expect(Math.abs(calculateEstimate(noCaps).cost.total - calculateEstimate(noCaps).cost.piles - calculateEstimate({ ...noCaps, pileCount: 0 }).cost.total)).toBeLessThan(600);
+    // The piles bring their 10% contingency with them, as its own line.
+    expect(Math.abs(calculateEstimate(noCaps).cost.total - calculateEstimate(noCaps).cost.piles * 1.1 - calculateEstimate({ ...noCaps, pileCount: 0 }).cost.total)).toBeLessThan(600);
     expect(none.cost.total).toBeGreaterThan(0);
-    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(48); // 64% before the ground floor and the finished work were priced, 47% before the grade beams ran only along the column lines
+    expect(Math.round(now.cost.piles / now.cost.total * 100)).toBe(45); // 48% before the 10% contingency on the piles was its own line, 64% before the ground floor and the finished work were priced, 47% before the grade beams ran only along the column lines
     expect(Math.round(old.cost.piles / old.cost.total * 100)).toBe(15);
     expect(wholeCost(now).piles).toBeLessThanOrEqual(wholeCost(now).total);
     const priced = calculateEstimate({ ...one, rateBoredPile: 1500 });
@@ -568,12 +572,74 @@ describe('the cost of one part of the building', () => {
   it('adding floors prices only the new floors, without piles or pile caps', () => {
     const one = partEstimate({ ...base, floors: 2 }, 'addFloors', 1);
     expect(one.floors).toBe(1);
-    expect(one.total).toBeCloseTo(calculateEstimate({ ...base, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 2, firstFloor: 1 }).cost.total, 6);
+    // The new floor, and the roof moved up: its waterproofing over one floor, and the roof tank (1 day of water for
+    // every flat of the finished building, 5 people, 135 litres each) built again on the new roof.
+    const roof = base.withRoof === false ? 0 : base.units * base.unitArea * 0.09290304 * base.rateRoof;
+    const tank = base.withWater === false ? 0 : ((homeCount({ ...base, floors: 2 }) * 5 * 135) / 1000) * base.rateWaterTank;
+    expect([one.add!.roof, one.add!.tank]).toEqual([roof, tank]);
+    expect(one.total).toBeCloseTo(calculateEstimate({ ...base, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 2, firstFloor: 1 }).cost.total + roof + tank, 6);
     const three = partEstimate({ ...base, floors: 5 }, 'addFloors', 2);
     expect(three.floors).toBe(3);
-    expect(three.total).toBeCloseTo(calculateEstimate({ ...base, floors: 3, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 5 }).cost.total, 6);
+    expect(three.total).toBeCloseTo(calculateEstimate({ ...base, floors: 3, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 5 }).cost.total + three.add!.roof + three.add!.tank, 6);
     expect(three.total).toBeLessThan(calculateEstimate({ ...base, floors: 3 }).cost.total);
+  });  it('one floor: the building without its foundation shared between its floors, the foundation between the floors it is for', () => {
+    const i = ten();
+    const all = calculateEstimate(i).cost.total;
+    const noFoundation = calculateEstimate({ ...i, pileCount: 0, capConcrete: 0 }).cost.total;
+    const foundation = all - noFoundation;
+    expect(foundation).toBeGreaterThan(0);
+    const same = partEstimate(i, 'floor');
+    expect(same.foundation!).toBeCloseTo(foundation / 10, 4);
+    expect(same.total).toBeCloseTo(all / 10, 4);
+    // A foundation made for 15 floors: each floor carries a fifteenth of it, so the floors built now pay less of it.
+    const later = partEstimate({ ...i, foundationFloors: 15 }, 'floor');
+    expect(later.foundation!).toBeCloseTo(foundation / 15, 4);
+    expect(later.total).toBeCloseTo(noFoundation / 10 + foundation / 15, 4);
+    // The two numbers side by side: the share and the floor on its own.
+    expect(later.bare).toBe(same.bare);
+    expect(later.bare!).toBeLessThan(later.total);
   });
+
+  it('one flat: its own floor work, its share of the foundation and of the common parts add up to its share', () => {
+    for (const i of [ten(), { ...ten(), groundUse: 'parking' }, { ...ten(), floors: 3 }]) {
+      const flat = partEstimate(i, 'flat');
+      const all = calculateEstimate(i);
+      const flats = homeArea(i) / i.unitArea;
+      // The flat's share times the number of flats is the whole building, foundation included.
+      expect(flat.total * flats).toBeCloseTo(all.cost.total, 4);
+      const { ownWork, foundationShare, commonShare } = flat.flat!;
+      expect(ownWork + foundationShare + commonShare).toBeCloseTo(flat.total, 6);
+      expect(foundationShare).toBeCloseTo((all.cost.total - calculateEstimate({ ...i, pileCount: 0, capConcrete: 0 }).cost.total) / flats, 4);
+      for (const x of [ownWork, foundationShare, commonShare]) expect(x).toBeGreaterThan(0);
+    }
+  });
+
+  it('adding floors: the new roof, the roof tank moved, a part floor, and an engineer’s check beyond the design', () => {
+    const on = { ...base, withRoof: true, withWater: true, rateRoof: 600, rateWaterTank: 15000, units: 2, unitArea: 1500 };
+    // 5 built, designed for 6, 1 added: within the design.
+    const fits = partEstimate({ ...on, floors: 6 }, 'addFloors', 5, { designedFloors: 6 });
+    expect(fits.floors).toBe(1);
+    expect(fits.add!.needsEngineer).toBe(false);
+    // 6 built, designed for 6, 1 added: beyond it. Not known: also checked. Still priced.
+    const over = partEstimate({ ...on, floors: 7 }, 'addFloors', 6, { designedFloors: 6 });
+    expect(over.add!.needsEngineer).toBe(true);
+    expect(over.total).toBeGreaterThan(0);
+    expect(partEstimate({ ...on, floors: 7 }, 'addFloors', 6).add).toMatchObject({ needsEngineer: true, designedFloors: null });
+    // The new roof's waterproofing over 2 × 1500 sq ft, and the roof tank for a day of the finished building's water.
+    expect(fits.add!.roof).toBeCloseTo(3000 * 0.09290304 * 600, 6);
+    expect(fits.add!.tank).toBeCloseTo(((homeCount({ ...on, floors: 6 }) * 5 * 135) / 1000) * 15000, 6);
+    // The new stair flight is part of the new floor.
+    expect(fits.add!.stair).toBeGreaterThan(0);
+    const floorOnly = calculateEstimate({ ...on, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: 6, firstFloor: 5 }).cost.total;
+    expect(fits.total).toBeCloseTo(floorOnly + fits.add!.roof + fits.add!.tank, 6);
+    // One flat of the two on the new floor: only its area is built and roofed, on the whole floor's columns.
+    const half = partEstimate({ ...on, floors: 6 }, 'addFloors', 5, { designedFloors: 6, lastUnits: 1 });
+    expect([half.add!.lastUnits, half.sqft]).toEqual([1, 1500]);
+    expect(half.add!.roof).toBeCloseTo(fits.add!.roof / 2, 6);
+    expect(half.total).toBeLessThan(fits.total);
+    expect(half.total).toBeGreaterThan(fits.total / 2);
+  });
+
 });
 
 describe('rooms must fit in the flat', () => {

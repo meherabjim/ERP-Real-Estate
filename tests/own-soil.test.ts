@@ -70,7 +70,7 @@ describe('adding your own soil report', () => {
     await expect(add(owner, { conclusions: [{ pile_type: 'bored', diameter_m: 0.5, depth_m: 18, value: 600, unit: 'kN' }] })).rejects.toThrow('fs_required');
     const id = await add(owner, { boreholes: [hole], fs_used: 2.5, fs_clay: 2.5, fs_sand: 3 });
     const capacity = await db.rpc(owner, 'pile_capacity', { p_report: id, p_pile_type: 'bored', p_diameter: 0.508, p_length: 18.3 });
-    expect(capacity).toMatchObject({ complete: true, design_kn: 600, allowable_kn: 300, strict_kn: 250, signed: false });
+    expect(capacity).toMatchObject({ complete: true, design_kn: 600, allowable_kn: 600, strict_kn: 500, signed: false }); // 600 × 2.5 / 3, not halved
     const empty = await add(owner);
     expect(await db.rpc(owner, 'pile_capacity', { p_report: empty, p_pile_type: 'bored', p_diameter: 0.508, p_length: 18.3 }))
       .toMatchObject({ complete: false, boreholes: 0 });

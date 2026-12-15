@@ -119,13 +119,14 @@ function foundationSteel(i: Inputs) {
 /**
  * Footings without piles, worked out on their own: corner, edge and inner columns carry 1, 2 and 4 parts of the load,
  * each footing square on the assumed bearing (plus 10%), at least 1 m, depth 0.15 m + a fifth of the width, a 12 mm
- * mesh (16 mm from 2.5 m) at 150 mm, and the column carried on to 1.5 m below the ground. If one is too wide, a raft:
+ * mesh (16 mm from 2.5 m) at 150 mm, and the column carried on to 1.5 m below the ground. If one is too wide, or they cover more than half the ground, a raft:
  * the footprint plus 0.5 m all round, 0.25 m + 0.05 m a floor thick (0.3 to 1 m), 16 mm bars below and 12 mm above at
  * 150 mm both ways; none if even the raft presses the ground harder than its bearing.
  */
 function footings(i: Inputs) {
   if (i.pileCount > 0 || !(i.footingLoad > 0) || !(i.soilBearing > 0)) return null;
   const g = grid(i);
+  if (i.foundationType === 'mat') return raft(i, g); // a raft the user chose
   const counts: [number, number][] = [[4, 1], [2 * (g.nx - 2) + 2 * (g.ny - 2), 2], [(g.nx - 2) * (g.ny - 2), 4]];
   const kg = (mm: number) => (mm * mm) / 162;
   let m3 = 0; let steel = 0; let lean = 0; let pits = 0; let deepest = 0; let columns = 0;
@@ -137,6 +138,8 @@ function footings(i: Inputs) {
     if (b > 5 - 1.2) return raft(i, g);
     sized.push([n, b, h]);
   }
+  // Footings covering more than half the ground become a raft too.
+  if (sized.reduce((a, [n, b]) => a + n * b * b, 0) / g.floorM2 > 0.5) return raft(i, g);
   for (const [n, b, h] of sized) {
     const mm = b >= 2.5 ? 16 : 12;
     const bars = Math.floor((b - 0.15) / 0.15 + 1e-9) + 1;
@@ -407,7 +410,9 @@ function separate(i: Inputs) {
   const on = (k: string) => i[k] !== false;
   // Sand under the ground floor: the raised height less the slab (0.125), lean (0.075) and soling (0.075) on it, less the grade beams below them.
   const sandFill = i.fillDepth > 0.275 ? Math.max(0, footprint * (i.fillDepth - 0.275) - gbW * gbL * Math.max(0, Math.min(gbD, i.fillDepth) - 0.275)) : 0;
-  const works = (on('withEarthwork') ? dug * i.rateEarthwork + sandFill * i.rateFilling : 0)
+  const pileSite = i.pileCount * ((on('withPileHead') ? i.ratePileHead : 0) + (on('withIntegrity') ? i.rateIntegrity : 0))
+    + (i.pileLoadTest === true && i.pileCount > 0 ? Math.ceil(i.pileCount / 100) * i.rateLoadTest : 0);
+  const otherWork = (on('withEarthwork') ? dug * i.rateEarthwork + sandFill * i.rateFilling : 0)
     + (on('withShuttering') ? forms * i.rateShuttering : 0)
     + (on('withRoof') ? footprint * i.rateRoof : 0)
     + (finishes && on('withPaint') ? (plaster + area) * i.ratePaint : 0) + (finishes && on('withDoors') ? openings * i.rateDoors : 0)
@@ -417,12 +422,14 @@ function separate(i: Inputs) {
     + (i.withBoundary !== false ? Math.max(0, 4 * side - 4) * i.rateBoundary : 0)
     // Site costs: every pile head broken and tested, 1 load test in 100 piles when planned, all dug soil carted away,
     // a substation and fire system from 6 floors (or as chosen), and the fees as one amount.
-    + i.pileCount * ((on('withPileHead') ? i.ratePileHead : 0) + (on('withIntegrity') ? i.rateIntegrity : 0))
-    + (i.pileLoadTest === true && i.pileCount > 0 ? Math.ceil(i.pileCount / 100) * i.rateLoadTest : 0)
+    + pileSite
     + (on('withCarting') ? dug * i.rateCarting : 0)
     + (i.withSubstation === 'yes' || (i.withSubstation !== 'no' && i.floors >= 6) ? i.rateSubstation : 0)
     + (i.withFire === 'yes' || (i.withFire !== 'no' && i.floors >= 6) ? area / (0.3048 * 0.3048) * i.rateFire : 0)
     + (on('withFees') ? i.feesAmount : 0);
+  // The contingency on the piles: a share of everything the piles cost, as its own line of work.
+  const pileCost = pileParts * (payPilesTwice ? 1 : 1 + i.labourPct / 100) + piling + pileSite;
+  const works = otherWork + (i.pileCount > 0 && pileCost > 0 ? (pileCost * (i.foundationContingencyPct || 0)) / 100 : 0);
   return { concrete, wall, plaster, buy, materials, labour, piling, works, total: materials + labour + piling + works };
 }
 

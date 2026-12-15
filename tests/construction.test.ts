@@ -82,16 +82,22 @@ describe('the ten steps', () => {
       p_project: id, p_gate: 'structure', p_day: '2022-01-05', p_signed_by: 'Engineer A', p_role: 'Structural engineer', p_license: 'L-100', p_note: '', p_design: design,
     });
     for (const design of [null, {}, { ...DESIGN, pile_count: 0 }, { ...DESIGN, pile_count: 2.5 }, { ...DESIGN, pile_type: 'steel' }, { ...DESIGN, diameter_m: 0.1 },
-      { ...DESIGN, diameter_m: 3 }, { ...DESIGN, length_m: 1 }, { ...DESIGN, load_test: 'maybe' }, { ...DESIGN, diameter_m: '1; drop table x' }]) {
+      { ...DESIGN, diameter_m: 3 }, { ...DESIGN, length_m: 1 }, { ...DESIGN, load_test: 'maybe' }, { ...DESIGN, diameter_m: '1; drop table x' },
+      { ...DESIGN, floors: 0 }, { ...DESIGN, floors: 31 }, { ...DESIGN, floors: 2.5 }, { ...DESIGN, floors: 'ten' }, { ...DESIGN, floors: '' }]) {
       await expect(six(design), JSON.stringify(design)).rejects.toThrow('design_required');
     }
     await expect(six({ ...DESIGN, load_test: 'not_required' })).rejects.toThrow('reason_required');
-    await six({ ...DESIGN, pile_count: '72', diameter_m: 0.6096, load_test: 'not_required', load_test_reason: 'Engineer decided, call 01712345678 for details' });
+    await six({ ...DESIGN, pile_count: '72', diameter_m: 0.6096, load_test: 'not_required', load_test_reason: 'Engineer decided, call 01712345678 for details', floors: '10' });
     const [row] = await db.sql<any>(`select design from public.build_gate_signs where project_id = $1 and gate = 'structure'`, [id]);
-    expect(row.design).toMatchObject({ pile_count: 72, pile_type: 'bored', diameter_m: 0.61, length_m: 19.81, load_test: 'not_required' });
+    // The floors the design is for are kept, so an estimate for other floors does not reuse it.
+    expect(row.design).toMatchObject({ pile_count: 72, pile_type: 'bored', diameter_m: 0.61, length_m: 19.81, load_test: 'not_required', floors: 10 });
     expect(row.design.load_test_reason).not.toContain('01712345678'); // masked like every other reason
     expect((await db.sql<any>(`select design from public.build_gate_signs where project_id = $1 and gate = 'papers'`, [id]))[0].design).toBe(null);
     await expect(db.sql(`update public.build_gate_signs set design = '{}' where project_id = $1`, [id])).rejects.toThrow('append_only');
+    // Older callers can still sign without the floors; the design then says its floors are not known.
+    const other = (await project(6)).id;
+    const [old] = await db.sql<any>(`select design from public.build_gate_signs where project_id = $1 and gate = 'structure'`, [other]);
+    expect(old.design).toMatchObject({ pile_count: 60, floors: null });
   });
 
   it('building work waits for the right step, but materials and fees can be bought before', async () => {

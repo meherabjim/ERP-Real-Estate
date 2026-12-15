@@ -185,8 +185,8 @@ export function SoilSummary({ report, doc, title, sizes, tests, questions, findi
           </table>
         ) : <p className="text-muted">{tr('পাইলের ক্ষমতার পুরো তথ্য নেই।', 'The pile capacity data is not complete.')}</p>}
         <p className="mt-1 text-xs text-muted">{tr(
-          `নকশায় ধরা মান: সবচেয়ে দুর্বল বোরহোল, রিপোর্টের সবচেয়ে কড়া নিরাপত্তা গুণক, আর ${tests.some((t) => t.passed) ? 'পাস করা লোড টেস্ট থাকলে পুরো মান' : 'লোড টেস্ট না হওয়া পর্যন্ত অর্ধেক'}।`,
-          `Value for the design: the weakest borehole, the report’s strictest safety factor, and ${tests.some((t) => t.passed) ? 'the full value where a passed load test covers the size' : 'half until a pile load test is done'}.`,
+          `নকশায় ধরা মান: সবচেয়ে দুর্বল বোরহোল আর রিপোর্টের সবচেয়ে কড়া নিরাপত্তা গুণক, একবারই${tests.some((t) => t.passed) ? '; পাস করা লোড টেস্ট থাকলে গুণক 2.0 পর্যন্ত নামে' : ''}।`,
+          `Value for the design: the weakest borehole and the report’s strictest safety factor, applied once${tests.some((t) => t.passed) ? '; where a passed load test covers the size, the factor comes down to as low as 2.0' : ''}.`,
         )}</p>
       </Part>
 

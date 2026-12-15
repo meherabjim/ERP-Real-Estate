@@ -7,9 +7,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
 import { calculateEstimate, homeCount, partEstimate, type Inputs } from '../src/estimator/calc';
 import { assumedPileChoices, frameOnly, planFromReport } from '../src/estimator/design';
+import { assumedCapacityKn } from '../src/estimator/assumedSoil';
+import { pileValueKn } from '../src/estimator/strict';
 import { FIELDS } from '../src/estimator/fields';
 import { footingDetail, footingSize } from '../src/estimator/piling';
-import { costName, notIncluded } from '../src/estimator/tables';
+import { costName, notIncluded, NO_FOUNDATION } from '../src/estimator/tables';
 import { sqlFiles } from './helpers';
 
 let base: Inputs;
@@ -89,8 +91,8 @@ describe('footings without a soil report', () => {
     expect(i.capConcrete).toBeCloseTo(Math.ceil(f.m3 * 10) / 10, 6);
     expect(r.volumes.concrete.cap).toBeGreaterThan(5);
     expect(r.quantities.foundation.capSteelKg).toBeGreaterThan(0);
-    expect(costName(r, 'en')).toBe('Estimated building cost, on footings without a soil test');
-    expect(notIncluded(r, 'en')).not.toContain('Piles and pile caps');
+    expect(costName(r, 'en')).toBe('Estimated building cost, on footings');
+    expect(notIncluded(r, 'en')).not.toContain(NO_FOUNDATION.en);
     // Bigger footings with weaker ground.
     expect(noReport({ floors: 1, units: 1, unitArea: 1200, soilBearing: 50 }).capConcrete).toBeGreaterThan(i.capConcrete);
   });
@@ -108,7 +110,7 @@ describe('footings without a soil report', () => {
     expect(g.a * g.b).toBeGreaterThan(r.volumes.footprint);
     expect(i.capConcrete).toBeCloseTo(Math.ceil(f.m3 * 10) / 10, 6);
     expect(r.quantities.foundation.capSteelKg / (g.a * g.b)).toBeGreaterThan(20);
-    expect(costName(r, 'en')).toBe('Estimated building cost, on footings without a soil test');
+    expect(costName(r, 'en')).toBe('Estimated building cost, on a raft');
     // A raft costs more than footings would, and never less than nothing: 5 floors cost more a sq ft than 4 without it.
     const four = calculateEstimate(noReport({ floors: 4, units: 2, unitArea: 1200, soilBearing: 300 }));
     expect(r.cost.total).toBeGreaterThan(four.cost.total);
@@ -120,8 +122,9 @@ describe('footings without a soil report', () => {
     expect(noReport({ floors: 6 }).capConcrete).toBe(0);
     expect(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 300 }).capConcrete).toBeGreaterThan(0);
     const tall = calculateEstimate(noReport({ floors: 6 }));
-    expect(costName(tall, 'en')).toBe('Estimated building cost, without piles');
-    expect(notIncluded(tall, 'en')).toContain('Piles and pile caps (added once there is a soil report)');
+    // No foundation at all: the total is marked incomplete and the foundation leads what is not included.
+    expect(costName(tall, 'en')).toBe('Incomplete – no foundation: subtotal');
+    expect(notIncluded(tall, 'en').startsWith(NO_FOUNDATION.en)).toBe(true);
   });
 
   it('gives no footings when a soil report is attached but has no pile capacity', () => {
@@ -152,18 +155,23 @@ describe('updating saved estimates', () => {
 });
 
 describe('piles without a soil report', () => {
-  it('sizes piles on the assumed friction only when asked, even for 1 floor', () => {
-    const one = { ...base, floors: 1, pileWithoutTest: true };
-    // 15 kN/m² × π × 0.508 m × 18.3 m = 438 kN, nothing for the tip.
-    expect(assumedPileChoices(one).find((c) => c.pileDia === 0.508 && c.pileLength === 18.3)!.capacity!.strict_kn).toBe(438);
+  it('sizes piles on the assumed soil, even for 1 floor', () => {
+    const one = { ...base, floors: 1 };
+    // The two sample reports' SPT readings, by the report's own method (friction and tip): the weaker report's weakest
+    // borehole carries 475.2 kN on a 508 mm × 18.3 m pile (the report's own table gives 523 kN for its weakest).
+    expect((one as Inputs).pileFriction).toBe(6);
+    const c = assumedPileChoices(one).find((x) => x.pileDia === 0.508 && x.pileLength === 18.3)!.capacity!;
+    expect(c).toMatchObject({ complete: true, from_spt: true, fs_used: 3, load_tested: false, strict_kn: 475.2 });
+    expect(c.strict_kn).toBe(assumedCapacityKn(0.508, 18.3, 6)!.kn);
     const plan = planFromReport(one, assumedPileChoices(one))!;
     expect(plan.patch.pileCount).toBeGreaterThan(0);
     const piled = calculateEstimate({ ...one, ...plan.patch });
     expect(piled.quantities.foundation.pile).toBeTruthy();
-    // A higher friction gives fewer or the same piles, and is not doubled by a load test.
+    // A higher friction floor gives fewer or the same piles. A planned load test acts as with a report's SPT values:
+    // the safety factor comes down from 3 to 2.
     const firm = planFromReport({ ...one, pileFriction: 40 }, assumedPileChoices({ ...one, pileFriction: 40 }))!;
     expect(firm.perPileKn).toBeGreaterThanOrEqual(plan.perPileKn);
-    expect(planFromReport({ ...one, pileLoadTest: true }, assumedPileChoices(one))!.perPileKn).toBe(plan.perPileKn);
+    expect(pileValueKn(c, { ...one, pileLoadTest: true })).toBeCloseTo((c.strict_kn! * 3) / 2, 6);
   });
 });
 

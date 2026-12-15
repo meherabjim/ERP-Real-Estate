@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Archive, Percent, Plus } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { calculateEstimate, canCompareCost } from '../estimator/calc';
-import { frameOnly } from '../estimator/design';
+import { chooseFoundation, sourceOf } from '../estimator/design';
 import { withRoomsFitted } from '../estimator/space';
 import { FIELD_BY_KEY } from '../estimator/fields';
 import type { DefaultRow } from '../estimator/inputs';
@@ -24,13 +24,14 @@ export default function Estimates() {
     const [estimates, projects] = await Promise.all([
       b.select<Estimate>('estimates', { eq: { archived: false }, order: 'updated_at', desc: true }), b.select<Project>('projects'),
     ]);
-    // The rooms that fit (an estimate keeps the rooms asked for). An estimate saved before 2026-12-08 may hold assumed piles. Without a soil report or a project (whose signed design
-    // could give the piles) there are no piles, the same as on the estimate's own page.
+    // The rooms that fit (an estimate keeps the rooms asked for). Without a soil report or a project (whose signed design
+    // could give the piles) the foundation is chosen as on the estimate's own page: footings, a raft or piles on the
+    // assumed soil friction.
     const inputs = (e: Estimate) => {
       const i = withRoomsFitted(e.inputs);
-      return e.soil_report_id || e.project_id ? i : { ...i, ...frameOnly(i) };
+      return e.soil_report_id || e.project_id ? i : chooseFoundation(i, { plan: null, soil: null, report: false }).inputs;
     };
-    return estimates.map((e) => ({ ...e, project: projects.find((p) => p.id === e.project_id), result: calculateEstimate(inputs(e)) }));
+    return estimates.map((e) => { const result = calculateEstimate(inputs(e)); return { ...e, project: projects.find((p) => p.id === e.project_id), result, source: sourceOf(inputs(e), result) }; });
   });
 
   return (
@@ -57,7 +58,7 @@ export default function Estimates() {
                       </Link>
                       <IconButton icon={Archive} label={tr(`${e.name}: তালিকা থেকে সরান`, `${e.name}: remove from list`)} onClick={() => setRemoving(e)} />
                     </div>
-                    <p className="mt-3 text-xs text-muted">{costName(e.result, lang)}</p>
+                    <p className="mt-3 text-xs text-muted">{costName(e.result, lang, e.source)}</p>
                     <p className="text-2xl font-semibold">{wholeMoney(wholeCost(e.result).total)}</p>
                     <p className="text-sm text-muted">
                       {tr('প্রতি বর্গফুট', 'Per sq ft')} {wholeMoney(e.result.cost.perSqft)} · {formatNumber(e.result.volumes.area.sqft)} {tr('বর্গফুট', 'sq ft')}

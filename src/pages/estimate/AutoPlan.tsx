@@ -3,14 +3,14 @@ import { Sparkles } from 'lucide-react';
 import { useApp } from '../../context/App';
 import { autoPlan, usesOption } from '../../estimator/autoplan';
 import type { Inputs } from '../../estimator/calc';
-import { footingsWithoutReport } from '../../estimator/design';
+import type { FoundationSource } from '../../estimator/design';
 import { USUAL_COVERAGE, USUAL_FAR } from '../../estimator/inputs';
 import { hasFire, hasLift, hasSubstation } from '../../estimator/works';
 import { Badge } from '../../components/ui';
 
 const n = (x: number) => Math.round(x).toLocaleString('en-IN');
 
-export function AutoPlan({ inputs, soil, guessed, onUse }: { inputs: Inputs; soil: boolean; guessed: boolean; onUse?: (values: Inputs) => void }) {
+export function AutoPlan({ inputs, source, onUse }: { inputs: Inputs; source: FoundationSource; onUse?: (values: Inputs) => void }) {
   const { tr } = useApp();
   const plan = autoPlan(inputs);
   if (!plan) return null;
@@ -63,13 +63,17 @@ export function AutoPlan({ inputs, soil, guessed, onUse }: { inputs: Inputs; soi
               : tr('লিফট: ধরা হয়নি। চাইলে "লিফট" ঘরে "হ্যাঁ" দিন।', 'Lift: not counted. Set "Lift" to "Yes" to add one.')}</li>
           <li>{yes(hasSubstation(inputs), ['সাবস্টেশন', 'Substation'], ruleWhy('withSubstation'))}</li>
           <li>{yes(hasFire(inputs), ['অগ্নিনির্বাপণ ব্যবস্থা', 'Fire fighting system'], ruleWhy('withFire'))}</li>
-          <li>{soil
+          <li>{source === 'design'
+            ? tr('ভিত: প্রকল্পের সই করা কাঠামোর নকশা থেকে পাইল।', 'Foundation: piles from the project’s signed structural design.')
+            : source === 'report'
             ? tr('ভিত: মাটির রিপোর্ট থেকে পাইলের সংখ্যা, ব্যাস ও দৈর্ঘ্য।', 'Foundation: the number, width and length of the piles come from the soil report.')
-            : guessed
-              ? tr('ভিত: মাটি পরীক্ষা ছাড়াই ধরে নেওয়া মানে মোটামুটি পাইল।', 'Foundation: rough piles on assumed soil values, without a soil test.')
-              : footingsWithoutReport(inputs)
-              ? tr(`ভিত: ${floors} তলা ছোট ভবন, তাই ফুটিং।`, `Foundation: footings, as a building of ${floors} ${floors === 1 ? 'floor' : 'floors'} is small.`)
-              : tr('ভিত: পাইল লাগবে; মাটির রিপোর্ট দিলে সঠিক হিসাব হবে।', 'Foundation: piles are needed; a soil report gives the right numbers.')}</li>
+            : source === 'assumedPiles'
+              ? tr('ভিত: ধরে নেওয়া মাটিতে পাইল; আনুমানিক, মাটির রিপোর্ট লাগবে।', 'Foundation: piles on an assumed soil; approximate, soil report needed.')
+              : source === 'footing'
+              ? tr(`ভিত: ${floors} তলা ভবনের জন্য ফুটিং।`, `Foundation: footings for a building of ${floors} ${floors === 1 ? 'floor' : 'floors'}.`)
+              : source === 'raft'
+              ? tr(`ভিত: ${floors} তলা ভবনের জন্য র‍্যাফট।`, `Foundation: a raft for a building of ${floors} ${floors === 1 ? 'floor' : 'floors'}.`)
+              : tr('ভিত: ধরা যায়নি; ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট লাগবে।', 'Foundation: none counted; even assumed piles do not fit under the building. A soil report is needed.')}</li>
         </ul>
       </div>
     </div>

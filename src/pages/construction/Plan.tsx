@@ -30,7 +30,7 @@ export function Plan({ data, admin, canEdit, open }: TabProps) {
                   {s && <span className="block text-xs text-muted">{[formatDate(s.signed_on), s.signed_by, s.signed_role, s.license_no, s.note].filter(Boolean).join(' · ')}</span>}
                   {s?.design && (
                     <span className="mt-1 block text-xs">
-                      {tr(`নকশা: ${s.design.pile_count}টি ${s.design.pile_type === 'bored' ? 'বোরড' : 'প্রিকাস্ট'} পাইল, ব্যাস ${s.design.diameter_m} মিটার, দৈর্ঘ্য ${s.design.length_m} মিটার · লোড টেস্ট ${s.design.load_test === 'required' ? 'লাগবে' : 'লাগবে না'}`,
+                      {s.design.floors ? tr(`${s.design.floors} তলার জন্য · `, `For ${s.design.floors} floors · `) : ''}{tr(`নকশা: ${s.design.pile_count}টি ${s.design.pile_type === 'bored' ? 'বোরড' : 'প্রিকাস্ট'} পাইল, ব্যাস ${s.design.diameter_m} মিটার, দৈর্ঘ্য ${s.design.length_m} মিটার · লোড টেস্ট ${s.design.load_test === 'required' ? 'লাগবে' : 'লাগবে না'}`,
                         `Design: ${s.design.pile_count} ${s.design.pile_type} piles, ${s.design.diameter_m} m wide, ${s.design.length_m} m long · load test ${s.design.load_test === 'required' ? 'needed' : 'not needed'}`)}
                       {s.design.load_test_reason && ` (${s.design.load_test_reason})`}
                     </span>

@@ -1,10 +1,12 @@
 /** The printed estimate (and its PDF). It has its own layout, so buttons, closed boxes and empty space are never printed. */
 import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
-import { bricksPerM3, partEstimate, type CostPart, openingsFromRooms, scheduleWarnings, type Inputs, type Result } from '../estimator/calc';
+import { bricksPerM3, partEstimate, type CostPart, type PartOptions, openingsFromRooms, scheduleWarnings, type Inputs, type Result } from '../estimator/calc';
 import { SECTIONS, unitName } from '../estimator/fields';
 import { brickCheck, floorLoad, ownWeight, pileCheck, pileValueKn, type Capacity } from '../estimator/strict';
-import { boughtAmount, partNote, partTitle } from './CostPart';
+import { foundationFloorsOf } from '../estimator/design';
+import { boughtAmount, engineerText, partLines, partNote, partTitle } from './CostPart';
+import { sourceOf } from '../estimator/design';
 import { PilingTables } from './PilingEstimate';
 import { SiteGuideList } from './SiteGuide';
 import type { SoilFacts } from '../estimator/siteGuide';
@@ -29,13 +31,15 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   );
 }
 
-export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, guide, roomPlan = null }: {
+export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, partOptions = {}, guide, roomPlan = null }: {
   title: string; refNo: string; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
   guide?: { perPileKn: number | null; fromReport: boolean; soil: SoilFacts | null; loadTest?: { before: number; after: number; saving: number } | null; sizeWhy?: [string, string] | null };
   /** The part chosen on the screen. Its cost comes first, before the whole building. */
-  part?: CostPart; built?: number;
+  part?: Exclude<CostPart, 'start'>; built?: number;
+  /** Adding floors: the floors the existing foundation was designed for, and the flats on the top new floor. */
+  partOptions?: PartOptions;
   /** The rooms that fit, when some asked for do not (space.ts). */
   roomPlan?: [string, string] | null;
 }) {
@@ -47,7 +51,8 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
   const whole = (n: number) => formatNumber(Math.round(n));
   const piles = pileCheck(inputs, r, capacity);
   const { removed } = r.volumes;
-  const p = part === 'building' ? null : partEstimate(inputs, part, built);
+  const p = part === 'building' ? null : partEstimate(inputs, part, built, partOptions);
+  const source = sourceOf(inputs, r);
   /** With a part, its own section comes first and the others move down by one. The piling estimate adds one more. */
   const o = p ? 1 : 0;
   const pl = r.quantities.foundation.pile ? 1 : 0;
@@ -80,6 +85,9 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
     [tr('কাজের সময়', 'Time'), p.days ? tr(`প্রায় ${p.days} কর্মদিবস`, `About ${p.days} working days`) : tr(`পুরো ভবন ${r.labour.elapsedDays} কর্মদিবস`, `Whole building ${r.labour.elapsedDays} working days`)],
   ] : buildingBoxes;
   const checks: [string, string][] = [
+    ...(foundationFloorsOf(inputs) !== Number(inputs.floors) ? [[tr('ফাউন্ডেশন', 'Foundation'), foundationFloorsOf(inputs) === 0
+      ? tr(`পাইল নেই, ফুটিং; এখন ${inputs.floors} তলা`, `No piles, footings; ${inputs.floors} floors built now`)
+      : tr(`${foundationFloorsOf(inputs)} তলার জন্য; এখন ${inputs.floors} তলা`, `Designed for ${foundationFloorsOf(inputs)} floors; ${inputs.floors} built now`)]] as [string, string][] : []),
     [tr('কংক্রিট ও দেয়ালের ওজন (পাইল ছাড়া)', 'Weight of concrete and walls, without piles'), `${whole(ownWeight(r))} ${kn}`],
     [tr('মানুষ, আসবাব ও ফিনিশিং (অনুমান)', 'People, furniture and finishes (assumed)'), `${whole(floorLoad(inputs, r))} ${kn}`],
     [tr('প্রকৌশলীর দেওয়া মোট লোড', 'Total load from the engineer'), inputs.buildingLoad === null ? tr('দেওয়া হয়নি', 'Not entered') : `${whole(inputs.buildingLoad)} ${kn}`],
@@ -87,7 +95,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
     [tr('প্রতি পাইলের কড়া মান', 'Strict value per pile'), capacity?.complete ? `${formatNumber(pileValueKn(capacity, inputs)!)} ${kn}` : tr('জানা নেই', 'Not known')],
     ...(capacity?.complete ? [
       [tr('রিপোর্টের সবচেয়ে কম মানের বোরহোল', 'Weakest borehole in the report'), `${capacity.lowest_borehole ?? '—'}: ${formatNumber(capacity.design_kn!)} ${kn}`] as [string, string],
-      [tr('নিরাপত্তা গুণক ও লোড টেস্ট', 'Safety factor and load test'), `FS ${capacity.fs_stated ?? capacity.fs_used}${capacity.load_tested ? '' : inputs.pileLoadTest === true ? tr('; লোড টেস্ট করা হবে ধরে পুরো মান (টেস্টে নকশার 2 গুণ ভার নিতে হবে)', '; full value, as a load test is planned (it must carry twice the design load)') : tr('; লোড টেস্ট নেই, তাই 50%', '; no load test, so 50%')}`] as [string, string],
+      [tr('নিরাপত্তা গুণক ও লোড টেস্ট', 'Safety factor and load test'), `FS ${capacity.fs_stated ?? capacity.fs_used}${capacity.load_tested ? '' : inputs.pileLoadTest === true ? tr('; লোড টেস্ট করা হবে, তাই নিরাপত্তা গুণক 2.0 (টেস্টে নকশার 2 গুণ ভার নিতে হবে)', '; FS 2.0, as a load test is planned (it must carry twice the design load)') : ''}`] as [string, string],
       [tr('পাইল লাগবে', 'Piles needed'), tr(`কমপক্ষে ${piles.atLeast}টি; এস্টিমেটে ${inputs.pileCount}টি`, `at least ${piles.atLeast}; the estimate has ${inputs.pileCount}`)] as [string, string],
     ] : []),
     ...(guide?.sizeWhy ? [[tr('পাইলের মাপ কেন এটি', 'Why this pile size'), tr(...guide.sizeWhy)]] as [string, string][] : []),
@@ -121,7 +129,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
       {!valid && <p className="mt-3 border border-bad p-2 font-semibold text-bad">{tr('কিছু মান ঠিক নেই, তাই শেষ সঠিক হিসাবটি ছাপা হয়েছে।', 'Some values are not valid, so the last correct result is printed.')}</p>}
       <div className="mt-4 grid break-inside-avoid grid-cols-[1.25fr_1fr] gap-3">
         <div className="rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] p-4">
-          <p className="text-[8.5pt] font-semibold text-muted">{p && part !== 'building' ? partTitle(part, inputs, built, tr) : costName(r, lang)}</p>
+          <p className="text-[8.5pt] font-semibold text-muted">{p && part !== 'building' ? partTitle(part, inputs, built, tr) : costName(r, lang, source)}</p>
           <p className="mt-1 text-[24pt] leading-none font-bold text-night">{wholeMoney(p ? p.total : cost.total)}</p>
           {p && p.pileRateMissing && <p className="mt-2 text-[8.5pt] text-bad">{tr('পাইলিং কাজের দর নেই, তাই এই খরচ আসলের চেয়ে কম।', 'The piling rate is missing, so this cost is too low.')}</p>}
           {!p && cost.piles > 0 && (
@@ -141,8 +149,11 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         {farText(inputs)?.high && <p className="font-semibold text-bad">{tr(...farText(inputs)!.text)}</p>}
         {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
         {serviceWarnings(inputs).map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
-        {!soil && inputs.pileWithoutTest === true && inputs.pileCount > 0 && (
-          <p className="font-semibold text-bad">{tr('পাইলের হিসাব মাটি পরীক্ষা ছাড়া, ধরে নেওয়া মাটির ঘর্ষণে করা। এটি শুধু ধারণার জন্য; মাটি পরীক্ষার পরে পাইলের সংখ্যা ও দৈর্ঘ্য বদলাবে।', 'The piles are estimated without a soil test, on an assumed soil friction. This is only a guide; the number and length of the piles will change after a soil test.')}</p>
+        {source === 'none' && (
+          <p className="font-semibold text-bad">{tr('মোট খরচ অসম্পূর্ণ: কোনো ফাউন্ডেশন ধরা যায়নি, কারণ ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।', 'The total is incomplete: no foundation could be counted, as even assumed piles do not fit under the building. A soil report and an engineer’s design are needed. The flat and floor shares leave it out too.')}</p>
+        )}
+        {source === 'assumedPiles' && (
+          <p className="font-semibold text-bad">{tr('পাইল: আনুমানিক, মাটির রিপোর্ট লাগবে। পাইলের হিসাব মাটি পরীক্ষা ছাড়া, ধরে নেওয়া মাটিতে (অ্যাপের দুটি নমুনা মাটির রিপোর্টের SPT, যেটায় কম আসে)। মাটি পরীক্ষার পরে পাইলের সংখ্যা ও দৈর্ঘ্য বদলাবে।', 'Piles: approximate, soil report needed. The piles are worked out without a soil test, on an assumed soil (the SPT readings of the app’s two sample soil reports, the lower of the two). Their number and length will change after a soil test.')}</p>
         )}
       </div>
 
@@ -164,7 +175,14 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
             </tbody>
             <tfoot><tr><td colSpan={3}>{tr('মোট', 'Total')}</td><td className="num">{wholeMoney(p.total)}</td></tr></tfoot>
           </table>
-          <p className="mt-1 text-[8pt] text-muted">{partNote(part, inputs, tr)}{part === 'addFloors' ? ` ${tr(`আগের ${built} তলার পাইল, কলাম ও ছাদ মোট ${inputs.floors} তলার ভার নিতে পারবে কি না, কাজ শুরুর আগে কাঠামো প্রকৌশলীকে দিয়ে যাচাই করাতে হবে।`, `Before any work, a structural engineer must check that the piles, columns and roof of the built floors can carry ${inputs.floors} floors in all.`)}` : ''}{p.days ? ` ${tr(`প্রায় ${p.days} কর্মদিবস।`, `About ${p.days} working days.`)}` : ''}</p>
+          {partLines(p, tr).length > 0 && (
+            <table className="table mt-2">
+              <tbody>{partLines(p, tr).map(([name, value]) => <tr key={name}><td>{name}</td><td className="num">{wholeMoney(value)}</td></tr>)}</tbody>
+            </table>
+          )}
+          {part === 'floor' && <p className="mt-1">{tr(`শুধু তলাটি (ফাউন্ডেশন ও নিচতলা ছাড়া): ${wholeMoney(p.bare ?? 0)}`, `Only the floor (no foundation or ground floor): ${wholeMoney(p.bare ?? 0)}`)}</p>}
+          {p.add?.needsEngineer && <p className="mt-1 font-semibold text-bad">{tr('প্রকৌশলীর যাচাই লাগবে: ', 'Needs engineer check: ')}{engineerText(p, inputs, tr)}</p>}
+          <p className="mt-1 text-[8pt] text-muted">{partNote(part, inputs, tr)}{p.days ? ` ${tr(`প্রায় ${p.days} কর্মদিবস।`, `About ${p.days} working days.`)}` : ''}</p>
           <p className="mt-2 font-semibold">{tr('নিচের হিসাব পুরো ভবনের।', 'The sections below are for the whole building.')}</p>
         </Section>
       )}
@@ -186,7 +204,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
             <tr><td colSpan={3}>{tr('অন্যান্য কাজ ও ফিনিশিং (নিচে আলাদা)', 'Other work and finishes (listed below)')}</td><td className="num">{wholeMoney(cost.works.total)}</td></tr>
             {cost.piles > 0 && <tr className="text-muted"><td colSpan={3} className="italic">{tr('ওপরের খরচের মধ্যে পাইল (মালামাল, শ্রমিক ও পাইলিং)', 'Included above: piles (materials, labour and piling)')}</td><td className="num italic">{wholeMoney(cost.piles)}</td></tr>}
           </tbody>
-          <tfoot><tr><td colSpan={3}>{costName(r, lang)}</td><td className="num">{wholeMoney(cost.total)}</td></tr></tfoot>
+          <tfoot><tr><td colSpan={3}>{costName(r, lang, source)}</td><td className="num">{wholeMoney(cost.total)}</td></tr></tfoot>
         </table>
         <p className="mt-1 text-xs text-muted">{tr(
           `রডে ${inputs.wasteSteel}% ও বাকিতে ${inputs.waste}% অপচয় ধরা আছে; সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়। হিসাবে পুরো দশমিক ধরা হয়, তাই ছাপা পরিমাণ × দরের সাথে কয়েক টাকার পার্থক্য হতে পারে। মূল কাঠামো ${wholeMoney(cost.shell)}, ভেতরের কাজ (টাইলস, রং, দরজা-জানালা, স্যানিটারি, বিদ্যুৎ) ${wholeMoney(cost.interior)}।`,
@@ -196,7 +214,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         <h3 className="mt-3 mb-1 font-semibold text-night">{tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')}</h3>
         <OtherWorksTable result={r} />
         <p className="mt-1 text-xs text-muted">{tr('এই দরে শ্রমিকসহ পুরো কাজ ধরা, তাই শ্রমিকের হার এখানে আবার যোগ হয়নি।', 'These rates include the labour, so the labour percentage is not added to them.')}</p>
-        <p className="mt-2 break-inside-avoid"><b>{tr('এই খরচে যা নেই', 'Not included in this cost')}:</b> {notIncluded(r, lang)}</p>
+        <p className="mt-2 break-inside-avoid"><b>{tr('এই খরচে যা নেই', 'Not included in this cost')}:</b> {notIncluded(r, lang, source)}</p>
       </Section>
 
       <Section n={2 + o} title={tr('রডের নকশা ও পাথর-খোয়া', 'Bar design, stone and brick chips')}>

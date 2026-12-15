@@ -1,6 +1,7 @@
 /** Names for the results, and the results as rows for copying and CSV. */
 import { formatMoney } from '../lib/format';
-import { groundUse, homeCount, MATERIAL_IDS, partEstimate, workingToCalendarDays, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
+import { calculateEstimate, groundUse, homeCount, MATERIAL_IDS, partEstimate, workingToCalendarDays, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
+import { sourceOf, type FoundationSource } from './design';
 import { landText } from './inputs';
 import { SECTIONS, unitName, type InputField, type Text } from './fields';
 import { hasFire, hasGenerator, hasLift, hasSubstation, isOn } from './works';
@@ -61,11 +62,15 @@ const WHOLE = new Set(['cement', 'bricks', 'steel']);
 export const amountStep = (id: string) => (WHOLE.has(id) ? 1 : 0.01);
 
 /** The app does not price everything, so it never calls this the total cost of a building. */
-export const costName = (r: Result, lang: Lang) => (r.cost.pileRateMissing
+export const costName = (r: Result, lang: Lang, source: FoundationSource = sourceOf({}, r)) => (r.cost.pileRateMissing
   ? t('অসম্পূর্ণ, পাইলিংয়ের দর নেই: আংশিক যোগফল', 'Incomplete – piling rate missing: subtotal')
-  : r.quantities.foundation.pile ? t('আনুমানিক নির্মাণ খরচ', 'Estimated building cost')
-  : r.quantities.foundation.caps?.footing ? t('আনুমানিক নির্মাণ খরচ, মাটি পরীক্ষা ছাড়া ফুটিং ধরে', 'Estimated building cost, on footings without a soil test')
-  : t('আনুমানিক নির্মাণ খরচ, পাইল ছাড়া', 'Estimated building cost, without piles'))[lang];
+  : source === 'none' ? t('অসম্পূর্ণ, ফাউন্ডেশন নেই: আংশিক যোগফল', 'Incomplete – no foundation: subtotal')
+  : source === 'assumedPiles' ? t('নির্মাণ খরচ, ধরে নেওয়া পাইলে: আনুমানিক, মাটির রিপোর্ট লাগবে', 'Building cost on assumed piles: approximate, soil report needed')
+  : source === 'footing' ? t('আনুমানিক নির্মাণ খরচ, ফুটিংয়ে', 'Estimated building cost, on footings')
+  : source === 'raft' ? t('আনুমানিক নির্মাণ খরচ, র‍্যাফটে', 'Estimated building cost, on a raft')
+  : t('আনুমানিক নির্মাণ খরচ', 'Estimated building cost'))[lang];
+/** No foundation fits (source 'none'): the foundation leads the list of what is not included. */
+export const NO_FOUNDATION = t('ফাউন্ডেশন (পাইল বা ফুটিং): ধরে নেওয়া পাইলও ভবনের নিচে ধরে না, তাই মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে', 'The foundation (piles or footings): even assumed piles do not fit under the building, so a soil report and an engineer’s design are needed');
 /** What the cost never includes, and the usual items it includes only when they are priced (works.ts). */
 const LEFT_OUT: { id?: 'substation' | 'fire' | 'fees'; text: Text }[] = [
   { text: t('জমির দাম', 'Land') },
@@ -81,12 +86,12 @@ const joinList = (items: string[], lang: Lang) => (lang === 'bn' ? `${items.join
   : `${items.length > 1 ? `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}` : items[0]}.`);
 export const NOT_INCLUDED = t(joinList(LEFT_OUT.map((x) => x.text.bn), 'bn'), joinList(LEFT_OUT.map((x) => x.text.en), 'en'));
 
-/** Without a soil report there are no piles or pile caps in the cost, so they lead the list of what is not included. */
-export const notIncluded = (r: Result, lang: Lang): string => {
+/** When no foundation fits (source 'none'), the foundation leads the list of what is not included. */
+export const notIncluded = (r: Result, lang: Lang, source: FoundationSource = sourceOf({}, r)): string => {
   const has = r.cost.works.has ?? {};
   const base = joinList(LEFT_OUT.filter((x) => !x.id || !has[x.id]).map((x) => x.text[lang]), lang);
   const extra = [
-    ...(r.quantities.foundation.pile || r.quantities.foundation.caps?.footing ? [] : [t('পাইল ও পাইল ক্যাপ (মাটির রিপোর্ট দিলে যোগ হবে)', 'Piles and pile caps (added once there is a soil report)')]),
+    ...(source === 'none' ? [NO_FOUNDATION] : []),
     ...r.cost.works.off,
     ...(r.cost.works.noPlot ? [t('সীমানা দেয়াল (প্লটের আয়তন দিলে যোগ হবে)', 'Boundary wall (added once the plot area is entered)')] : []),
   ].map((x) => x[lang]);
@@ -140,11 +145,11 @@ export function inputText(f: InputField, value: unknown, lang: Lang): string {
  * How many flats the building has, and what one flat of the floors above costs: the whole building, piles and
  * foundation included, shared by floor area (partEstimate). A house on the ground floor is not a flat.
  */
-export function flatShare(i: Inputs): { flats: number; house: boolean; area: number; perFlat: number } | null {
+export function flatShare(i: Inputs): { flats: number; house: boolean; area: number; perFlat: number; noFoundation: boolean } | null {
   const house = groundUse(i) === 'house' && i.floors >= 1;
   const flats = homeCount(i) - (house ? 1 : 0);
   if (!(flats > 0) || !(i.unitArea > 0)) return null;
-  return { flats, house, area: i.unitArea, perFlat: Math.round(partEstimate(i, 'flat').total) };
+  return { flats, house, area: i.unitArea, perFlat: Math.round(partEstimate(i, 'flat').total), noFoundation: sourceOf(i, calculateEstimate(i)) === 'none' };
 }
 
 /** The flats in words, for the page and the print. */
@@ -153,8 +158,8 @@ export function flatShareText(i: Inputs): [string, string] | null {
   if (!f) return null;
   const sq = Math.round(f.area).toLocaleString('en-IN');
   return [
-    `মোট ${f.flats}টি ফ্ল্যাট${f.house ? ' ও নিচতলায় একটি বাসা' : ''}। প্রতিটি ${sq} বর্গফুটের ফ্ল্যাটে প্রায় ${wholeMoney(f.perFlat)} (পাইল ও ভিতসহ পুরো ভবনের খরচ আয়তন অনুযায়ী ভাগ করে)।`,
-    `${f.flats} ${f.flats === 1 ? 'flat' : 'flats'} in all${f.house ? ', and a house on the ground floor' : ''}. Each flat of ${sq} sq ft costs about ${wholeMoney(f.perFlat)} (the whole building, piles and foundation included, shared by floor area).`,
+    `মোট ${f.flats}টি ফ্ল্যাট${f.house ? ' ও নিচতলায় একটি বাসা' : ''}। প্রতিটি ${sq} বর্গফুটের ফ্ল্যাটে প্রায় ${wholeMoney(f.perFlat)} ${f.noFoundation ? '(ফাউন্ডেশন ছাড়া: কোনো ফাউন্ডেশন ধরা যায়নি, তাই এই ভাগে তা নেই)' : '(পাইল ও ভিতসহ পুরো ভবনের খরচ আয়তন অনুযায়ী ভাগ করে)'}।`,
+    `${f.flats} ${f.flats === 1 ? 'flat' : 'flats'} in all${f.house ? ', and a house on the ground floor' : ''}. Each flat of ${sq} sq ft costs about ${wholeMoney(f.perFlat)} ${f.noFoundation ? '(without the foundation: none could be counted, so this share leaves it out)' : '(the whole building, piles and foundation included, shared by floor area)'}.`,
   ];
 }
 
@@ -201,10 +206,10 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
     [tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes'), cost.works.total],
     [tr('ভবনের মূল কাঠামো', 'Building shell'), cost.shell],
     [tr('ভেতরের কাজ (টাইলস, রং, দরজা-জানালা, স্যানিটারি, বিদ্যুৎ)', 'Interior (tiles, paint, doors and windows, sanitary, electrical)'), cost.interior],
-    [costName(r, lang), cost.total],
+    [costName(r, lang, sourceOf(inputs, r)), cost.total],
     [tr('নির্মিত এলাকার প্রতি বর্গফুটে', 'For each sq ft of built-up area'), round(r.cost.perSqft)],
     [tr('কার্পেট এরিয়ার প্রতি বর্গফুটে', 'For each sq ft of carpet area'), r.cost.perCarpetSqft === null ? '—' : round(r.cost.perCarpetSqft)],
-    [tr('এই খরচে যা নেই', 'Not included in this cost'), notIncluded(r, lang)],
+    [tr('এই খরচে যা নেই', 'Not included in this cost'), notIncluded(r, lang, sourceOf(inputs, r))],
     [],
     [tr('কাজ', 'Task'), tr('কর্মদিবস', 'Working days'), tr('জনবল', 'Crew'), tr('জন-দিন', 'Person-days')],
     ...r.labour.rows.map((x) => [TASKS[x.task][lang], x.days, x.crew, x.personDays]),

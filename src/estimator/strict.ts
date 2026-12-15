@@ -69,14 +69,26 @@ export function brickCheck(i: Inputs) {
   return { count, bricks, mortar, filled: bricks + mortar, possible: bricks + mortar <= 1 + 1e-9 };
 }
 
+/** The safety factor the database uses for pile values worked out from SPT readings. */
+export const SPT_FS = 3;
+/** The safety factor a passed pile load test allows [VERIFY with the engineer against BNBC 2020 Part 6]. */
+export const TESTED_FS = 2;
+
 /**
- * The value of one pile used for the design. Without a load test the database halves the report's value. When the
- * user plans a load test (pileLoadTest), the full value is used: the test must then reach twice the design load,
- * or more piles are needed. A load test already in the report counts in the database.
+ * The value of one pile used for the design, with one safety factor only. The report's value already has its safety
+ * factor (2.5 to 3), so it is used as it is. A value worked out from SPT readings uses the engineer's factor
+ * (pileSafetyFactor, 3 unless changed). When the user plans a load test (pileLoadTest), the factor comes down to 2.0:
+ * the test must then reach twice the design load, or more piles are needed. A load test already in the report counts
+ * in the database.
  */
 export function pileValueKn(capacity: Capacity | null | undefined, i: Inputs): number | null {
   if (!capacity?.complete || capacity.strict_kn == null) return null;
-  return capacity.strict_kn * (i.pileLoadTest === true && !capacity.load_tested ? 2 : 1);
+  if (capacity.load_tested) return capacity.strict_kn;
+  const used = capacity.from_spt ? SPT_FS : Math.max(Number(capacity.fs_used) || 0, Number(capacity.fs_stated) || 0);
+  if (!(used > 0)) return capacity.strict_kn;
+  const own = capacity.from_spt ? Number(i.pileSafetyFactor) || SPT_FS : used;
+  const fs = i.pileLoadTest === true ? Math.min(own, TESTED_FS) : own;
+  return (capacity.strict_kn * used) / fs;
 }
 
 export function pileCheck(i: Inputs, r: Result, capacity: Capacity | null) {

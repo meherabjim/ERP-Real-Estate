@@ -286,12 +286,17 @@ export function footingSize(load: number, bearing: number) {
   return { b, h };
 }
 
-/** Null with piles, without a worked-out load, or when a footing would leave less than 1.2 m to the next column's. */
+/**
+ * Separate footings, or a raft when they would leave less than 1.2 m to the next column's or cover more than half the
+ * ground. Null with piles, without a worked-out load, or when even a raft presses the soil harder than it carries.
+ */
 export function footingDetail(i: Inputs): CapDetail | null {
   const part = Number(i.footingLoad) || 0;
   const bearing = Number(i.soilBearing) || 0;
   if ((i.pileCount as number) > 0 || !(part > 0) || !(bearing > 0)) return null;
   const g = columnGrid(i);
+  // A raft when the user chose one, even where separate footings would fit.
+  if (i.foundationType === 'mat') return raftDetail(i, g, part);
   const kinds: [CapGroup['kind'], number, number][] = [['corner', g.corners, 1], ['edge', g.edges, 2], ['inner', g.inner, 4]];
   const c = FOOTING;
   const lines: CapLine[] = [];
@@ -305,6 +310,9 @@ export function footingDetail(i: Inputs): CapDetail | null {
     const bars = [line('bottom', mm, count, length, c.at), line('bottom', mm, count, length, c.at)];
     lines.push({ piles: 0, caps, kind, a: b, b, h, m3: b * b * h, bars, steelKg: bars.reduce((x, y) => x + y.kg, 0) });
   }
+  // Footings covering most of the ground: one raft is simpler to dig and cast [VERIFY the share with the engineer].
+  const ground = g.lengthM * g.widthM;
+  if (ground > 0 && lines.reduce((s, x) => s + x.caps * x.a * x.b, 0) / ground > RAFT.share) return raftDetail(i, g, part);
   const columns = lines.reduce((s, x) => s + x.caps, 0);
   const neckM3 = columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, c.depth - Math.max(...lines.map((x) => x.h)));
   const lean = DETAIL.cap.lean;
@@ -317,12 +325,13 @@ export function footingDetail(i: Inputs): CapDetail | null {
 }
 
 /**
- * A raft: one slab under the whole building, used when separate footings would be too wide to fit between the columns.
+ * A raft: one slab under the whole building, used when separate footings would be too wide to fit between the columns,
+ * or would cover more than half (RAFT.share) of the ground under the columns.
  * It reaches RAFT.edge past the outer columns, is RAFT.base + RAFT.perFloor per floor thick (0.3 to 1 m), with a mesh of
  * bars both ways at the bottom and at the top, on lean concrete. Null when even the raft presses the soil harder than
  * its bearing capacity: then the building needs piles [VERIFY all sizes with the engineer].
  */
-export const RAFT = { edge: 0.5, base: 0.25, perFloor: 0.05, min: 0.3, max: 1, bottom: 16, top: 12, at: 0.15 };
+export const RAFT = { edge: 0.5, base: 0.25, perFloor: 0.05, min: 0.3, max: 1, bottom: 16, top: 12, at: 0.15, share: 0.5 };
 
 function raftDetail(i: Inputs, g: ReturnType<typeof columnGrid>, part: number): CapDetail | null {
   const r = RAFT;

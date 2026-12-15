@@ -13,9 +13,10 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculateEstimate, type Inputs } from '../src/estimator/calc';
-import { assumedPileChoices, frameOnly, planFromReport } from '../src/estimator/design';
+import { chooseFoundation } from '../src/estimator/design';
 import { checkInputs, type Limits } from '../src/estimator/inputs';
 import { perSqft, selfChecks, USUAL } from '../src/estimator/selfCheck';
+import { costName, NO_FOUNDATION, notIncluded } from '../src/estimator/tables';
 import { fitSpace } from '../src/estimator/space';
 import { TestDb } from './helpers';
 
@@ -32,29 +33,38 @@ beforeAll(async () => {
   limits = Object.fromEntries(rows.map((r) => [r.key, r]));
 });
 
-/** The estimate as the page makes it without a soil report, with a rough pile estimate above 5 floors. */
+/** The estimate as the page makes it without a soil report: footings or a raft, or piles on the assumed soil friction. */
 function estimate(floors: number, units: number, unitArea: number, bedrooms: number, washrooms: number, groundUse: string) {
   const raw: Inputs = {
     ...base, floors, units, unitArea, bedrooms, washrooms, groundUse, landUnit: 'katha',
-    plotKatha: Math.ceil((units * unitArea) / 0.625 / 720), pileWithoutTest: floors > 5, withLift: floors >= 6 ? 'yes' : 'no', // a real building of 6 floors or more has one
+    plotKatha: Math.ceil((units * unitArea) / 0.625 / 720), withLift: floors >= 6 ? 'yes' : 'no', // a real building of 6 floors or more has one
     withFinishes: true, withElectrical: true, withWater: true, withBoundary: true,
   };
   expect(checkInputs(raw, limits)).toEqual({});
   const fitted = fitSpace(raw, false);
-  const planned = fitted.pileWithoutTest ? planFromReport(fitted, assumedPileChoices(fitted)) : null;
-  const inputs = { ...fitted, ...(planned ? planned.patch : frameOnly(fitted)) };
-  return { r: calculateEstimate(inputs), piles: Boolean(planned) };
+  const c = chooseFoundation(fitted, { plan: null, soil: null, report: false });
+  return { r: calculateEstimate(c.inputs), piles: c.source === 'assumedPiles', source: c.source };
 }
 
 describe('the estimate against published planning figures', () => {
-  it('keeps at least 85% of the values in the usual ranges, and every building has a foundation', () => {
+  it('keeps at least 85% of the values in the usual ranges, and every building but one slim tower has a foundation', () => {
     let inside = 0; let checks = 0;
     const outside: string[] = [];
     for (const floors of [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15]) {
       for (const [units, area, bed, bath] of [[1, 1200, 2, 2], [2, 1500, 3, 3], [4, 1100, 3, 2], [1, 2500, 4, 4], [3, 1250, 3, 3]]) {
         for (const ground of ['flats', 'parking', 'house']) {
           if ((ground === 'parking' && floors < 4) || (ground === 'house' && floors > 6)) continue;
-          const { r, piles } = estimate(floors, units, area, bed, bath, ground);
+          const { r, piles, source } = estimate(floors, units, area, bed, bath, ground);
+          // 15 floors of one 1200 sq ft flat: even 80 ft piles on the assumed soil do not fit under it (the owner's
+          // decision of 2026-12-15: no foundation, the total marked incomplete). Its figures leave out the foundation,
+          // so they are not compared with the ranges.
+          if (floors === 15 && units === 1 && area === 1200 && ground === 'flats') {
+            expect([source, r.volumes.concrete.cap, r.volumes.concrete.pile]).toEqual(['none', 0, 0]);
+            expect(costName(r, 'en', source)).toBe('Incomplete – no foundation: subtotal');
+            expect(notIncluded(r, 'en', source).startsWith(NO_FOUNDATION.en)).toBe(true);
+            continue;
+          }
+          expect(source, `${floors} floors, ${units} × ${area} ${ground}`).not.toBe('none');
           expect(r.volumes.concrete.cap, `${floors} floors, ${units} × ${area}: no foundation`).toBeGreaterThan(0);
           const per: Record<string, number> = perSqft(r);
           for (const [k, v] of Object.entries(per)) {
@@ -109,7 +119,11 @@ describe('the estimate against published planning figures', () => {
     expect(five.elapsedDays).toBeLessThan(ten.elapsedDays);
     expect(ten.elapsedDays).toBeLessThan(fifteen.elapsedDays);
     // Working days: a 10-floor building in about 1.5 to 3 years, never more than the days of work added up.
-    expect(ten.elapsedDays).toBeGreaterThan(350);
+    // The lower limit was 350 until 2026-12-15. Piles on the assumed soil (section 16) are fewer, 84 instead of 116 on
+    // one rig, so piling takes 32 days less and the building 341 working days instead of 378 (the owner lowered it to 330).
+    // [DECIDE] Finishing after the structure is only 41 days, and 10 floors take 341 working days: check both against
+    // real projects later.
+    expect(ten.elapsedDays).toBeGreaterThan(330);
     expect(ten.elapsedDays).toBeLessThan(800);
     for (const l of [three, five, ten, fifteen]) expect(l.elapsedDays).toBeLessThanOrEqual(l.totalDays);
   });

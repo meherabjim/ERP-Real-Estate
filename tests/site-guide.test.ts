@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculateEstimate, type Inputs } from '../src/estimator/calc';
-import { frameOnly, PILE_CHOICES, planFromReport } from '../src/estimator/design';
+import { chooseFoundation, frameOnly, PILE_CHOICES, planFromReport } from '../src/estimator/design';
 import { beamDetail, slabDetail, spanOf } from '../src/estimator/bars';
 import { beamBars, beamNeed, mixRatio, siteGuide, slabBars, slabNeed } from '../src/estimator/siteGuide';
 import { TestDb } from './helpers';
@@ -84,11 +84,11 @@ describe('the guide for the site', () => {
     expect(parts.find((p) => p.id === 'caps')?.title[1]).toBe('Footings');
   });
 
-  it('leaves the foundation out of a tall building without a soil report', () => {
+  it('says the total is incomplete when no foundation could be counted', () => {
     const i = bare(10);
     expect([i.pileCount, i.capConcrete, i.footingLoad]).toEqual([0, 0, null]);
     const parts = siteGuide(i, calculateEstimate(i), null, false, null);
-    expect(parts[0].lines[0][1]).toContain('There is no soil report, so the piles and pile caps are not in this estimate');
+    expect(parts[0].lines[0][1]).toContain('No foundation could be counted: even assumed piles do not fit under the building');
     expect(parts.map((p) => p.id)).not.toContain('caps');
   });
 
@@ -120,10 +120,14 @@ describe('the guide for the site', () => {
     expect(text([6, 6])).not.toContain('dewatering');
   });
 
-  it('says so when the report gives no pile capacity', () => {
-    const i = bare(2, false);
-    expect(i.capConcrete).toBe(0);
-    const parts = siteGuide(i, calculateEstimate(i), null, false, { boreholes: [], groundwater: null });
-    expect(parts[0].lines[0][1]).toContain('The soil report gives no pile capacity');
+  it('says so when the report gives no pile capacity, and the piles are on the assumed friction', () => {
+    const c = chooseFoundation({ ...base, floors: 6, units: 4, unitArea: 1200, plotKatha: 10 }, { plan: null, soil: null, report: true });
+    expect(c.source).toBe('assumedPiles');
+    const parts = siteGuide(c.inputs, calculateEstimate(c.inputs), c.plan!.perPileKn, false, { boreholes: [], groundwater: null });
+    expect(parts[0].lines[0][1]).toContain('The soil report has no pile values, so the piles are worked out on an assumed soil: the SPT readings of the app\'s two sample soil reports, the lower of the two. Approximate, soil report needed');
+    // Footings from a report's SPT are not said to be without a report.
+    const f = bare(1);
+    const withReport = siteGuide(f, calculateEstimate(f), null, false, { boreholes: [], groundwater: null });
+    expect(withReport[0].lines[0][1]).toContain("on the bearing capacity from the soil report's SPT");
   });
 });

@@ -239,6 +239,7 @@ export function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog;
             { name: 'note', label: tr('কী যাচাই হয়েছে', 'What was checked'), type: 'textarea', full: true },
             // Step 6 records the pile design itself, so estimates and checks can use it.
             ...(dialog.gate === 'structure' ? [
+              { name: 'floors', label: tr('নকশাটি কত তলার জন্য', 'Floors the design is for'), type: 'number', required: true, hint: tr('পাইল যত তলার ভার নেবে, নিচতলাসহ', 'How many floors the piles carry, with the ground floor') },
               { name: 'pile_count', label: tr('পাইলের সংখ্যা', 'Number of piles'), type: 'number', required: true },
               { name: 'pile_type', label: tr('পাইলের ধরন', 'Pile type'), type: 'select', required: true, options: [{ value: 'bored', label: tr('বোরড', 'Bored') }, { value: 'precast', label: tr('প্রিকাস্ট', 'Precast') }] },
               { name: 'diameter_m', label: tr('ব্যাস বা প্রস্থ (মিটার)', 'Diameter or width (m)'), type: 'number', required: true, hint: tr('যেমন 0.508 (20 ইঞ্চি)', 'For example 0.508 (20 inches)') },
@@ -251,7 +252,7 @@ export function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog;
             p_project: id, p_gate: dialog.gate, p_day: v.day || null, p_signed_by: v.by ?? '', p_role: v.role ?? '', p_license: v.license ?? '', p_note: v.note ?? '',
             p_design: dialog.gate === 'structure' ? {
               pile_count: parseNumber(v.pile_count), pile_type: v.pile_type, diameter_m: parseNumber(v.diameter_m), length_m: parseNumber(v.length_m),
-              load_test: v.load_test, load_test_reason: v.load_test_reason ?? '',
+              load_test: v.load_test, load_test_reason: v.load_test_reason ?? '', floors: parseNumber(v.floors),
             } : null,
           })}
         >

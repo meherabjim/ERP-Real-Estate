@@ -100,8 +100,8 @@ export const READING_STEPS: { title: Pair; text: Pair }[] = [
   },
   {
     title: ['৭. পাইলের ক্ষমতার টেবিল', '7. The pile capacity tables'],
-    text: ['প্রতিটি মাপের পাইল কত ভার নিতে পারে: গায়ের ঘর্ষণ যোগ তলার ভার, বিয়োগ পাইলের ওজন, তারপর নিরাপত্তা গুণক (সাধারণত 2.5 থেকে 3) দিয়ে ভাগ। সবচেয়ে দুর্বল বোরহোলের মান ধরুন। লোড টেস্ট না হওয়া পর্যন্ত এই অ্যাপ মানের অর্ধেক ধরে।',
-      'How much load each pile size can carry: skin friction plus end bearing, less the pile’s own weight, divided by a safety factor (usually 2.5 to 3). Use the weakest borehole’s value. Until a load test is done, this app uses half of it.'],
+    text: ['প্রতিটি মাপের পাইল কত ভার নিতে পারে: গায়ের ঘর্ষণ যোগ তলার ভার, বিয়োগ পাইলের ওজন, তারপর নিরাপত্তা গুণক (সাধারণত 2.5 থেকে 3) দিয়ে ভাগ। সবচেয়ে দুর্বল বোরহোলের মান ধরুন। অ্যাপ এই মান যেমন আছে তেমন ধরে; লোড টেস্ট করা হলে নিরাপত্তা গুণক 2.0-তে নামে।',
+      'How much load each pile size can carry: skin friction plus end bearing, less the pile’s own weight, divided by a safety factor (usually 2.5 to 3). Use the weakest borehole’s value. The app uses it as it is; with a planned load test the safety factor comes down to 2.0.'],
   },
   {
     title: ['৮. সিদ্ধান্ত ও প্রশ্ন', '8. Conclusion and questions'],

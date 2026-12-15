@@ -8,7 +8,7 @@
 import { beamDetail, FRAME, groundSlabSteel, liftWallM3, slabDetail, stairM3 } from './bars';
 import { columnGrid, columnStages, FOOTING, foundation, LEAN } from './piling';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
-import { hasLift, isOn, LIFT_FLOORS, otherWorks } from './works';
+import { contingencyRow, hasLift, isOn, LIFT_FLOORS, LITRES_PER_PERSON, otherWorks, PEOPLE_PER_FLAT } from './works';
 
 export { LIFT_FLOORS };
 
@@ -435,15 +435,18 @@ export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantitie
   });
   const ownRates = labourByTask.reduce((a, t) => a + t.materials * ((t.pct - i.labourPct) / 100), 0);
   const labour = materials * (i.labourPct / 100) - labourNotRepeated + ownRates;
-  const works = otherWorks(i, v);
+  const listed = otherWorks(i, v);
+  // Pile materials, the labour on them unless the piling rate already pays it, the piling work, and breaking the pile
+  // heads and testing the piles (priced as finished work). Part of the total.
+  const pileWork = listed.rows.filter((w) => w.id === 'pileHead' || w.id === 'integrity' || w.id === 'loadTest').reduce((a, w) => a + w.cost, 0);
+  const piles = pileMaterials + (skipPiles ? 0 : pileMaterials * (i.labourPct / 100)) + pilingWork + pileWork;
+  // The contingency on the piles is its own line among the other work, outside the pile cost.
+  const extra = contingencyRow(i, piles);
+  const works = extra ? { ...listed, rows: [...listed.rows, extra], total: listed.total + extra.cost } : listed;
   // Without a piling rate, this is only a subtotal. The screens and files never call it a total.
   const total = materials + labour + pilingWork + works.total;
   // Interior work: tiles with their labour, paint, doors and windows, plumbing and electrical work.
   const interior = tasks.tile * (1 + (taskRates.tile ?? i.labourPct) / 100) + works.interior;
-  // Pile materials, the labour on them unless the piling rate already pays it, the piling work, and breaking the pile
-  // heads and testing the piles (priced as finished work). Part of the total.
-  const pileWork = works.rows.filter((w) => w.id === 'pileHead' || w.id === 'integrity' || w.id === 'loadTest').reduce((a, w) => a + w.cost, 0);
-  const piles = pileMaterials + (skipPiles ? 0 : pileMaterials * (i.labourPct / 100)) + pilingWork + pileWork;
   return { rates, byMaterial, materials, labour, labourNotRepeated, pilingWork, pileWork, pileRateMissing, total, piles, works,
     interior, shell: total - interior, labourByTask, perSqft: sqft > 0 ? total / sqft : 0,
     /** Cost for each sq ft of usable area, if the carpet area is known. */
@@ -600,45 +603,105 @@ export function calculateEstimate(inputs: Inputs) {
 }
 export type Result = ReturnType<typeof calculateEstimate>;
 
-/** Which part of the building a cost is for. */
-export type CostPart = 'building' | 'floor' | 'flat' | 'addFloors';
+/** Which part of the building a cost is for. 'start' is a whole building of 1 floor and 1 flat, built first. */
+export type CostPart = 'building' | 'start' | 'floor' | 'flat' | 'addFloors';
+
+/** What adding floors needs to know besides the inputs. */
+export interface PartOptions {
+  /** The floors the existing foundation was designed for; null or left out when it is not known. */
+  designedFloors?: number | null;
+  /** Flats on the top new floor, when it has fewer than a full floor. */
+  lastUnits?: number | null;
+}
 
 /**
- * The cost of one part of the building, with the materials it needs.
- * - floor: one floor above the foundation. Every floor is built the same, so any floor costs the same. Ground work and
- *   work done once for the building (grade beams, ground-floor slab, parapet, lift, tanks, boundary wall) is left out.
- * - flat: the whole building shared equally between all flats, with its share of the piles and pile caps.
- * - addFloors: the floors above the ones already built, without piles or pile caps (they are already there).
- * `inputs.floors` is always the number of floors when the work is finished.
+ * A water tank on the roof holds this many days of water (of WATER_DAYS in all); it is built again on the new roof
+ * when floors are added [VERIFY with the engineer].
  */
-export function partEstimate(i: Inputs, part: Exclude<CostPart, 'building'>, built = 0) {
+export const ROOF_TANK_DAYS = 1;
+
+interface Totals { quantities: Amounts; byMaterial: Amounts; materials: number; labour: number; pilingWork: number; works: number; total: number }
+const totalsOf = (r: Result): Totals => ({
+  quantities: r.quantities.total, byMaterial: r.cost.byMaterial, materials: r.cost.materials, labour: r.cost.labour,
+  pilingWork: r.cost.pilingWork, works: r.cost.works.total, total: r.cost.total,
+});
+/** The sum of totals, each times its weight. */
+function mix(parts: [Totals, number][]): Totals {
+  const amounts = (key: 'quantities' | 'byMaterial') => Object.fromEntries(MATERIAL_IDS.map((id) => [id, parts.reduce((a, [t, w]) => a + (t[key][id] ?? 0) * w, 0)])) as Amounts;
+  const sum = (key: 'materials' | 'labour' | 'pilingWork' | 'works' | 'total') => parts.reduce((a, [t, w]) => a + t[key] * w, 0);
+  return { quantities: amounts('quantities'), byMaterial: amounts('byMaterial'), materials: sum('materials'), labour: sum('labour'), pilingWork: sum('pilingWork'), works: sum('works'), total: sum('total') };
+}
+
+/** The floors the foundation is designed for (foundationFloors), never fewer than the floors built now. */
+const foundationFloorsFor = (i: Inputs) => {
+  const f = Number(i.foundationFloors);
+  return i.foundationFloors === null || i.foundationFloors === undefined || i.foundationFloors === '' || !(f > 0) ? i.floors : Math.max(Math.round(f), i.floors);
+};
+
+/**
+ * The cost of one part of the building, with the materials it needs. `inputs.floors` is always the number of floors
+ * when the work is finished.
+ * - floor: the building without its foundation shared between its floors, plus the foundation shared between the
+ *   floors it is designed for (foundationFloors). `bare` is one floor built on its own, without the foundation, the
+ *   ground floor and the work done once for the building.
+ * - flat: the whole building, foundation included, shared by floor area between all flats, in three parts: the flat's
+ *   own floor work, its share of the foundation and its share of the common parts (stairs, lift, roof, ground floor).
+ * - addFloors: the floors above those built, without piles or caps (they are already there), with the new roof's
+ *   waterproofing and the roof tank built again on the new roof. The top new floor may have fewer flats
+ *   (lastUnits): only their area is built, on the whole floor's columns. needsEngineer when the existing foundation
+ *   is not known to carry the floors in all.
+ */
+export function partEstimate(i: Inputs, part: Exclude<CostPart, 'building' | 'start'>, built = 0, o: PartOptions = {}) {
+  const none = { bare: null as number | null, foundation: null as number | null, flat: null as { ownWork: number; foundationShare: number; commonShare: number } | null,
+    add: null as { stair: number; roof: number; tank: number; lastUnits: number; designedFloors: number | null; needsEngineer: boolean } | null };
   if (part === 'flat' || part === 'floor') {
-    // The whole building, piles and foundation included, shared equally: between all flats, or between the floors.
-    // So one floor always costs the same as its flats together.
+    const full = calculateEstimate(i);
+    const noFoundation = calculateEstimate({ ...i, pileCount: 0, capConcrete: 0 });
+    const whole = totalsOf(full);
+    const rest = totalsOf(noFoundation);
+    const found = mix([[whole, 1], [rest, -1]]);
+    const common = { part, pileRateMissing: full.cost.pileRateMissing, days: null as number | null };
+    if (part === 'floor') {
+      const floors = Math.max(1, i.floors);
+      const ff = Math.max(1, foundationFloorsFor(i));
+      const t = mix([[rest, 1 / floors], [found, 1 / ff]]);
+      // One floor built on its own: the lowest floor, the largest columns.
+      const bare = calculateEstimate({ ...i, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: i.floors, firstFloor: 0 }).cost.total;
+      return { ...common, ...none, floors: 1, sqft: (i.unitArea as number) * i.units, ...t, bare, foundation: found.total / ff };
+    }
     // A flat's share follows its floor area, so a parking ground floor is paid for by the flats, and flats of another
     // size on the ground floor take their own share.
-    const r = calculateEstimate(i);
-    const n = part === 'flat' ? Math.max(1, homeArea(i) / i.unitArea) : Math.max(1, i.floors);
-    const share = (a: Amounts) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v / n])) as Amounts;
-    // One floor built on its own, without the piles, foundation and ground floor work: the lowest floor, the
-    // largest columns.
-    const bare = part === 'floor'
-      ? calculateEstimate({ ...i, floors: 1, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: i.floors, firstFloor: 0 }).cost.total : null;
-    return {
-      part, floors: part === 'floor' ? 1 : 0, sqft: (i.unitArea as number) * (part === 'flat' ? 1 : i.units), quantities: share(r.quantities.total), byMaterial: share(r.cost.byMaterial),
-      materials: r.cost.materials / n, labour: r.cost.labour / n, pilingWork: r.cost.pilingWork / n, works: r.cost.works.total / n, total: r.cost.total / n,
-      pileRateMissing: r.cost.pileRateMissing, days: null as number | null, bare,
-    };
+    const n = Math.max(1, homeArea(i) / i.unitArea);
+    const t = mix([[whole, 1 / n]]);
+    // The flat's own work: its share of the floors alone, without the ground floor, stairs, lift, roof and foundation.
+    const own = calculateEstimate({ ...i, pileCount: 0, capConcrete: 0, noGround: true, stairCount: 0, withLift: 'no', buildingFloors: i.buildingFloors ?? i.floors }).cost.total;
+    const foundationShare = found.total / n;
+    const ownWork = Math.min(own / Math.max(1, i.units * i.floors), t.total - foundationShare);
+    return { ...common, ...none, floors: 0, sqft: i.unitArea as number, ...t, flat: { ownWork, foundationShare, commonShare: t.total - foundationShare - ownWork } };
   }
   const floors = Math.max(0, i.floors - built);
-  // The floors above those built, with their own (smaller) columns.
-  const r = calculateEstimate({ ...i, floors, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: i.floors, firstFloor: built });
+  const lastUnits = Math.max(1, Math.min(i.units, Math.round(Number(o.lastUnits) || i.units)));
+  // The floors above those built, with their own (smaller) columns and no ground work.
+  const above = { ...i, pileCount: 0, capConcrete: 0, noGround: true, buildingFloors: i.floors };
+  const all = calculateEstimate({ ...above, floors, firstFloor: built });
+  const runs = lastUnits < i.units && floors > 0
+    ? [...(floors > 1 ? [calculateEstimate({ ...above, floors: floors - 1, firstFloor: built })] : []), calculateEstimate({ ...above, floors: 1, units: lastUnits, firstFloor: i.floors - 1 })]
+    : [all];
+  const t = mix(runs.map((r) => [totalsOf(r), 1] as [Totals, number]));
+  // The new stair flights are part of the new floors; shown on their own.
+  const stair = floors > 0 ? all.cost.total - calculateEstimate({ ...above, floors, firstFloor: built, stairCount: 0 }).cost.total : 0;
+  // The roof moves up: waterproofing on the new roof, and the roof tank built again there.
+  const roof = floors > 0 && isOn(i, 'withRoof') ? lastUnits * (i.unitArea as number) * SQFT_TO_M2 * (Number(i.rateRoof) || 0) : 0;
+  const tank = floors > 0 && isOn(i, 'withWater') ? ((homeCount(i) * PEOPLE_PER_FLAT * LITRES_PER_PERSON * ROOF_TANK_DAYS) / 1000) * (Number(i.rateWaterTank) || 0) : 0;
+  const designed = Number(o.designedFloors) > 0 ? Math.round(Number(o.designedFloors)) : null;
   return {
-    part, floors, sqft: r.volumes.area.sqft, quantities: r.quantities.total, byMaterial: r.cost.byMaterial,
-    materials: r.cost.materials, labour: r.cost.labour, pilingWork: 0, works: r.cost.works.total, total: r.cost.total, pileRateMissing: false,
-    days: floors > 0 ? r.labour.elapsedDays : 0, bare: null as number | null,
+    part, ...none, floors, sqft: runs.reduce((a, r) => a + r.volumes.area.sqft, 0), ...t,
+    works: t.works + roof + tank, total: t.total + roof + tank, pilingWork: 0, pileRateMissing: false,
+    days: floors > 0 ? all.labour.elapsedDays : 0,
+    add: { stair, roof, tank, lastUnits, designedFloors: designed, needsEngineer: designed === null || i.floors > designed },
   };
 }
+export type PartResult = ReturnType<typeof partEstimate>;
 
 /** Makes the list of depths as long as the number of boreholes. */
 export function syncDepths<T>(depths: T[], count: number | null): T[] {

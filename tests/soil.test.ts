@@ -4,6 +4,8 @@ import { openDatabase, setUpDatabase } from '../src/backend/localDb';
 import { calculateEstimate, type Inputs } from '../src/estimator/calc';
 import type { DefaultRow } from '../src/estimator/inputs';
 import { brickCheck, floorLoad, ownWeight, pileCheck, type Capacity } from '../src/estimator/strict';
+import { chooseFoundation, forFoundation, PILE_CHOICES, planFromReport, shallowSoil } from '../src/estimator/design';
+import { assumedCapacityKn, SAMPLE_PROFILES, sptCapacityKn } from '../src/estimator/assumedSoil';
 import { checkReport, type SoilDoc } from '../src/soil/model';
 import { sptComparisons } from '../src/soil/sptCheck';
 import { detailFindings, type Details } from '../src/components/SoilDetails';
@@ -46,9 +48,10 @@ const loadTest = (id: string, kn: number, passed = true, extra: Record<string, u
 
 describe('pile capacity', () => {
   it.each([
-    // 1 short ton = 8.896443 kN. Strict = lowest of borehole, conclusion and borehole × 2.5 / 3, then halved.
-    [0.457, 534.5, 267.2, 222.7], [0.508, 627.6, 313.8, 261.5], [0.61, 841.3, 420.6, 350.5],
-  ])('a %s m pile uses the lowest borehole, and half of it without a load test', async (diameter, design, allowable, strict) => {
+    // 1 short ton = 8.896443 kN. Strict = lowest of borehole, conclusion and borehole × 2.5 / 3, with one safety factor
+    // only: it is no longer halved without a load test (it was 222.7, 261.5 and 350.5).
+    [0.457, 534.5, 534.5, 445.4], [0.508, 627.6, 627.6, 523], [0.61, 841.3, 841.3, 701.1],
+  ])('a %s m pile uses the lowest borehole, as it is without a load test', async (diameter, design, allowable, strict) => {
     expect(await capacity(sampleId, diameter)).toMatchObject({
       complete: true, boreholes: 6, lowest_borehole: 'BH-6', design_kn: design, allowable_kn: allowable, strict_kn: strict,
       load_tested: false, fs_used: 2.5, fs_stated: 3, conclusion_above: false, signed: false, storeys: 10,
@@ -93,17 +96,25 @@ describe('pile capacity', () => {
     expect((await capacity(await saveDoc(admin, doc))).design_kn).toBe(692); // 70.55 × 9.81 = 692.0955
   });
 
-  it('full capacity needs a matching passed load test at twice the design load, with no failed test', async () => {
+  it('a lower safety factor needs a matching passed load test at twice the value used, with no failed test', async () => {
     const id = await saveDoc(admin, copy());
     const tested = async () => (await capacity(id)).load_tested;
     await loadTest(id, 1255); // 2 × 627.64 = 1,255.29 kN
     expect(await tested()).toBe(false);
     await loadTest(id, 2000, true, { p_diameter: 0.61 });
     expect(await tested()).toBe(false);
+    // A test just over twice the report's value only allows the value it proved; the factor comes down from 3 towards
+    // 2.0 as far as the test load allows, never further.
     await loadTest(id, 1256);
-    expect(await capacity(id)).toMatchObject({ load_tested: true, allowable_kn: 627.6, strict_kn: 523 });
+    expect(await capacity(id)).toMatchObject({ load_tested: true, allowable_kn: 627.9, strict_kn: 523.3 });
+    await loadTest(id, 1600);
+    expect(await capacity(id)).toMatchObject({ load_tested: true, allowable_kn: 800, strict_kn: 666.6 });
+    await loadTest(id, 1883); // FS 3 → 2.0 is 1.5 times: 627.64 × 1.5 = 941.46, and 523.03 × 1.5 = 784.55
+    expect(await capacity(id)).toMatchObject({ load_tested: true, allowable_kn: 941.4, strict_kn: 784.5 });
+    await loadTest(id, 5000);
+    expect(await capacity(id)).toMatchObject({ load_tested: true, allowable_kn: 941.4, strict_kn: 784.5 });
     await loadTest(id, 900, false);
-    expect(await capacity(id)).toMatchObject({ load_tested: false, allowable_kn: 313.8 });
+    expect(await capacity(id)).toMatchObject({ load_tested: false, allowable_kn: 627.6, strict_kn: 523 });
     await expect(db.sql('delete from public.load_tests')).rejects.toThrow('append_only');
     await expect(loadTest(id, 1, true, { p_license: '' })).rejects.toThrow('soil_signature_missing');
     await expect(loadTest(id, 1, true, { p_date: '2999-01-01' })).rejects.toThrow('invalid_date');
@@ -209,14 +220,14 @@ describe('what the engineer must also record', () => {
     await expect(details(id, revision, { design_groundwater_m: 2 })).rejects.toThrow('reason_required');
     await expect(details(id, revision, { fs_exception: 2.5, fs_exception_reason: 'Tip in dense sand, load test planned' })).rejects.toThrow('engineer_required');
     await expect(details(id, revision, { fs_exception: 9, fs_exception_reason: 'x'.repeat(10), fs_exception_by: 'Test Engineer L-1' })).rejects.toThrow('reason_required');
-    expect(await capacity(id)).toMatchObject({ fs_stated: 3, strict_kn: 261.5, fs_exception: false });
+    expect(await capacity(id)).toMatchObject({ fs_stated: 3, strict_kn: 523, fs_exception: false });
     await details(id, revision, {
       design_groundwater_m: 1.5, groundwater_reason: 'Monsoon level from the engineer', fs_exception: 2.5,
       fs_exception_reason: 'Tip in dense sand, load test planned', fs_exception_by: 'Test Engineer L-1',
     });
     // With FS 2.5 instead of 3.0, the lowest of the three values is now the report's conclusion of 70 short tons
-    // (622.7 kN), not 627.6 x 2.5 / 3. Without a load test, half of it is used: 311.3 kN instead of 261.5.
-    expect(await capacity(id)).toMatchObject({ fs_stated: 2.5, strict_kn: 311.3, fs_exception: true });
+    // (622.7 kN), not 627.6 x 2.5 / 3, and it is used as it is: 622.7 kN instead of 523.
+    expect(await capacity(id)).toMatchObject({ fs_stated: 2.5, strict_kn: 622.7, fs_exception: true });
     expect(await capacity(sampleId)).toMatchObject({ fs_stated: 3, fs_exception: false }); // other reports are not affected
     await details(id, revision + 1, {});
     expect(await capacity(id)).toMatchObject({ fs_stated: 3, fs_exception: false });
@@ -295,10 +306,10 @@ describe('automatic report checks', () => {
       expect(en).not.toMatch(/[ঀ-৿]/);
     }
     expect(await capacity(secondId, 0.508, 19.8)).toMatchObject({
-      lowest_borehole: 'BH-3', design_kn: 567.4, conclusion_kn: 578.2, conclusion_above: true, allowable_kn: 283.7, strict_kn: 236.4,
+      lowest_borehole: 'BH-3', design_kn: 567.4, conclusion_kn: 578.2, conclusion_above: true, allowable_kn: 567.4, strict_kn: 472.8,
     });
-    expect(await capacity(secondId, 0.61, 19.8)).toMatchObject({ lowest_borehole: 'BH-3', design_kn: 758.6, conclusion_above: false, strict_kn: 316.1 });
-    expect(await capacity(secondId)).toMatchObject({ lowest_borehole: 'BH-3', design_kn: 508.2, strict_kn: 211.7 });
+    expect(await capacity(secondId, 0.61, 19.8)).toMatchObject({ lowest_borehole: 'BH-3', design_kn: 758.6, conclusion_above: false, strict_kn: 632.2 });
+    expect(await capacity(secondId)).toMatchObject({ lowest_borehole: 'BH-3', design_kn: 508.2, strict_kn: 423.5 });
     expect(await capacity(secondId, 0.4064, 19.8, 'precast')).toMatchObject({ lowest_borehole: 'BH-3', design_kn: 487 });
   });
 
@@ -383,10 +394,10 @@ describe('load and brick checks', () => {
     const r = calculateEstimate(ten);
     // Hand calculation, 23,586 kN, with the lift walls a 10-floor building has: 8.7 m x 0.2 m x (3 m + 0.15 m of the pit) a floor.
     expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24, 0);
-    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 96 }); // 91 without the lift walls
+    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 48 }); // 46 without the lift walls; 96 when the pile value was halved
     // 3,000 sq ft x 10 floors is 2,787.09 m2. With 2 kN/m2 for people and 1 for finishes, that adds 8,361 kN.
     expect(floorLoad(ten, r)).toBeCloseTo(8361.27, 1);
-    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 128 }); // 33,263 / 261.5
+    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 64 }); // 33,263 / 523 (128 when the pile value was halved)
     // A larger load from the engineer is used instead, and one below the building's own weight is pointed out.
     expect(pileCheck({ ...ten, buildingLoad: 1e6 }, r, cap).load).toBe(1e6);
     expect(pileCheck({ ...ten, buildingLoad: 100 }, r, cap).loadTooLow).toBe(true);
@@ -556,6 +567,34 @@ describe('checks on what the engineer recorded', () => {
   });
 });
 
+describe('the foundation chosen from the report', () => {
+  const choose = async (id: string, floors: number) => {
+    const { doc } = await read(admin, id);
+    const soil = shallowSoil(doc.boreholes);
+    const sizes = JSON.stringify(PILE_CHOICES.map((x) => ({ diameter: x.pileDia, length: x.pileLength })));
+    const caps = await db.rpc<Capacity[]>(admin, 'pile_capacities', { p_report: id, p_pile_type: 'bored', p_sizes: sizes });
+    const i = { ...base, floors, units: 2, unitArea: 1500, plotKatha: 5, soilBearing: soil!.bearing };
+    return { soil, c: chooseFoundation(i, { plan: planFromReport(forFoundation(i), PILE_CHOICES.map((x, n) => ({ ...x, capacity: caps[n] }))), soil, report: true }) };
+  };
+
+  it('the first report: clay of N 4 at 1.5 m carries 6 × 4 = 24 kN/m²: 1 floor on a raft, 2 floors and more on piles', async () => {
+    const one = await choose(sampleId, 1);
+    expect(one.soil).toEqual({ bearing: 24, borehole: 'BH-2', depth: 1.524, soil: 'clay', n: 4, factor: 6, soft: null });
+    expect(one.c).toMatchObject({ kind: 'mat', source: 'raft', warn: null, why: { en: 'A raft (one slab under the whole building): the soil carries 24 kN/m², enough for 1 floor.' } });
+    expect([one.c.inputs.pileCount, one.c.inputs.capConcrete]).toEqual([0, 96.2]);
+    // The whole 2-floor building over the raft presses the ground harder than 24 kN/m².
+    expect((await choose(sampleId, 2)).c).toMatchObject({ kind: 'pile', source: 'report', inputs: { pileCount: 40, pileWithoutTest: false }, why: { en: 'Piles, because the soil (24 kN/m²) cannot carry this load, not even on a raft.' } });
+    expect((await choose(sampleId, 10)).c).toMatchObject({ kind: 'pile', source: 'report', why: { en: 'Piles, because 10 floors are too heavy for footings.' } });
+  });
+
+  it('the second report: soft clay (N 1) at 1.5 m means piles', async () => {
+    const { soil, c } = await choose(secondId, 2);
+    expect(soil!.soft).toEqual({ borehole: 'BH-1', depth: 1.524, n: 1 });
+    expect([c.kind, c.source]).toEqual(['pile', 'report']);
+    expect(c.why.en).toBe('Piles, because the ground is soft in BH-1 at 1.5 m (N = 1).');
+  });
+});
+
 describe('pile capacity from the SPT values', () => {
   it('without a capacity table, it is worked out from the SPT readings, a little below the consultant’s own value', async () => {
     const doc = copy() as any;
@@ -568,8 +607,50 @@ describe('pile capacity from the SPT values', () => {
     // The consultant's value for this size is 627.6 kN (BH-6). The app's own value stays below it, but in the same range.
     expect(c.design_kn!).toBeLessThan(627.6);
     expect(c.design_kn!).toBeGreaterThan(450);
-    expect(c.strict_kn).toBe(Math.trunc(c.design_kn! * 0.5 * 10) / 10);
+    expect(c.strict_kn).toBe(c.design_kn); // FS 3 already, and not halved
     // Deeper than the deepest reading, nothing is worked out.
     expect((await capacity(id, 0.508, 60)).complete).toBe(false);
+  });
+});
+
+describe('the assumed soil for piles without a report', () => {
+  it('holds the two sample reports’ SPT readings as they are in the database, kept apart', async () => {
+    // The two sample reports as seeded (the tests above add copies of them).
+    const reports = [{ id: sampleId }, { id: secondId }];
+    for (const [k, r] of reports.entries()) {
+      const holes = await db.sql(`select id, code from public.boreholes where report_id = '${r.id}' order by code`);
+      expect(SAMPLE_PROFILES[k].holes.map((h) => h.code)).toEqual(holes.map((h) => h.code));
+      for (const [n, h] of holes.entries()) {
+        const spt = await db.sql(`select depth_m, soil, coalesce(n_corrected, n60, n_field) as n from public.spt_readings where borehole_id = '${h.id}' order by depth_m`);
+        expect(SAMPLE_PROFILES[k].holes[n].spt).toEqual(spt.map((x) => [Number(x.depth_m), x.soil, Number(x.n)]));
+      }
+    }
+  });
+
+  it('works out each borehole the same way as the database does for a report without a table', async () => {
+    const reports = [{ id: sampleId }, { id: secondId }];
+    for (const [k, r] of reports.entries()) {
+      const holes = await db.sql(`select id, code from public.boreholes where report_id = '${r.id}' order by code`);
+      for (const [n, h] of holes.entries()) {
+        for (const [dia, length] of [[0.406, 12.2], [0.508, 18.3], [0.61, 24.4], [0.457, 30]]) {
+          const [{ kn }] = await db.sql(`select app.spt_capacity_kn('${h.id}', ${dia}, ${length}) as kn`);
+          const mine = sptCapacityKn(SAMPLE_PROFILES[k].holes[n].spt, dia, length);
+          if (kn === null) expect(mine, `${h.code} ${dia} ${length}`).toBeNull();
+          else expect(mine!, `${h.code} ${dia} ${length}`).toBeCloseTo(Number(kn), 6);
+        }
+      }
+    }
+  });
+
+  it('uses the weakest borehole of each report and the lower report, with the friction only a floor for soft layers', () => {
+    const each = SAMPLE_PROFILES.map((r) => Math.min(...r.holes.map((h) => sptCapacityKn(h.spt, 0.508, 18.3, 18)!)));
+    expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBe(Math.trunc(Math.min(...each) * 10) / 10);
+    expect(each[0]).not.toBe(each[1]);
+    // The floor only lifts soft layers: a 6 kPa floor changes little, a high one a lot. Longer than the readings: none.
+    const none = assumedCapacityKn(0.508, 18.3, 0)!.kn;
+    expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBeGreaterThanOrEqual(none);
+    expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBeLessThan(none * 1.05);
+    expect(assumedCapacityKn(0.508, 18.3, 40)!.kn).toBeGreaterThan(none * 1.2);
+    expect(assumedCapacityKn(0.508, 35, 6)).toBeNull();
   });
 });

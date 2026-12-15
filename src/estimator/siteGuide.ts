@@ -109,20 +109,35 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
   const soilLines: Line[] = [];
   const hole = soil?.boreholes.find((b) => b.code === soil.lowestBorehole) ?? soil?.boreholes[0];
   if (!p && f.caps?.footing) {
-    soilLines.push([
-      `মাটির রিপোর্ট নেই, তাই ছোট ভবনের জন্য প্রতি কলামের নিচে ফুটিং ধরা হয়েছে, মাটির ভারবহন ক্ষমতা ${num(i.soilBearing as number, 0)} কিলোনিউটন/বর্গমিটার ধরে (প্রায় ${num((i.soilBearing as number) / 107, 1)} টন প্রতি বর্গফুট)।`,
-      `There is no soil report, so for a small building each column gets a footing, assuming the ground carries ${num(i.soilBearing as number, 0)} kN/m² (about ${num((i.soilBearing as number) / 107, 1)} ton a sq ft).`,
-    ], [
-      'ভরাট, নরম কাদা বা জলাভূমির মাটিতে এই মান কম হতে পারে। কাজ শুরুর আগে অন্তত একটি বোরিং করে মাটি পরীক্ষা করান; ফুটিংয়ের তলা অবশ্যই শক্ত, না-ভরাট মাটিতে বসবে।',
-      'Filled ground, soft clay or marshland may carry less. Have at least one boring and soil test done before work starts; footings must sit on firm, natural ground, never on fill.',
-    ]);
-  } else if (!p) {
+    const raft = Boolean(f.caps.raft);
+    const q = num(i.soilBearing as number, 0);
+    const tons = num((i.soilBearing as number) / 107, 1);
     soilLines.push(soil ? [
-      'মাটির রিপোর্টে পাইলের ভার নেই, তাই পাইল ও পাইল ক্যাপ এই হিসাবে ধরা হয়নি।',
-      'The soil report gives no pile capacity, so the piles and pile caps are not in this estimate.',
+      raft ? `মাটির রিপোর্টের SPT থেকে ভারবহন ক্ষমতা ধরে পুরো ভবনের নিচে র‍্যাফট ধরা হয়েছে: ${q} কিলোনিউটন/বর্গমিটার (প্রায় ${tons} টন প্রতি বর্গফুট)।`
+        : `মাটির রিপোর্টের SPT থেকে ভারবহন ক্ষমতা ধরে প্রতি কলামের নিচে ফুটিং ধরা হয়েছে: ${q} কিলোনিউটন/বর্গমিটার (প্রায় ${tons} টন প্রতি বর্গফুট)।`,
+      raft ? `A raft under the whole building is counted, on the bearing capacity from the soil report's SPT: ${q} kN/m² (about ${tons} ton a sq ft).`
+        : `Each column gets a footing, on the bearing capacity from the soil report's SPT: ${q} kN/m² (about ${tons} ton a sq ft).`,
     ] : [
-      'মাটির রিপোর্ট নেই, তাই পাইল ও পাইল ক্যাপ এই হিসাবে ধরা হয়নি। রিপোর্ট দিলে পাইলের মাপ, দৈর্ঘ্য ও সংখ্যা নিজে থেকে হিসাব হবে।',
-      'There is no soil report, so the piles and pile caps are not in this estimate. With a report, the pile size, length and number are worked out by themselves.',
+      raft ? `মাটির রিপোর্ট নেই, তাই পুরো ভবনের নিচে র‍্যাফট ধরা হয়েছে, মাটির ভারবহন ক্ষমতা ${q} কিলোনিউটন/বর্গমিটার ধরে (প্রায় ${tons} টন প্রতি বর্গফুট)।`
+        : `মাটির রিপোর্ট নেই, তাই ছোট ভবনের জন্য প্রতি কলামের নিচে ফুটিং ধরা হয়েছে, মাটির ভারবহন ক্ষমতা ${q} কিলোনিউটন/বর্গমিটার ধরে (প্রায় ${tons} টন প্রতি বর্গফুট)।`,
+      raft ? `There is no soil report, so a raft under the whole building is counted, assuming the ground carries ${q} kN/m² (about ${tons} ton a sq ft).`
+        : `There is no soil report, so for a small building each column gets a footing, assuming the ground carries ${q} kN/m² (about ${tons} ton a sq ft).`,
+    ]);
+    if (!soil) {
+      soilLines.push([
+        `ভরাট, নরম কাদা বা জলাভূমির মাটিতে এই মান কম হতে পারে। কাজ শুরুর আগে অন্তত একটি বোরিং করে মাটি পরীক্ষা করান; ${raft ? 'র‍্যাফটের' : 'ফুটিংয়ের'} তলা অবশ্যই শক্ত, না-ভরাট মাটিতে বসবে।`,
+        `Filled ground, soft clay or marshland may carry less. Have at least one boring and soil test done before work starts; ${raft ? 'the raft' : 'footings'} must sit on firm, natural ground, never on fill.`,
+      ]);
+    }
+  } else if (!p) {
+    soilLines.push([
+      'কোনো ফাউন্ডেশন ধরা যায়নি: ধরে নেওয়া পাইলও ভবনের নিচে ধরে না, আর মাটিতে ফুটিং বা র‍্যাফটও ধরে না। মোট খরচ অসম্পূর্ণ; মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে।',
+      'No foundation could be counted: even assumed piles do not fit under the building, and the soil will not take footings or a raft. The total is incomplete; a soil report and an engineer’s design are needed.',
+    ]);
+  } else if (!fromReport && i.pileWithoutTest === true) {
+    soilLines.push([
+      `${soil ? 'মাটির রিপোর্টে পাইলের মান নেই' : 'মাটির রিপোর্ট নেই'}, তাই পাইল ধরে নেওয়া মাটিতে হিসাব করা: অ্যাপের দুটি নমুনা মাটির রিপোর্টের SPT, যেটায় কম আসে। আনুমানিক, মাটির রিপোর্ট লাগবে; মাটি পরীক্ষার পরে পাইলের সংখ্যা ও দৈর্ঘ্য বদলাবে।`,
+      `${soil ? 'The soil report has no pile values' : 'There is no soil report'}, so the piles are worked out on an assumed soil: the SPT readings of the app's two sample soil reports, the lower of the two. Approximate, soil report needed; their number and length will change after a soil test.`,
     ]);
   }
   if (soil && hole) {
@@ -162,8 +177,8 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
     }
     if (fromReport && p && perPileKn) {
       soilLines.push([
-        `রিপোর্ট অনুযায়ী ${mm(p.width)} মিমি × ${num(p.length)} মিটার পাইল সবচেয়ে কম খরচে ভার নেয়: একটি পাইল ${num(perPileKn, 0)} কিলোনিউটন। এটি কড়া হিসাবের নিরাপদ ভার: সবচেয়ে দুর্বল বোরহোল, রিপোর্টের সবচেয়ে কড়া নিরাপত্তা গুণক${soil.fs ? ` (${num(soil.fs)})` : ''}, আর পাইল লোড টেস্ট না হলে অর্ধেক।`,
-        `By the report, a ${mm(p.width)} mm × ${num(p.length)} m pile carries the load for the least cost: ${num(perPileKn, 0)} kN a pile. This is the strict safe load: the weakest borehole, the report's strictest safety factor${soil.fs ? ` (${num(soil.fs)})` : ''}, and half of it until a pile load test is done.`,
+        `রিপোর্ট অনুযায়ী ${mm(p.width)} মিমি × ${num(p.length)} মিটার পাইল সবচেয়ে কম খরচে ভার নেয়: একটি পাইল ${num(perPileKn, 0)} কিলোনিউটন। এটি কড়া হিসাবের নিরাপদ ভার: সবচেয়ে দুর্বল বোরহোল, রিপোর্টের সবচেয়ে কড়া নিরাপত্তা গুণক${soil.fs ? ` (${num(soil.fs)})` : ''}, একবারই (লোড টেস্ট করা হলে গুণক 2.0)।`,
+        `By the report, a ${mm(p.width)} mm × ${num(p.length)} m pile carries the load for the least cost: ${num(perPileKn, 0)} kN a pile. This is the strict safe load: the weakest borehole, the report's strictest safety factor${soil.fs ? ` (${num(soil.fs)})` : ''}, applied once (2.0 with a pile load test).`,
       ]);
     }
   }

@@ -88,7 +88,9 @@ export interface BuildContract {
 export interface BuildStage {
   id: string; name_bn: string; name_en: string; needs_gate: string; weight: number; starts_on: string; ends_on: string; sort: number;
 }
-export interface PileDesign { pile_count: number; pile_type: 'bored' | 'precast'; diameter_m: number; length_m: number; load_test: 'required' | 'not_required'; load_test_reason: string }
+export interface PileDesign { pile_count: number; pile_type: 'bored' | 'precast'; diameter_m: number; length_m: number; load_test: 'required' | 'not_required'; load_test_reason: string;
+  /** The floors the design is for. Designs signed before this was recorded have none. */
+  floors?: number | null }
 export interface GateSign { gate: string; signed_on: string; signed_by: string; signed_role: string; license_no: string; note: string; design: PileDesign | null }
 export interface Supplier { id: string; name: string; name_en: string; active: boolean }
 

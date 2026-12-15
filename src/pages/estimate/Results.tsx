@@ -1,7 +1,8 @@
 /** The estimate's result on the screen: total, part costs and the tables. */
 import { Box, Building, Calculator, CalendarClock, ChartPie, House, Layers, Package, Paintbrush, Ruler, ShieldCheck, Wallet, type LucideIcon } from 'lucide-react';
 import { useApp } from '../../context/App';
-import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, type Result, type ScheduleWarning } from '../../estimator/calc';
+import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, type PartOptions, type Result, type ScheduleWarning } from '../../estimator/calc';
+import { sourceOf } from '../../estimator/design';
 import { PartCost, PartPicker } from '../../components/CostPart';
 import { unitName } from '../../estimator/fields';
 import { boughtAmount, costName, elementIds, flatShare, flatShareText, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
@@ -13,10 +14,12 @@ import { Card, Notice, TableScroll } from '../../components/ui';
 import { PileShare } from './Inputs';
 import { SelfCheckTable } from '../../components/SelfCheck';
 
-export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, built, onPart, onBuilt, onNewFloors }: {
+export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, built, options, onPart, onBuilt, onNewFloors, onOptions, onFoundationFloors }: {
   result: Result; inputs: Inputs; pilesConfirmed: boolean; onPercents: () => void;
-  part: CostPart; built: number; onPart: (p: CostPart) => void; onBuilt: (n: number) => void; onNewFloors: (n: number) => void;
+  part: CostPart; built: number; options: PartOptions; onPart: (p: CostPart) => void; onBuilt: (n: number) => void; onNewFloors: (n: number) => void;
+  onOptions: (o: PartOptions) => void; onFoundationFloors: (n: number | null) => void;
 }) {
+  const source = sourceOf(inputs, r);
   const { tr, lang } = useApp();
   const cost = wholeCost(r);
   const m3 = unitName('m³', lang);
@@ -51,10 +54,10 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
   return (
     <div className="space-y-4">
       <PartPicker part={part} onPart={onPart} />
-      {part !== 'building' && <PartCost inputs={inputs} part={part} built={built} onBuilt={onBuilt} onNewFloors={onNewFloors} />}
+      {part !== 'building' && <PartCost inputs={inputs} part={part} built={built} options={options} onBuilt={onBuilt} onNewFloors={onNewFloors} onOptions={onOptions} onFoundationFloors={onFoundationFloors} />}
       <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-accent to-accent-strong p-5 text-on-accent shadow-md sm:p-6" aria-live="polite" data-testid="total">
         <Building className="pointer-events-none absolute -end-8 -bottom-10 size-48 opacity-10" aria-hidden />
-        <p className="flex items-center gap-2 text-sm font-semibold opacity-90"><Calculator size={16} aria-hidden />{costName(r, lang)}</p>
+        <p className="flex items-center gap-2 text-sm font-semibold opacity-90"><Calculator size={16} aria-hidden />{costName(r, lang, source)}</p>
         <p className="mt-1 text-4xl font-bold tracking-tight">{wholeMoney(cost.total)}</p>
         <dl className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {tiles.map(({ icon: Icon, name, value }) => (
@@ -70,6 +73,9 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
           {flatShareText(inputs) && <p className="font-semibold" data-testid="flats">{tr(...flatShareText(inputs)!)}</p>}
         </div>
       </div>
+      {source === 'none' && (
+        <Notice tone="bad">{tr('মোট খরচ অসম্পূর্ণ: কোনো ফাউন্ডেশন ধরা যায়নি, কারণ ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।', 'The total is incomplete: no foundation could be counted, as even assumed piles do not fit under the building. A soil report and an engineer’s design are needed. The flat and floor shares leave it out too.')}</Notice>
+      )}
       {!pilesConfirmed && <Notice tone="warn">{tr(`${inputs.pileCount}টি পাইল নিশ্চিত নয়, কাঠামোর নকশা থেকে নিতে হবে।`, `${inputs.pileCount} piles are not confirmed. The number must come from the structural design.`)}</Notice>}
       {cost.pileRateMissing && (
         <Notice tone="bad">{tr('পাইলিং কাজের দর নেই, তাই মোট খরচ আসলের চেয়ে কম দেখাচ্ছে। ঠিকাদারের কাছ থেকে দর নিয়ে "দর" অংশে বসান।', 'The piling work rate is missing, so this total is too low. Get a rate from the contractor and enter it under "Rates".')}</Notice>
@@ -110,7 +116,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
             <tr><td>{tr('পাইলিং কাজ', 'Piling work')}</td><td className="num">{cost.pileRateMissing ? <span className="text-warn">{tr('দর নেই', 'No rate')}</span> : wholeMoney(cost.pilingWork)}</td></tr>
             <tr><td>{tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')}</td><td className="num">{wholeMoney(cost.works.total)}</td></tr>
           </tbody>
-          <tfoot><tr><td>{costName(r, lang)}</td><td className="num">{wholeMoney(cost.total)}</td></tr></tfoot>
+          <tfoot><tr><td>{costName(r, lang, source)}</td><td className="num">{wholeMoney(cost.total)}</td></tr></tfoot>
         </table>
         <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span>{tr(`মালামালে অপচয় ${inputs.waste}% (রডে ${inputs.wasteSteel}%) · শ্রমিক ও অন্যান্য ${inputs.labourPct}%`, `Waste on materials ${inputs.waste}% (steel ${inputs.wasteSteel}%) · Labour and other ${inputs.labourPct}%`)}</span>
@@ -167,7 +173,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
       </Card>
       <Notice tone="warn">
         <b className="font-semibold">{tr('এই খরচে যা নেই', 'Not included in this cost')}</b>
-        <p>{notIncluded(r, lang)}</p>
+        <p>{notIncluded(r, lang, source)}</p>
       </Notice>
     </div>
   );

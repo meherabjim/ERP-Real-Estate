@@ -144,7 +144,7 @@ export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
       usual: [`${Math.round(PILE_SHARE_HIGH * 100)}% পর্যন্ত`, `up to ${Math.round(PILE_SHARE_HIGH * 100)}%`],
       why: high ? (i.pileLoadTest === true
         ? ['মাটি নরম বা ভবন ভারী। বড় বা লম্বা পাইল নিয়ে প্রকৌশলীর সাথে কথা বলুন।', 'The soil is soft or the building heavy. Ask the engineer about larger or longer piles.']
-        : ['লোড টেস্ট ছাড়া মাটির রিপোর্টের পাইলের মানের অর্ধেক ধরতে হয়। পাইল লোড টেস্ট করলে পাইল অনেক কমতে পারে।', 'Without a load test only half the report’s pile value is used. A pile load test can cut the piles a lot.']) : undefined,
+        : ['মাটি নরম বা ভবন ভারী। পাইল লোড টেস্ট করলে নিরাপত্তা গুণক 2.0 ধরা যায়, তাতে পাইল কিছু কমে; নইলে বড় বা লম্বা পাইল নিয়ে প্রকৌশলীর সাথে কথা বলুন।', 'The soil is soft or the building heavy. With a pile load test a safety factor of 2.0 can be used, which cuts the piles somewhat; otherwise ask the engineer about larger or longer piles.']) : undefined,
     });
     const count = Number(i.pileCount) || 0;
     const room = pileRoom(i);
