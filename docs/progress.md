@@ -222,3 +222,20 @@ database. Each step ends with the full test suite and one local commit. Items wa
   - For one room the typed area is the outside of the room. A 10 × 10 ft inside room needs about 135 sq ft. The safer
     choice is to keep this (it matches flats), not to change the meaning of the field [VERIFY: maybe say so on the page].
   - The ground floor of a load-bearing room keeps the 125 mm slab with bars (dearer and safer than plain concrete).
+
+## Step 7: wiring at an average rate (section 14.4)
+
+- **What changed:**
+  - The wiring tick box is still off by default. Its label is now "Include wiring at an average rate". The note says
+    it is an average for each sq ft, not a design, and that the real cost depends on the number of points and the
+    brands.
+  - The rate field is "Wiring, average rate" (still ৳150/sq ft). The cost row is "Electrical work (average rate)".
+  - No change to any number or default.
+- **Files:** `src/estimator/fields.ts`, `src/estimator/works.ts`.
+- **New migration:** none. The labels live in the code. The database default was already off (migration 3800).
+- **Tests:** new `tests/wiring.test.ts`: off by default in the code and the database; the labels in both languages;
+  area × rate when ticked; listed as left out when not.
+- **Test result:** 573 passed, 3 skipped. Benchmark 85.04% (no cost changed).
+- **[DECIDE]:**
+  - No price for each wiring point (the plan's idea for one small room). It needs a new rate and a minimum that the
+    contractor must set, so the average for each sq ft stays. [VERIFY with the contractor]

@@ -45,7 +45,7 @@ export const WORKS: Record<WorkId, { name: Text; unit: string; rate: string; int
   paint: { name: t('রং (ভেতরে ও বাইরে)', 'Paint (inside and outside)'), unit: 'm²', rate: 'ratePaint', interior: true },
   doors: { name: t('দরজা ও জানালা', 'Doors and windows'), unit: 'm²', rate: 'rateDoors', interior: true },
   plumbing: { name: t('স্যানিটারি ও পানির লাইন', 'Sanitary fittings and plumbing'), unit: 'rooms', rate: 'ratePlumbing', interior: true },
-  electrical: { name: t('বিদ্যুতের কাজ', 'Electrical work'), unit: 'sq ft', rate: 'rateElectrical', interior: true },
+  electrical: { name: t('বিদ্যুতের কাজ (গড় দর)', 'Electrical work (average rate)'), unit: 'sq ft', rate: 'rateElectrical', interior: true },
   lift: { name: t('লিফট', 'Lift'), unit: 'pcs', rate: 'rateLift', interior: false },
   generator: { name: t('জেনারেটর', 'Generator'), unit: 'pcs', rate: 'rateGenerator', interior: false },
   water: { name: t('পানির ট্যাংক (মাটির নিচে ও ছাদে)', 'Water tanks (underground and roof)'), unit: 'm³', rate: 'rateWaterTank', interior: false },
