@@ -150,3 +150,75 @@ database. Each step ends with the full test suite and one local commit. Items wa
   - The brick limit 11–14 follows the outer wall [VERIFY].
   - Room walls still use the metres per room (the plan's room-size formula is left for later).
   - With the architect's total for doors and windows, they are shared between outer and inner walls by length.
+
+## Step 6: small room
+
+- **Code written:**
+  - "What is built": flats or a house, or one room. One room has no rooms inside and no minimum area.
+  - "Structure": automatic, frame, or load-bearing walls. Automatic means load-bearing up to 2 floors and 400 sq ft.
+  - Load-bearing walls have no columns, beams, grade beams, footings or piles. They stand on a stepped brick strip
+    footing, with an RCC band on every floor.
+  - Foundation source `strip`, with texts on the page, the print and the site guide.
+  - New migration `20260101005400_small_room.sql`: saved estimates get "frame".
+  - New `tests/small-room.test.ts`. The separate check in estimate-random knows the load-bearing and one-room rules
+    and agrees on all 20,000 random estimates.
+- **100 sq ft room, 1 floor, RCC roof, no wiring (default rates):**
+  - Structure only: ৳1,88,525 (৳1,885/sq ft), 228 kg steel, 5,671 bricks, 62 bags of cement.
+  - With roof waterproofing, a door and a window: ৳2,12,549 (৳2,125/sq ft). The plan's hand price was ৳2,33,332.
+- **Blocker:** "more of something never makes the building cheaper" fails in 2 random cases. Both come from the
+  step-5 wall split, not step 6; the new fields only changed the random draws.
+  1. unitArea: the outer wall is thinner than the inner one (0.131 m against 0.305 m) with a fixed wall length, so a
+     bigger floor moves wall into the thin outer part.
+  2. columnCount: one more column takes 0.22 m out of a 0.4 m outer wall line. With random labour rates (high for
+     bricks, low for concrete), the labour saved on bricks outweighs the new column.
+  A fix needs a test exception, which counts as weakening, so this waits for the owner.
+- **[DECIDE]:**
+  - The small-job limits (2 floors, 400 sq ft) [VERIFY].
+  - The strip footing size and the band (4 bars of 10 mm, 4.3 kg/m) [VERIFY].
+  - One band a floor; no separate plinth band or DPC.
+  - One room has one door and one bedroom-size window [VERIFY].
+
+### Step 6, after the owner's decisions
+
+- **Random test, two narrow exceptions (owner's choice), with comments next to the beam exception:**
+  1. unitArea: skipped only when the inner wall is thicker than the outer wall.
+  2. columnCount: skipped only when the random rates make brick labour per m³ dearer than concrete labour per m³.
+     Brick: bricks and mortar per m³. Concrete: the mix and 1.5% steel (the column rule in piling.ts), ties left out.
+- **New warning:** when the inner wall is thicker than the outer wall. It shows under the walls on the estimate page
+  and in the print. It does not block the estimate. `wallWarnings` in `works.ts`, tested in `walls-finishes.test.ts`.
+- **100 sq ft room, hand price against the app, item by item (৳):**
+
+  | Item | Hand (plan 14.5) | App, 100 sq ft | App, 135.5 sq ft, 3 m walls |
+  |---|---|---|---|
+  | Walls (bricks + mortar) | 63,596 | 58,333 | 71,456 |
+  | Foundation (dig, brick steps, lean) | 32,889 | 27,551 | 32,248 |
+  | RCC band | 10,162 | 10,600 | 12,325 |
+  | RCC roof slab (concrete, steel, shuttering) | 41,466 | 23,948 | 32,449 |
+  | Roof waterproofing | 8,893 | 5,574 | 7,553 |
+  | Floor | 10,228 | 26,372 | 35,735 |
+  | Plaster | 6,111 | 5,386 | 6,593 |
+  | Labour (25%) | 43,336 | 35,865 | 44,911 |
+  | Door and window | 16,650 | 18,450 | 18,450 |
+  | Other (small items) | 0 | 469 | 376 |
+  | **Total** | **2,33,332** | **2,12,548** | **2,62,096** |
+
+  - The 9% gap is mostly the size. The hand price is for 10 × 10 ft **inside**: with 250 mm walls that is about
+    135.5 sq ft outside. The app takes the typed 100 sq ft as the outside of the room, so its room is about a quarter
+    smaller (wall line 12.3 m against about 14.3 m). At the same size and 3 m walls the app is 12% **above** the hand
+    price.
+  - The floor: the app always lays brick soling, lean concrete and a 125 mm slab with one mesh of 10 mm bars. The hand
+    price has brick soling and plain concrete. This adds about ৳16,000–25,000.
+  - The roof slab: the app's slab is about ৳9,000 below the hand price at the same size. The app follows its slab bar
+    rule (10 mm at 150 mm, half the slab with top bars). The hand script (`scripts/room100.py`) is not in the repo,
+    so its steel cannot be checked line by line.
+  - Not a bug. The test "within ±15% of ৳2.3 lakh" passes (−8.9%). Nothing changed.
+- **Files:** `calc.ts`, `boq.ts`, `design.ts`, `fields.ts`, `space.ts`, `siteGuide.ts`, `tables.ts`, `works.ts`,
+  `EstimatePage.tsx`, `AutoPlan.tsx`, `EstimateReport.tsx`.
+- **New migration:** `20260101005400_small_room.sql`.
+- **Tests:** new `tests/small-room.test.ts`; `estimate-random.test.ts` (separate model + 2 exceptions);
+  `walls-finishes.test.ts` (the warning).
+- **Test result:** 570 passed, 3 skipped. Benchmark in range 523 of 615 (**85.04%**, unchanged).
+- **[DECIDE]** (as well as the ones above):
+  - For one room the typed area is the outside of the room. A 10 × 10 ft inside room needs about 135 sq ft. The safer
+    choice is to keep this (it matches flats), not to change the meaning of the field [VERIFY: maybe say so on the page].
+  - The ground floor of a load-bearing room keeps the 125 mm slab with bars (dearer and safer than plain concrete).

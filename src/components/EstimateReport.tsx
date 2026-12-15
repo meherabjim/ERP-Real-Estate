@@ -16,7 +16,7 @@ import { costName, elementIds, ELEMENTS, flatShare, localAmount, materialIds, MA
 import { BarDesignTables } from './BarDesign';
 import { OtherWorksTable } from './OtherWorks';
 import { useCompany } from '../lib/company';
-import { serviceWarnings } from '../estimator/works';
+import { serviceWarnings, wallWarnings } from '../estimator/works';
 import { coverageText, farText, landText } from '../estimator/inputs';
 import { formatDate, formatNumber, today } from '../lib/format';
 
@@ -149,7 +149,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         {coverageText(inputs) && <p className={coverageText(inputs)!.high ? 'font-semibold text-bad' : ''}>{tr(...coverageText(inputs)!.text)}</p>}
         {farText(inputs)?.high && <p className="font-semibold text-bad">{tr(...farText(inputs)!.text)}</p>}
         {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
-        {serviceWarnings(inputs).map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
+        {[...serviceWarnings(inputs), ...wallWarnings(inputs)].map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
         {source === 'none' && (
           <p className="font-semibold text-bad">{tr('মোট খরচ অসম্পূর্ণ: কোনো ফাউন্ডেশন ধরা যায়নি, কারণ ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।', 'The total is incomplete: no foundation could be counted, as even assumed piles do not fit under the building. A soil report and an engineer’s design are needed. The flat and floor shares leave it out too.')}</p>
         )}

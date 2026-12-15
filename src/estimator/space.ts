@@ -56,6 +56,13 @@ const needM2 = (c: RoomCounts, living: boolean) => {
  */
 export function fitRooms(i: Inputs): RoomPlan {
   const assumedCarpet = i.carpetArea === null || i.carpetArea === undefined;
+  // One room (a shop, store or guard room, step 6): no rooms inside it and no minimum size; the area entered is priced.
+  if (i.buildingType === 'room') {
+    const none: RoomCounts = { bedrooms: 0, washrooms: 0, kitchens: 0, balconies: 0 };
+    const carpet = assumedCarpet ? i.unitArea : i.carpetArea;
+    const zero = { living: 0, bedroom: 0, washroom: 0, kitchen: 0, balcony: 0 };
+    return { counts: none, fits: true, carpetSqft: carpet, assumedCarpet, living: false, livingDropped: false, possible: true, askedCarpetSqft: 0, cut: false, sizes: zero, neededCarpetSqft: 0 };
+  }
   const carpetSqft: number = assumedCarpet ? i.unitArea * CARPET_SHARE : i.carpetArea;
   const usable = carpetSqft * SQFT_TO_M2 * ROOM_SHARE;
   const c: RoomCounts = { bedrooms: i.bedrooms ?? 0, washrooms: i.washrooms ?? 0, kitchens: i.kitchens ?? 0, balconies: i.balconies ?? 0 };
@@ -173,6 +180,8 @@ const planWalls = (i: Inputs) => { const g = columnGrid(i); return 2 * (g.length
  */
 export function sizedLengths(i: Inputs): { beamLength: number; wallLength: number } {
   const round = (x: number) => Math.round(x * 10) / 10;
+  // One room: its walls are its four sides, and its beams run only on the column lines (step 6).
+  if (i.buildingType === 'room') { const g = columnGrid(i); return { beamLength: round(gridBeams(i)), wallLength: round(2 * (g.lengthM + g.widthM) * i.units) }; }
   return {
     beamLength: round((REF.beamLength * gridBeams(i)) / gridBeams(REF)),
     wallLength: round((REF.wallLength * planWalls(i)) / planWalls(REF)),

@@ -139,6 +139,17 @@ export function serviceWarnings(i: Inputs): Text[] {
   ];
 }
 
+/**
+ * A warning when the inner walls are thicker than the outer walls. It is allowed (the user may mean it), but outer
+ * walls are usually the thicker ones, so the two sizes may have been swapped.
+ */
+export function wallWarnings(i: Inputs): Text[] {
+  const outer = i.outerWallThickness ?? i.wallThickness;
+  if (!(i.wallThickness > outer + 1e-9)) return [];
+  return [t('ভেতরের দেয়াল বাইরের দেয়ালের চেয়ে পুরু দেওয়া হয়েছে। সাধারণত বাইরের দেয়ালই বেশি পুরু হয়, তাই দুটি মাপ আবার দেখে নিন।',
+    'The inner walls are thicker than the outer walls. Outer walls are usually the thicker ones, so check the two sizes.')];
+}
+
 /** The quantity of each work. Zero when it is not needed, or when its switch is off. */
 export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   const ground = !i.noGround;

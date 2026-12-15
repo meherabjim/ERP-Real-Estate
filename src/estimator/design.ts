@@ -11,7 +11,7 @@
  * - at least 2 piles under each column, 3 pile widths apart, and the cap 150 mm past the piles
  * - concrete 25 MPa, steel 420 MPa, 1.5% steel in columns, loads multiplied by 1.4 for the column size
  */
-import { calculateEstimate, type Inputs, type Result } from './calc';
+import { calculateEstimate, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB } from './calc';
 import { capDetail, capSize, columnGrid, pileRoom, FOOTING, footingDetail, footingSize, pilesPerColumn } from './piling';
 import type { Text } from './fields';
 import { floorLoad, ownWeight, pileValueKn, type Capacity } from './strict';
@@ -204,7 +204,7 @@ export function withFoundation(i: Inputs, patch: Inputs): Inputs {
 }
 
 /** What the foundation is: footings, one raft (mat), piles, or none that this soil can carry. */
-export type FoundationKind = 'footing' | 'mat' | 'pile' | 'none';
+export type FoundationKind = 'strip' | 'footing' | 'mat' | 'pile' | 'none';
 
 /**
  * Rules for a foundation on the ground instead of piles [VERIFY all with the engineer; section 13 of the plan]:
@@ -263,7 +263,7 @@ export function footingShare(i: Inputs): number {
  * report, footings or a raft on the ground, piles on an assumed soil friction (no report, or a report without pile
  * values), or none at all when even those piles do not fit under the building.
  */
-export type FoundationSource = 'design' | 'report' | 'footing' | 'raft' | 'assumedPiles' | 'none';
+export type FoundationSource = 'design' | 'report' | 'strip' | 'footing' | 'raft' | 'assumedPiles' | 'none';
 
 export interface FoundationChoice {
   kind: FoundationKind;
@@ -307,6 +307,18 @@ export function assumedPiles(i: Inputs): { plan: PilePlan | null; fits: boolean 
 export function chooseFoundation(i: Inputs, o: { plan: PilePlan | null; soil: ShallowSoil | null; report: boolean; design?: boolean }): FoundationChoice {
   if (o.design) {
     return { kind: 'pile', source: 'design', plan: null, patch: { pileWithoutTest: false }, inputs: { ...i, pileWithoutTest: false }, why: tx('প্রকল্পের সই করা কাঠামোর নকশা অনুযায়ী পাইল।', 'Piles from the project’s signed structural design.'), warn: null };
+  }
+  // A small job on load-bearing walls (step 6): a brick strip footing under the walls, no frame and no piles, with or
+  // without a soil report.
+  if (isLoadBearing(i)) {
+    const patch = { ...LOAD_BEARING_PATCH, pileWithoutTest: false };
+    const chosen = String(i.structure ?? 'auto') === 'loadBearing';
+    return {
+      kind: 'strip', source: 'strip', plan: null, patch, inputs: { ...i, ...patch },
+      why: chosen ? tx('আপনি ভারবাহী ইটের দেয়াল বেছে নিয়েছেন: দেয়ালের নিচে ইটের ধাপ ফুটিং, কলাম-বিম নেই।', 'You chose load-bearing brick walls: a stepped brick footing under the walls, no columns or beams.')
+        : tx(`ছোট কাজ (${SMALL_JOB.floors} তলা ও ${SMALL_JOB.sqft} বর্গফুট পর্যন্ত): ভারবাহী ইটের দেয়াল, নিচে ইটের ধাপ ফুটিং, কলাম-বিম নেই।`, `A small job (up to ${SMALL_JOB.floors} floors and ${SMALL_JOB.sqft} sq ft): load-bearing brick walls on a stepped brick footing, no columns or beams.`),
+      warn: tx('ভারবাহী দেয়ালের ছাদ ও ফুটিং প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Check the roof and the footing of load-bearing walls with an engineer.'),
+    };
   }
   const ff = foundationFloorsOf(i);
   const asked = String(i.foundationType ?? 'auto');
@@ -382,6 +394,7 @@ export function chooseFoundation(i: Inputs, o: { plan: PilePlan | null; soil: Sh
  */
 export function sourceOf(i: Inputs, r: Result): FoundationSource {
   const f = r.quantities.foundation;
+  if (r.volumes.strip) return 'strip';
   if (f.pile) return i.pileWithoutTest === true ? 'assumedPiles' : 'report';
   if (f.caps?.footing) return f.caps.raft ? 'raft' : 'footing';
   return 'none';

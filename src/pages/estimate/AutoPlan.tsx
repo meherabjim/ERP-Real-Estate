@@ -71,6 +71,8 @@ export function AutoPlan({ inputs, source, onUse }: { inputs: Inputs; source: Fo
               ? tr('ভিত: ধরে নেওয়া মাটিতে পাইল; আনুমানিক, মাটির রিপোর্ট লাগবে।', 'Foundation: piles on an assumed soil; approximate, soil report needed.')
               : source === 'footing'
               ? tr(`ভিত: ${floors} তলা ভবনের জন্য ফুটিং।`, `Foundation: footings for a building of ${floors} ${floors === 1 ? 'floor' : 'floors'}.`)
+              : source === 'strip'
+              ? tr('ভিত: ভারবাহী ইটের দেয়ালের নিচে ইটের ধাপ ফুটিং; কলাম, বিম ও পাইল নেই।', 'Foundation: a stepped brick footing under load-bearing brick walls; no columns, beams or piles.')
               : source === 'raft'
               ? tr(`ভিত: ${floors} তলা ভবনের জন্য র‍্যাফট।`, `Foundation: a raft for a building of ${floors} ${floors === 1 ? 'floor' : 'floors'}.`)
               : tr('ভিত: ধরা যায়নি; ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট লাগবে।', 'Foundation: none counted; even assumed piles do not fit under the building. A soil report is needed.')}</li>

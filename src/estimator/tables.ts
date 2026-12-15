@@ -22,7 +22,7 @@ export const ELEMENTS: Record<keyof Result['volumes']['concrete'], Text> = {
   pile: t('পাইল', 'Piles'), cap: t('পাইল ক্যাপ বা ফুটিং', 'Pile caps or footings'),
   gradeBeam: t('গ্রেড বিম', 'Grade beams'), groundSlab: t('নিচতলার মেঝের স্ল্যাব', 'Ground-floor slab'),
   column: t('কলাম', 'Columns'), beam: t('বিম', 'Beams'), slab: t('ছাদ (স্ল্যাব)', 'Slabs'),
-  stair: t('সিঁড়ি', 'Stairs'), liftWall: t('লিফটের দেয়াল', 'Lift walls'),
+  stair: t('সিঁড়ি', 'Stairs'), liftWall: t('লিফটের দেয়াল', 'Lift walls'), band: t('দেয়ালের ওপর আরসিসি ব্যান্ড', 'RCC band on the walls'),
 };
 
 const CFT_PER_M3 = 35.3147;
@@ -79,6 +79,7 @@ export const costName = (r: Result, lang: Lang, source: FoundationSource = sourc
   : source === 'assumedPiles' ? t('নির্মাণ খরচ, ধরে নেওয়া পাইলে: আনুমানিক, মাটির রিপোর্ট লাগবে', 'Building cost on assumed piles: approximate, soil report needed')
   : source === 'footing' ? t('আনুমানিক নির্মাণ খরচ, ফুটিংয়ে', 'Estimated building cost, on footings')
   : source === 'raft' ? t('আনুমানিক নির্মাণ খরচ, র‍্যাফটে', 'Estimated building cost, on a raft')
+  : source === 'strip' ? t('আনুমানিক নির্মাণ খরচ, ভারবাহী ইটের দেয়াল', 'Estimated building cost, load-bearing brick walls')
   : t('আনুমানিক নির্মাণ খরচ', 'Estimated building cost'))[lang];
 /** No foundation fits (source 'none'): the foundation leads the list of what is not included. */
 export const NO_FOUNDATION = t('ফাউন্ডেশন (পাইল বা ফুটিং): ধরে নেওয়া পাইলও ভবনের নিচে ধরে না, তাই মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে', 'The foundation (piles or footings): even assumed piles do not fit under the building, so a soil report and an engineer’s design are needed');

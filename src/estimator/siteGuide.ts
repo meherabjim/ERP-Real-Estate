@@ -15,7 +15,7 @@
  *   at least 1.4 / 500 of b × d.
  * - Strength: 0.9 × 500 MPa × 0.9 d. Shear and deflection are not checked here.
  */
-import type { Inputs, Result } from './calc';
+import { STRIP, type Inputs, type Result } from './calc';
 import { beamDetail, slabDetail, spanOf } from './bars';
 import { DETAIL, FOOTING } from './piling';
 
@@ -108,7 +108,14 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
   // What the soil report says, and what it means for the work.
   const soilLines: Line[] = [];
   const hole = soil?.boreholes.find((b) => b.code === soil.lowestBorehole) ?? soil?.boreholes[0];
-  if (!p && f.caps?.footing) {
+  const strip = r.volumes.strip;
+  if (strip) {
+    // Load-bearing walls on a stepped brick footing (step 6).
+    soilLines.push([
+      `ভারবাহী ইটের দেয়াল: দেয়ালের নিচে ${num(strip.length, 1)} মিটার ইটের ধাপ ফুটিং, ${num(STRIP.dig, 1)} মিটার গভীর, নিচে লিন কংক্রিট। ফুটিং শক্ত, প্রাকৃতিক মাটিতে বসাতে হবে, ভরাট মাটিতে নয়; মাপ প্রকৌশলীর সাথে মিলিয়ে নিন।`,
+      `Load-bearing brick walls: ${num(strip.length, 1)} m of stepped brick footing under the walls, ${num(STRIP.dig, 1)} m deep, on lean concrete. It must sit on firm, natural ground, never on fill; check its size with an engineer.`,
+    ]);
+  } else if (!p && f.caps?.footing) {
     const raft = Boolean(f.caps.raft);
     const q = num(i.soilBearing as number, 0);
     const tons = num((i.soilBearing as number) / 107, 1);

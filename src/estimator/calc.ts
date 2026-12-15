@@ -132,6 +132,8 @@ export const OPENING_SIZES = { main: 1.89, bedroomDoor: 1.68, washroomDoor: 1.47
 /** Door and window area on one floor, worked out from the rooms. 3 bedrooms, 3 washrooms, 1 kitchen and 2 balconies give 28.86 m2 a flat. */
 export const openingsFromRooms = (i: Inputs): number => {
   const s = OPENING_SIZES;
+  // One room (step 6): one door and one window the size of a bedroom's, both in its outer walls [VERIFY].
+  if (i.buildingType === 'room') return i.units * (s.main + s.bedroomWindow);
   return i.units * (s.main + s.living + i.bedrooms * (s.bedroomDoor + s.bedroomWindow) + i.washrooms * (s.washroomDoor + s.ventilator)
     + i.kitchens * (s.kitchenDoor + s.kitchenWindow) + i.balconies * s.balconyDoor);
 };
@@ -168,6 +170,29 @@ export const gradeBeamSize = (i: Inputs) => {
   };
 };
 
+/**
+ * A small job built with load-bearing brick walls instead of a frame (step 6 of the plan): on "auto" when the whole
+ * building is at most 2 floors and its floor at most 400 sq ft and no foundation type was chosen; or as the user chose
+ * (`structure` 'loadBearing' or 'frame'). [VERIFY with an engineer: both limits are settings to check.]
+ */
+export const SMALL_JOB = { sqft: 400, floors: 2 };
+export function isLoadBearing(i: Inputs): boolean {
+  const s = String(i.structure ?? 'auto');
+  if (s === 'loadBearing') return true;
+  if (s === 'frame') return false;
+  const floors = Number(i.buildingFloors ?? i.floors) || 0;
+  return String(i.foundationType ?? 'auto') === 'auto' && floors <= SMALL_JOB.floors && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft;
+}
+/** A load-bearing building has no columns, beams, pile caps, footings or piles: the walls carry the roof. */
+export const LOAD_BEARING_PATCH: Inputs = { columnCount: 0, beamLength: 0, capConcrete: 0, pileCount: 0, wallUnderBeam: null };
+/**
+ * The stepped brick strip footing under load-bearing walls and the RCC band on them [VERIFY with an engineer]:
+ * the footing is dug 0.9 m deep; its brickwork is 0.6 m high and on average twice the wall's thickness wide, on 75 mm
+ * of lean concrete 150 mm wider; the trench is 300 mm wider than the brickwork. One 150 mm deep RCC band as wide as the
+ * wall on every floor, with 4 bars of 10 mm and 8 mm rings at 150 mm, about 4.3 kg a metre.
+ */
+export const STRIP = { dig: 0.9, brickHeight: 0.6, widthPerThickness: 2, leanWider: 0.15, trenchWider: 0.3, band: 0.15, bandKgPerM: 4.3 };
+
 interface StoreyWalls {
   length: number; gross: number; openings: number; net: number;
   /** The average thickness of the wall left after the openings (outer and inner walls by their own faces). */
@@ -182,6 +207,7 @@ interface StoreyWalls {
  */
 export const outerOpeningsFromRooms = (i: Inputs): number => {
   const s = OPENING_SIZES;
+  if (i.buildingType === 'room') return i.units * (s.main + s.bedroomWindow);
   return i.units * (s.living + i.bedrooms * s.bedroomWindow + i.washrooms * s.ventilator + i.kitchens * s.kitchenWindow + i.balconies * s.balconyDoor);
 };
 
@@ -258,12 +284,14 @@ export function calculateVolumes(i: Inputs) {
   const grid = columnGrid(i);
   const perimeter = 2 * (grid.lengthM + grid.widthM);
   const gb = gradeBeamSize(i);
+  // Load-bearing walls (step 6): no grade beams; a strip footing under the walls and an RCC band on them instead.
+  const loadBearing = isLoadBearing(i);
   // Smaller columns on upper floors (piling.ts, columnStages).
   const stages = columnStages(i);
   const concrete = {
     pile: pileVolume(i.pileCount, i.pileDia, i.pileLength, i.pileShape),
     cap: i.capConcrete as number,
-    gradeBeam: ground ? boxVolume(1, gb.length, gb.width, gb.depth) : 0,
+    gradeBeam: ground && !loadBearing ? boxVolume(1, gb.length, gb.width, gb.depth) : 0,
     groundSlab: ground ? footprint * FRAME.groundSlab.thickness : 0,
     // The slab covers the whole floor, so the parts of columns and beams inside it are left out.
     // Beam length is measured between column faces, so beams and columns do not overlap either.
@@ -274,9 +302,11 @@ export function calculateVolumes(i: Inputs) {
     stair: stairFlights(i) * stairM3(i.columnHeight),
     // A part of the building (partEstimate) keeps the lift walls of the whole building's floors.
     liftWall: hasLift(i) ? i.floors * liftWallM3(i.columnHeight, i.buildingFloors ?? i.floors) : 0,
+    /** The RCC band on load-bearing walls (step 6), set with the walls below. */
+    band: 0,
   };
   /** Lean concrete under the grade beams and the ground-floor slab (the caps have their own, in the foundation). */
-  const lean = ground ? (gb.width + 0.15) * LEAN.thickness * gb.length + footprint * LEAN.thickness : 0;
+  let lean = ground ? (loadBearing ? 0 : (gb.width + 0.15) * LEAN.thickness * gb.length) + footprint * LEAN.thickness : 0;
   const parapet = ground ? perimeter * PARAPET.height * PARAPET.thickness : 0;
   // The walls of a typical floor, and of the ground floor when it is used differently (parking, a house, or another
   // number of flats).
@@ -287,7 +317,20 @@ export function calculateVolumes(i: Inputs) {
     ? storeyWalls(i, use === 'parking' ? 'parking' : use === 'house' ? i.units : groundHomes(i), perimeter) : null;
   const upper = i.floors - (low ? 1 : 0);
   const storeys = (f: (w: StoreyWalls) => number) => upper * f(typical) + (low ? f(low) : 0);
-  const wall = storeys((w) => w.net * w.thickness);
+  // The RCC band on load-bearing walls: on every floor, as wide as the wall, so it takes the place of that brickwork.
+  const bandM3 = loadBearing ? storeys((w) => w.solid) * STRIP.band : 0;
+  const bandLength = loadBearing ? storeys((w) => w.length) : 0;
+  const wall = Math.max(0, storeys((w) => w.net * w.thickness) - bandM3);
+  // The strip footing under the ground floor's walls: brickwork, its lean concrete and the trench.
+  const base = low ?? typical;
+  const strip = loadBearing && ground ? {
+    length: base.length,
+    brick: STRIP.widthPerThickness * base.solid * STRIP.brickHeight,
+    lean: (STRIP.widthPerThickness * base.solid + STRIP.leanWider * base.length) * LEAN.thickness,
+    trench: (STRIP.widthPerThickness * base.solid + STRIP.trenchWider * base.length) * STRIP.dig,
+  } : null;
+  if (strip) lean += strip.lean;
+  concrete.band = bandM3;
   /** Volume in m3 that would be counted twice, or is not wall, without these corrections. */
   const removed = {
     beam: boxVolume(i.floors, i.beamLength, i.beamWidth, Math.min(i.beamDepth, i.slabThickness)),
@@ -315,7 +358,9 @@ export function calculateVolumes(i: Inputs) {
     + Math.max(0, area.m2 - i.beamWidth * i.beamLength * i.floors)
     + stairFlights(i) * 12 * (stairM3(i.columnHeight) / 2.3)
     + (concrete.liftWall > 0 ? (2 * concrete.liftWall) / FRAME.lift.wall : 0)
-    + (ground ? 2 * gb.depth * gb.length : 0)
+    + (ground && !loadBearing ? 2 * gb.depth * gb.length : 0)
+    // The band's two sides.
+    + 2 * STRIP.band * bandLength
     // A raft has one edge all round; caps are squares of the same plan area: 4 sides × depth, for each column.
     + (ground && concrete.cap > 0 && caps?.raft ? 2 * (caps.groups[0].a + caps.groups[0].b) * caps.groups[0].h
       : ground && concrete.cap > 0 && capDepth > 0
@@ -332,6 +377,9 @@ export function calculateVolumes(i: Inputs) {
     wallLength: typical.length,
     wall,
     parapet,
+    /** The strip footing under load-bearing walls (step 6), null otherwise; and the RCC band's length. */
+    strip,
+    bandLength,
     /** Door and window area on a typical floor, and the wall it is cut from. */
     openings: typical.openings,
     wallGross: typical.gross,
@@ -344,7 +392,7 @@ export function calculateVolumes(i: Inputs) {
     ground: low ? { use, homes: groundHomes(i) } : null,
     // The mortar ratio is dry mortar. Cement and sand per m3 are for wet mortar, which is what fills the joints:
     // 0.30 dry is 0.226 wet, the space left by 402 bricks of 241 x 114 x 70 mm with 10 mm joints.
-    mortar: (wall + parapet) * i.mortarRatio / DRY_MORTAR,
+    mortar: (wall + parapet + (strip?.brick ?? 0)) * i.mortarRatio / DRY_MORTAR,
     // The sides of a beam above a wall are plastered too, so only openings are deducted. The parapet on both faces.
     // Tiled washroom and kitchen walls get the tile bed instead of plaster (step 5: tiles replace plaster, not add).
     plasterArea: Math.max(0, storeys((w) => w.gross - w.openings) * i.plasterFaces + (ground ? 2 * perimeter * PARAPET.height : 0)
@@ -363,7 +411,8 @@ export function calculateVolumes(i: Inputs) {
     // As deep as the pile caps, and at least 1 m in all for the grade beams.
     // Footings: a pit for each, 300 mm wider all round, plus the top 450 mm everywhere for the grade beams and soling;
     // never less than the 1 m dug everywhere without a foundation.
-    excavation: !ground ? 0 : caps?.footing && concrete.cap > 0
+    // Load-bearing walls: the trench for the strip footing, and 300 mm over the floor for the soling and the floor.
+    excavation: !ground ? 0 : strip ? strip.trench + footprint * 0.3 : caps?.footing && concrete.cap > 0
       ? Math.max(footprint * (0.85 + 0.15), caps.groups.reduce((s, g) => s + g.caps * (g.a + 0.6) * (g.b + 0.6) * (digDepth + 0.15), 0) + footprint * 0.45)
       // A pile raft reaches past the outer columns, so its pit is the raft and 300 mm all round.
       : caps?.raft && concrete.cap > 0
@@ -400,8 +449,9 @@ export function frameSteel(i: Inputs, v: Volumes) {
   const ground = v.concrete.groundSlab > 0 ? groundSlabSteel(v.footprint) : null;
   const stairKg = v.concrete.stair * FRAME.stair.steelPerM3;
   const liftKg = v.concrete.liftWall * FRAME.lift.steelPerM3;
-  const steelKg = (beam?.steelKg ?? 0) + (gradeBeam?.steelKg ?? 0) + (slab?.steelKg ?? 0) + (ground?.steelKg ?? 0) + stairKg + liftKg;
-  return { beam, gradeBeam, slab, ground, stairKg, liftKg, steelKg };
+  const bandKg = (v.bandLength ?? 0) * STRIP.bandKgPerM;
+  const steelKg = (beam?.steelKg ?? 0) + (gradeBeam?.steelKg ?? 0) + (slab?.steelKg ?? 0) + (ground?.steelKg ?? 0) + stairKg + liftKg + bandKg;
+  return { beam, gradeBeam, slab, ground, stairKg, liftKg, bandKg, steelKg };
 }
 
 /**
@@ -434,7 +484,7 @@ export function calculateQuantities(i: Inputs, v: Volumes = calculateVolumes(i))
     stone: pileMix * i.stonePerM3 + (agg.frame === 'stone' ? frameMix * i.stonePerM3 : 0),
     brick_chips: lean * LEAN.coarse + (agg.frame === 'brick' ? frameMix * i.stonePerM3 : 0),
     steel,
-    bricks: (v.wall + v.parapet) * bricksPerM3(i) + v.soling * SOLING_BRICKS,
+    bricks: (v.wall + v.parapet + (v.strip?.brick ?? 0)) * bricksPerM3(i) + v.soling * SOLING_BRICKS,
     tiles: v.tileArea + v.wallTileArea,
   };
   const total = Object.fromEntries(MATERIAL_IDS.map((k) => {
@@ -443,7 +493,8 @@ export function calculateQuantities(i: Inputs, v: Volumes = calculateVolumes(i))
   })) as Amounts;
   /** The bricks bought (with waste) for the walls, the parapet and the soling, each on its own (the self-check). */
   const brickWaste = wasteOf(i, 'bricks');
-  const brickParts = { wall: v.wall * bricksPerM3(i) * brickWaste, parapet: v.parapet * bricksPerM3(i) * brickWaste, soling: v.soling * SOLING_BRICKS * brickWaste };
+  const brickParts = { wall: v.wall * bricksPerM3(i) * brickWaste, parapet: v.parapet * bricksPerM3(i) * brickWaste, soling: v.soling * SOLING_BRICKS * brickWaste,
+    footing: (v.strip?.brick ?? 0) * bricksPerM3(i) * brickWaste };
   return { net, total, foundation: found, frame, aggregates: agg, mix, frameMix, lean, pileMix, pileSteel, plaster, bed, brickParts };
 }
 
@@ -480,7 +531,7 @@ export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantitie
   // A task with its own rate replaces the general rate for that task's materials only.
   const tasks = {
     concrete: (q.frameMix * mixRate(q.aggregates.frame) + q.lean * leanRate) * waste + (q.net.steel - q.pileSteel) * rates.steel * steelWaste,
-    brick: (((v.wall + v.parapet) * bricksPerM3(i) + v.soling * SOLING_BRICKS) * rates.bricks
+    brick: (((v.wall + v.parapet + (v.strip?.brick ?? 0)) * bricksPerM3(i) + v.soling * SOLING_BRICKS) * rates.bricks
       + v.mortar * (i.mortarCement * rates.cement + i.mortarSand * rates.local_sand)) * waste,
     plaster: q.plaster * (i.plasterCement * rates.cement + i.plasterSand * rates.local_sand) * waste,
     // The tiles and the cement-sand bed under them.
@@ -531,7 +582,7 @@ export function calculateLabour(i: Inputs, v: Volumes) {
   const tasks: [TaskId, number, number, number][] = [
     ['piling', i.pileCount, i.crewPiling, i.outPiling],
     ['concrete', v.concreteTotal - v.concrete.pile, i.crewConcrete, i.outConcrete],
-    ['brick', v.wall + v.parapet, i.crewBrick, i.outBrick],
+    ['brick', v.wall + v.parapet + (v.strip?.brick ?? 0), i.crewBrick, i.outBrick],
     ['plaster', v.plasterArea + v.ceilingArea * CEILING_SHARE, i.crewPlaster, i.outPlaster],
     ['tile', v.tileArea + v.wallTileArea, i.crewTile, i.outTile],
   ];
@@ -654,7 +705,9 @@ export function soilGuidance(i: Inputs, depths: number[] | null = null) {
   return { size, spacing, recommended: spacing[i.soilVariability] ?? null, coverage, warnings };
 }
 
-export function calculateEstimate(inputs: Inputs) {
+export function calculateEstimate(given: Inputs) {
+  // A load-bearing building (step 6) has no frame: every part below sees no columns, beams or foundation of its own.
+  const inputs = isLoadBearing(given) ? { ...given, ...LOAD_BEARING_PATCH } : given;
   const volumes = calculateVolumes(inputs);
   const quantities = calculateQuantities(inputs, volumes);
   const cost = calculateCost(inputs, quantities, volumes);

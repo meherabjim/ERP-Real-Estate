@@ -6,12 +6,12 @@
 import { FRAME } from './bars';
 import { stairFlights } from './works';
 import {
-  bricksPerM3, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, wasteOf,
+  bricksPerM3, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, STRIP, wasteOf,
   type Inputs, type MaterialId, type Result,
 } from './calc';
 import type { Text } from './fields';
 
-export type PartId = 'pile' | 'cap' | 'gradeBeam' | 'groundSlab' | 'column' | 'beam' | 'slab' | 'stair' | 'liftWall' | 'wall' | 'plaster' | 'tile';
+export type PartId = 'pile' | 'cap' | 'strip' | 'gradeBeam' | 'groundSlab' | 'column' | 'beam' | 'slab' | 'stair' | 'liftWall' | 'band' | 'wall' | 'plaster' | 'tile';
 
 export interface PartRow {
   id: PartId;
@@ -53,7 +53,8 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
   const columnSteel = f.column ? f.column.steelKg : v.concrete.column * i.steelPerM3;
   const gb = gradeBeamSize(i);
   const gbLean = v.concrete.gradeBeam > 0 ? (gb.width + 0.15) * LEAN.thickness * i.beamLength : 0;
-  const groundLean = v.lean - gbLean;
+  const stripLean = v.strip?.lean ?? 0;
+  const groundLean = v.lean - gbLean - stripLean;
   const ground = concrete(v.concrete.groundSlab, fr.ground?.steelKg ?? 0, frameStone, groundLean);
   ground.bricks = v.soling * SOLING_BRICKS * w('bricks');
   const rows: Omit<PartRow, 'cost'>[] = [
@@ -70,6 +71,12 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
           `${f.caps.caps} footings and the columns below ground, ${n(v.concrete.cap, 2)} m³, with ${n(f.capLeanM3, 2)} m³ of lean concrete under them`)
         : t(`ক্যাপ ${n(v.concrete.cap, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(f.capLeanM3, 2)} ঘনমিটার`, `${n(v.concrete.cap, 2)} m³ of caps and ${n(f.capLeanM3, 2)} m³ of lean concrete under them`),
       amounts: concrete(v.concrete.cap, capSteel, frameStone, f.capLeanM3),
+    },
+    {
+      id: 'strip', name: t('দেয়ালের নিচে ইটের ধাপ ফুটিং', 'Stepped brick strip footing'),
+      work: t(`দেয়ালের নিচে ${n(v.strip?.length ?? 0, 1)} মিটার: ইট ${n(v.strip?.brick ?? 0, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(stripLean, 2)} ঘনমিটার`,
+        `${n(v.strip?.length ?? 0, 1)} m under the walls: ${n(v.strip?.brick ?? 0, 2)} m³ of brickwork on ${n(stripLean, 2)} m³ of lean concrete`),
+      amounts: { ...concrete(0, 0, false, stripLean), bricks: (v.strip?.brick ?? 0) * bricksPerM3(i) * w('bricks') },
     },
     {
       id: 'gradeBeam', name: t('গ্রেড বিম', 'Grade beams'),
@@ -111,6 +118,11 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
       id: 'liftWall', name: t('লিফটের দেয়াল', 'Lift walls'),
       work: t(`${n(FRAME.lift.wall * 1000, 0)} মিমি কংক্রিটের দেয়াল; ${n(v.concrete.liftWall, 2)} ঘনমিটার`, `${n(FRAME.lift.wall * 1000, 0)} mm concrete walls; ${n(v.concrete.liftWall, 2)} m³`),
       amounts: concrete(v.concrete.liftWall, fr.liftKg, frameStone),
+    },
+    {
+      id: 'band', name: t('দেয়ালের ওপর আরসিসি ব্যান্ড', 'RCC band on the walls'),
+      work: t(`${n(v.bandLength, 1)} মিটার, ${n(STRIP.band * 1000, 0)} মিমি গভীর; ${n(v.concrete.band, 2)} ঘনমিটার`, `${n(v.bandLength, 1)} m, ${n(STRIP.band * 1000, 0)} mm deep; ${n(v.concrete.band, 2)} m³`),
+      amounts: concrete(v.concrete.band, fr.bandKg, frameStone),
     },
     {
       id: 'wall', name: t('ইটের দেয়াল', 'Brick walls'),

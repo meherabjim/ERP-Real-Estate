@@ -85,6 +85,12 @@ export const SECTIONS: Section[] = [
         { ...INT, optional: true }),
       f('units', 2, 1, 20, '', 'architect', ['প্রতি তলায় ফ্ল্যাট', 'Flats per floor'],
         ['এক তলায় কয়টি ফ্ল্যাট। ফ্ল্যাটগুলো মিলে তলার আয়তন, তাই এগুলো জমিতে ধরতে হবে। ভুল হলে মেঝে, স্ল্যাব ও টাইলসের হিসাব ভুল হবে।', 'How many flats on each floor. Together they make the floor, so they must fit on the land. If wrong, floor, slab and tile quantities are wrong.'], INT),
+      f('buildingType', 'flats', 0, 0, '', 'architect', ['কী বানাবেন', 'What is built'],
+        ['একটি ঘর (দোকান, গুদাম, গার্ড রুম) বেছে নিলে ঘরের ভেতরে শোবার ঘর বা বাথরুম ধরা হয় না, আর যে আয়তন দেন সেটাই হিসাব হয়; কোনো সর্বনিম্ন আয়তন নেই।', 'For one room (a shop, store or guard room) no bedrooms or washrooms are fitted inside, and the area you enter is the area priced; there is no minimum.'],
+        { type: 'select', noConfirm: true, options: { flats: { bn: 'ফ্ল্যাট বা বাড়ি', en: 'Flats or a house' }, room: { bn: 'একটি ঘর', en: 'One room' } } }),
+      f('structure', 'auto', 0, 0, '', 'engineer', ['কাঠামো', 'Structure'],
+        ['নিজে থেকে: 2 তলা ও 400 বর্গফুট পর্যন্ত হলে ভারবাহী ইটের দেয়াল (কলাম-বিম ছাড়া, নিচে ইটের ধাপ ফুটিং), বড় হলে কলাম-বিমের কাঠামো। প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Automatic: up to 2 floors and 400 sq ft, load-bearing brick walls (no columns or beams, on a stepped brick footing); larger, a column and beam frame. Check with an engineer.'],
+        { type: 'select', noConfirm: true, options: { auto: { bn: 'নিজে থেকে', en: 'Automatic' }, frame: { bn: 'কলাম-বিমের কাঠামো', en: 'Column and beam frame' }, loadBearing: { bn: 'ভারবাহী ইটের দেয়াল', en: 'Load-bearing brick walls' } } }),
       f('groundUse', 'flats', 0, 0, '', 'architect', ['নিচতলায় কী থাকবে', 'What the ground floor is for'],
         ['ফ্ল্যাট: ওপরের তলার মতো (সংখ্যা নিচে বদলানো যায়)। পার্কিং: ভেতরের দেয়াল, টাইলস ও ফ্ল্যাটের কাজ থাকে না, শুধু একটি গার্ড রুম ও টয়লেট; তখন পার্কিংয়ের খরচ ফ্ল্যাটগুলোর দামে ভাগ হয়। নিজের বাসা: পুরো তলা একটি বাসা।', 'Flats: like the floors above (the number can be changed below). Parking: no inner walls, tiles or flat work, only a guard room and a toilet; the parking is then paid for by the flats. A house: the whole floor is one home.'],
         { type: 'select', noConfirm: true, options: {

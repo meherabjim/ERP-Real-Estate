@@ -9,6 +9,7 @@ import { calculateEstimate, OPENING_SIZES, outerOpeningsFromRooms, outerWall, ou
 import { FIELDS } from '../src/estimator/fields';
 import { columnGrid } from '../src/estimator/piling';
 import { notIncluded } from '../src/estimator/tables';
+import { wallWarnings } from '../src/estimator/works';
 import { sqlFiles } from './helpers';
 
 const defaults = (): Inputs => Object.fromEntries(FIELDS.map((f) => [f.key, f.value]));
@@ -104,4 +105,19 @@ describe('the migration', () => {
     expect(def.map((r) => r.default_value)).toEqual([0.25, false]);
     await pg.close();
   }, 60000);
+});
+
+describe('a warning when the inner walls are thicker than the outer walls', () => {
+  it('warns only when the inner wall is thicker, and never blocks the estimate', () => {
+    const base = defaults();
+    expect(wallWarnings(base)).toEqual([]);
+    expect(wallWarnings({ ...base, wallThickness: 0.25, outerWallThickness: 0.25 })).toEqual([]);
+    // An estimate saved before there was an outer thickness has one thickness for all walls: no warning.
+    expect(wallWarnings({ ...base, wallThickness: 0.25, outerWallThickness: null })).toEqual([]);
+    const w = wallWarnings({ ...base, wallThickness: 0.3, outerWallThickness: 0.127 });
+    expect(w).toHaveLength(1);
+    expect(w[0].bn).not.toMatch(/[A-Za-z]/);
+    expect(w[0].en).toMatch(/inner walls are thicker/);
+    expect(calculateEstimate({ ...base, wallThickness: 0.3, outerWallThickness: 0.127 }).cost.total).toBeGreaterThan(0);
+  });
 });

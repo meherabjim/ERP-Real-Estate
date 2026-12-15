@@ -27,7 +27,7 @@ import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AutoPlan } from './estimate/AutoPlan';
 import { AUTO_KEYS, chooseFoundation, designFits, forFoundation, foundationFloorsOf, foundationTooLow, loadTestSaving, PILE_CHOICES, planFromReport, shallowSoil } from '../estimator/design';
-import { serviceWarnings } from '../estimator/works';
+import { serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, fitSpace, roomPlanText } from '../estimator/space';
 import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
 import { InputBox, Part, SoilHelp } from './estimate/Inputs';
@@ -416,10 +416,12 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
               : tr('এই জমির রিপোর্ট আপলোড করুন। এটি শুধু এই এস্টিমেটের থাকবে, অন্য কোনো এস্টিমেটে দেখাবে না।', 'Upload the report for this site. It stays with this estimate only and is not shown in any other.')}
           </p>
           <div className="md:col-span-2 xl:col-span-3">
-            {!soil && (source === 'assumedPiles' || source === 'footing' || source === 'raft') && (
+            {!soil && (source === 'assumedPiles' || source === 'footing' || source === 'raft' || source === 'strip') && (
               <p className={`rounded-xl px-4 py-2.5 text-sm ${source === 'assumedPiles' ? 'bg-warn-soft font-medium' : 'bg-sunken text-muted'}`}>{source === 'assumedPiles' && planned
                 ? tr(`মাটির রিপোর্ট নেই, তাই এই ${fitted.floors} তলা ভবনের ওজনে ধরে নেওয়া মাটিতে (অ্যাপের দুটি নমুনা মাটির রিপোর্টের SPT, যেটায় কম আসে) পাইল ধরা হয়েছে: ${planned.patch.pileCount}টি পাইল, ${Math.round(Number(planned.patch.pileDia) * 1000)} মিমি × ${planned.patch.pileLength} মিটার। আনুমানিক, মাটির রিপোর্ট লাগবে।`,
                   `There is no soil report, so for this ${fitted.floors}-floor building's weight piles on an assumed soil (the SPT readings of the app's two sample soil reports, the lower of the two) are counted: ${planned.patch.pileCount} piles, ${Math.round(Number(planned.patch.pileDia) * 1000)} mm × ${planned.patch.pileLength} m. Approximate, soil report needed.`)
+                : source === 'strip'
+                  ? tr('ছোট কাজ: ভারবাহী ইটের দেয়াল, নিচে ইটের ধাপ ফুটিং। এর জন্য মাটির রিপোর্ট লাগে না; ফুটিংয়ের মাপ প্রকৌশলীর সাথে মিলিয়ে নিন।', 'A small job: load-bearing brick walls on a stepped brick footing. It needs no soil report; check the footing size with an engineer.')
                 : source === 'footing'
                   ? tr('মাটির রিপোর্ট নেই; এই ছোট ভবন ধরে নেওয়া মাটির মানে ফুটিংয়ে ধরা হয়েছে। রিপোর্ট দিলে সঠিক হিসাব হবে।', 'There is no soil report; this small building is put on footings on an assumed soil value. With a report, the numbers will be right.')
                   : tr('মাটির রিপোর্ট নেই; এই ভবন ধরে নেওয়া মাটির মানে র‍্যাফটে ধরা হয়েছে। রিপোর্ট দিলে সঠিক হিসাব হবে।', 'There is no soil report; this building is put on a raft on an assumed soil value. With a report, the numbers will be right.')}</p>
@@ -492,7 +494,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
               {s.id === 'layout' && <AutoPlan inputs={inputs} source={source} onUse={backend.viewing ? undefined : changeInputs} />}
               {s.id === 'layout' && coverage &&<Notice tone={coverage.high ? 'warn' : undefined} className="mt-4">{tr(coverage.text[0], coverage.text[1])}</Notice>}
               {s.id === 'layout' && far?.high && <Notice tone="warn" className="mt-4">{tr(far.text[0], far.text[1])}</Notice>}
-              {s.id === 'layout' && foundationFloors !== Number(inputs.floors) && (
+              {s.id === 'layout' && foundationFloors !== Number(inputs.floors) && source !== 'strip' && (
                 <Notice className="mt-4">{foundationFloors === 0
                   ? (source === 'footing' ? tr(`ফাউন্ডেশন 0 তলার জন্য: পাইল নেই, কলামের নিচে ফুটিং ধরা হয়েছে। এখন ${inputs.floors} তলা।`, `Foundation for 0 floors: no piles, footings under the columns. ${inputs.floors} floors built now.`)
                     : source === 'raft' ? tr(`ফাউন্ডেশন 0 তলার জন্য: পাইল নেই, পুরো ভবনের নিচে র‍্যাফট ধরা হয়েছে। এখন ${inputs.floors} তলা।`, `Foundation for 0 floors: no piles, a raft under the whole building. ${inputs.floors} floors built now.`)
@@ -505,6 +507,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
               )}
               {s.id === 'layout' && roomPlan && <Notice tone="warn" className="mt-4">{tr(roomPlan[0], roomPlan[1])}</Notice>}
               {s.id === 'layout' && serviceWarnings(parsed).map((w) => <Notice key={w.en} tone="warn" className="mt-4">{w[lang]}</Notice>)}
+              {s.id === 'walls' && wallWarnings(parsed).map((w) => <Notice key={w.en} tone="warn" className="mt-4">{w[lang]}</Notice>)}
               {s.id === 'walls' && (
                 <Notice className="mt-4">
                   {useDesign ? (inputs.autoWall
