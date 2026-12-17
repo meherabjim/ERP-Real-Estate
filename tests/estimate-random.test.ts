@@ -22,6 +22,16 @@ function concreteLabourM3(i: Inputs) {
   return (mix + 0.015 * 7850 * i.rateSteel) * ((i.labourConcrete ?? i.labourPct) / 100);
 }
 
+/** One flat's floor in m². One room is typed as its inside: its outer walls go round it, as a square room. */
+function unitM2(i: Inputs) {
+  const a = i.unitArea * 0.3048 * 0.3048;
+  if (i.buildingType !== 'room') return a;
+  const side = Math.sqrt(a) + 2 * (i.outerWallThickness ?? i.wallThickness);
+  return side * side;
+}
+/** How deep footings sit: 1.5 m, or deeper when the app chose so for the soil. */
+const footDepth = (i: Inputs) => Math.max(1.5, Number(i.footingDepth) || 0);
+
 /** A repeatable random number generator, so a failure can be repeated. */
 function random(seed: number) {
   let s = seed;
@@ -83,7 +93,7 @@ function foundationSteel(i: Inputs) {
   const poured = bored ? (i.pileCount * cross * L + head) * 1.1 : i.pileCount * cross * L;
   // Caps: one under each column. On the design's grid, each column takes 1, 2 or 4 parts (corner, edge, inner) with at
   // least 2 piles, and piles left over go to inner columns first. Otherwise the piles are shared out one by one.
-  const floorM2 = i.units * i.unitArea * 0.3048 * 0.3048;
+  const floorM2 = i.units * unitM2(i);
   const long = Math.sqrt(floorM2 * 1.3);
   const nx = Math.max(2, Math.ceil(long / 5) + 1); const ny = Math.max(2, Math.ceil(floorM2 / long / 5) + 1);
   const shares: number[] = [];
@@ -160,11 +170,11 @@ function footings(i: Inputs) {
     m3 += n * b * b * h;
     steel += n * 2 * bars * (b - 0.15 + 0.2) * kg(mm);
     lean += n * (b + 0.15) * (b + 0.15) * 0.075;
-    pits += n * (b + 0.6) * (b + 0.6) * 1.65;
+    pits += n * (b + 0.6) * (b + 0.6) * (footDepth(i) + 0.15);
     deepest = Math.max(deepest, h);
     columns += n;
   }
-  m3 += columns * i.columnWidth * i.columnDepth * Math.max(0, 1.5 - deepest);
+  m3 += columns * i.columnWidth * i.columnDepth * Math.max(0, footDepth(i) - deepest);
   const scale = i.capConcrete / m3;
   return { capKg: steel * scale, lean: lean * scale, pits, deepest, raft: null as { a: number; b: number; h: number } | null };
 }
@@ -177,14 +187,14 @@ function raft(i: Inputs, g: ReturnType<typeof grid>) {
   let h = 0.3; while (h < Math.min(1, 0.25 + 0.05 * floors) - 1e-9) h = Math.round((h + 0.05) * 100) / 100;
   const kg = (mm: number) => (mm * mm) / 162;
   const both = (mm: number) => ((Math.floor((b - 0.15) / 0.15 + 1e-9) + 1) * (a - 0.15 + 0.2) + (Math.floor((a - 0.15) / 0.15 + 1e-9) + 1) * (b - 0.15 + 0.2)) * kg(mm);
-  const m3 = a * b * h + g.nx * g.ny * i.columnWidth * i.columnDepth * Math.max(0, 1.5 - h);
+  const m3 = a * b * h + g.nx * g.ny * i.columnWidth * i.columnDepth * Math.max(0, footDepth(i) - h);
   const scale = i.capConcrete / m3;
-  return { capKg: (both(16) + both(12)) * scale, lean: (a + 0.15) * (b + 0.15) * 0.075 * scale, pits: (a + 0.6) * (b + 0.6) * 1.65, deepest: h, raft: { a, b, h } };
+  return { capKg: (both(16) + both(12)) * scale, lean: (a + 0.15) * (b + 0.15) * 0.075 * scale, pits: (a + 0.6) * (b + 0.6) * (footDepth(i) + 0.15), deepest: h, raft: { a, b, h } };
 }
 
 /** The column grid of the preliminary design, worked out on its own: rows of columns about 5 m apart. */
 function grid(i: Inputs) {
-  const floorM2 = i.units * i.unitArea * 0.3048 * 0.3048;
+  const floorM2 = i.units * unitM2(i);
   const long = Math.sqrt(floorM2 * 1.3);
   const short = floorM2 / long;
   const nx = Math.max(2, Math.ceil(long / 5) + 1); const ny = Math.max(2, Math.ceil(short / 5) + 1);
@@ -247,8 +257,9 @@ function separate(given: Inputs) {
   // They run only along the column lines: ny lines along the length and nx across, never longer than the floor beams.
   const gbW = Math.max(0.25, i.beamWidth); const gbD = Math.max(0.45, i.beamDepth);
   const gbL = Math.min(i.beamLength, g.ny * g.long + g.nx * g.short);
-  concrete += gbL * gbW * gbD + footprint * 0.125;
-  let lean = (gbW + 0.15) * 0.075 * gbL + footprint * 0.075;
+  // Load-bearing walls: 75 mm of plain concrete on the soling, no lean concrete and no bars (after step 9).
+  concrete += gbL * gbW * gbD + footprint * (lb ? 0.075 : 0.125);
+  let lean = lb ? 0 : (gbW + 0.15) * 0.075 * gbL + footprint * 0.075;
   const perimeter = 2 * (g.long + g.short);
   const parapet = perimeter * 1 * 0.127;
   // The brick outer wall: the perimeter less the edge columns standing in it (corners and edges of the grid, in
@@ -297,7 +308,7 @@ function separate(given: Inputs) {
   const flightsBelow = (floor: number) => (floor > 0 && stairsHere ? 1 : 0) + (floor === i.floors - 1 && i.withRoofStair === true ? 1 : 0);
   for (let floor = 0; floor < i.floors; floor += 1) {
     const [cw, cd] = sides(i, floor);
-    const size = i.units * i.unitArea * 0.3048 * 0.3048;
+    const size = i.units * unitM2(i);
     area += size;
     concrete += size * i.slabThickness; // the whole floor, including where beams and columns pass through it
     slabKg += size * slabKgPerM2;
@@ -365,7 +376,7 @@ function separate(given: Inputs) {
   if (lb) lean += (2 * stripSolid + 0.15 * stripLen) * 0.075;
   const trench = lb ? (2 * stripSolid + 0.3 * stripLen) * 0.9 : 0;
   beamKgAll = beamKg(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors, false);
-  const groundKg = footprint * (2 / 0.2) * (100 / 162) * 1.1;
+  const groundKg = lb ? 0 : footprint * (2 / 0.2) * (100 / 162) * 1.1;
   const frameKg = beamKgAll + beamKg(i, gbW, gbD, gbL, true) + slabKg + groundKg + stairs * 80 + lift * 100 + bandLen * 4.3;
   plaster += 2 * perimeter; // the parapet, both faces
   forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / 0.2 : 0) + 2 * gbD * gbL + 2 * 0.15 * bandLen;
@@ -405,7 +416,7 @@ function separate(given: Inputs) {
     // Starter bars: those of the ground-floor column.
     const { bar, bars } = barsOf(i.columnWidth, i.columnDepth);
     if (found) one += bars * (capDepth - 0.075 + 0.012 * bar) * bar * bar / 162;
-    if (feet) one += bars * (1.5 - 0.075 + 0.012 * bar) * bar * bar / 162;
+    if (feet) one += bars * (footDepth(i) - 0.075 + 0.012 * bar) * bar * bar / 162;
     columnKg = one * i.columnCount;
   }
   void columnConcrete;
@@ -472,7 +483,9 @@ function separate(given: Inputs) {
     : Math.max(footprint, pileRaft ? (pileRaft.a + 0.6) * (pileRaft.b + 0.6) : 0) * (Math.max(found && i.capConcrete > 0 ? capDepth : 0, 0.85) + 0.15);
   const on = (k: string) => i[k] !== false;
   // Sand under the ground floor: the raised height less the slab (0.125), lean (0.075) and soling (0.075) on it, less the grade beams below them.
-  const sandFill = i.fillDepth > 0.275 ? Math.max(0, footprint * (i.fillDepth - 0.275) - gbW * gbL * Math.max(0, Math.min(gbD, i.fillDepth) - 0.275)) : 0;
+  // Load-bearing walls: less the plain concrete (0.075) and the soling (0.075).
+  const layers = lb ? 0.15 : 0.275;
+  const sandFill = i.fillDepth > layers ? Math.max(0, footprint * (i.fillDepth - layers) - gbW * gbL * Math.max(0, Math.min(gbD, i.fillDepth) - layers)) : 0;
   const pileSite = i.pileCount * ((on('withPileHead') ? i.ratePileHead : 0) + (on('withIntegrity') ? i.rateIntegrity : 0))
     + (i.pileLoadTest === true && i.pileCount > 0 ? Math.ceil(i.pileCount / 100) * i.rateLoadTest : 0);
   // Excavation and sand filling each have their own switch (step 4).

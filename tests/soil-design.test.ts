@@ -9,31 +9,15 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculateEstimate, STRIP, type Inputs } from '../src/estimator/calc';
-import { chooseFoundation, PILE_CHOICES, stripPressure } from '../src/estimator/design';
+import { chooseFoundation, PILE_CHOICES, shallowSoil, stripPressure } from '../src/estimator/design';
 import { fitSpace } from '../src/estimator/space';
 import {
-  bearingAt, bearingLayer, designWater, pileChoicesFrom, pileLengthsFrom, soilFlags, UCS_FACTOR,
+  bearingAt, bearingLayer, designWater, footingDepths, pileChoicesFrom, pileLengthsFrom, soilFlags, UCS_FACTOR,
 } from '../src/soil/design';
-import type { Borehole, SoilDoc, SoilType } from '../src/soil/model';
+import type { Borehole } from '../src/soil/model';
+import { DOC, hole, report } from './soil-example';
 import { TestDb } from './helpers';
 
-const DEPTHS = [1.5, 3.0, 4.6, 6.1, 7.6, 9.1, 10.7, 12.2, 13.7, 15.2, 16.8, 18.3, 19.8, 21.3];
-const soilAt = (n: number): SoilType => (n === 0 ? 'clay' : n < 4 ? 'silt' : 'sand');
-const hole = (code: string, water: number | null, ns: number[], labs: Borehole['labs'] = []): Borehole => ({
-  code, total_depth_m: 21.5, groundwater_m: water, layers: [], labs, capacities: [],
-  spt: ns.map((n, k) => ({ depth_m: DEPTHS[k], soil: soilAt(k), n_field: n, n60: null, n_corrected: null })),
-});
-const report = (boreholes: Borehole[], water: number | null = 3.05): SoilDoc => ({
-  project_id: null, site_name: 'Test site', title: 'Test report', consultant: '', engineer_name: '', license_no: '', report_date: null,
-  storeys: null, groundwater_m: water, fs_used: 3, fs_clay: null, fs_sand: null, boreholes, conclusions: [],
-});
-const DOC = report([
-  hole('BH-1', 1.52, [2, 4, 8, 10, 17, 20, 22, 26, 31, 34, 36, 40, 42, 45]),
-  hole('BH-2', 2.29, [5, 7, 9, 11, 18, 21, 24, 27, 32, 35, 38, 41, 44, 47]),
-  hole('BH-3', 1.68, [1, 3, 6, 9, 17, 19, 21, 24, 27, 28, 29, 41, 43, 46]),
-  hole('BH-4', 1.07, [3, 3, 8, 10, 18, 20, 23, 25, 30, 33, 35, 38, 40, 44]),
-  hole('BH-5', 1.98, [4, 6, 8, 12, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46]),
-]);
 /** No English letters in the Bangla, apart from borehole codes and the N of an SPT reading. */
 const plainBangla = (s: string) => s.replace(/BH-\d+/g, '').replace(/\bN\b/g, '');
 
@@ -67,17 +51,33 @@ describe('the bearing at a depth', () => {
 });
 
 describe('the pile bearing layer and the pile lengths', () => {
-  it('starts where every reading below stays at N 30 or more; the weakest borehole decides, and the tip is 2 m in', () => {
+  // Changed after step 9 by the owner's decision: the tip goes 1.5 m into the layer (it was 2 m, a tip at 20.3 m).
+  it('starts where every reading below stays at N 30 or more; the weakest borehole decides, and the tip is 1.5 m in', () => {
     const layer = bearingLayer(DOC)!;
-    expect(layer).toMatchObject({ top: 18.3, tip: 20.3, borehole: 'BH-3' });
+    expect(layer).toMatchObject({ top: 18.3, tip: 19.8, borehole: 'BH-3' });
     expect(layer.holes.map((h) => h.top)).toEqual([13.7, 13.7, 18.3, 13.7, 13.7]);
   });
 
   it('only asks the report for lengths that reach the tip', () => {
-    expect(pileLengthsFrom(DOC)).toEqual([21.3, 24.4]);
+    // With the tip at 19.8 m (1.5 m in), 19.8 m piles now reach it; they were left out at 2 m in.
+    expect(pileLengthsFrom(DOC)).toEqual([19.8, 21.3, 24.4]);
     const c = pileChoicesFrom(DOC);
     expect(c.reach).toBe('ok');
-    expect(c.choices).toEqual(PILE_CHOICES.filter((s) => s.pileLength >= 21.3));
+    expect(c.choices).toEqual(PILE_CHOICES.filter((s) => s.pileLength >= 19.8));
+  });
+
+  it('always keeps the length the report itself recommends', () => {
+    const says = (ft: number) => ({ ...DOC, conclusions: [{ pile_type: 'bored' as const, diameter_m: 0.508, depth_m: Math.round(ft * 0.3048 * 1000) / 1000, value: 65, unit: 'short_ton' as const }] });
+    // 65 ft (19.812 m) is the usual 19.8 m.
+    expect(pileLengthsFrom(says(65))).toEqual([19.8, 21.3, 24.4]);
+    // 60 ft (18.288 m) stops above the tip, but the report says so: the usual 18.3 m is kept.
+    expect(pileLengthsFrom(says(60))).toEqual([18.3, 19.8, 21.3, 24.4]);
+    // 56 ft (17.069 m) is not a usual length: it is added for every usual width.
+    const odd = pileChoicesFrom(says(56)).choices.filter((c) => c.pileLength === 17.07);
+    expect(odd.map((c) => c.pileDia)).toEqual([...new Set(PILE_CHOICES.map((c) => c.pileDia))]);
+    // With no bearing layer, all the usual sizes and the report's length.
+    const shallowHole = { ...report([hole('A', 2, [5, 8, 12, 15, 18])]), conclusions: says(56).conclusions };
+    expect(pileLengthsFrom(shallowHole)).toContain(17.07);
   });
 
   it('keeps every usual size when there is no layer, or it is deeper than every length', () => {
@@ -145,5 +145,53 @@ describe('a load-bearing room on this soil', () => {
     // Firm soil, or no report: the usual note only.
     expect(room({ bearing: 200, borehole: 'X', depth: 0.9 }).warn!.en).toBe('Check the roof and the footing of load-bearing walls with an engineer.');
     expect(room(null).warn!.en).toBe('Check the roof and the footing of load-bearing walls with an engineer.');
+  });
+});
+
+describe('footings deeper down, before a raft or piles (after step 9)', () => {
+  let base: Inputs;
+  beforeAll(async () => {
+    const db = await TestDb.create();
+    const admin = await db.user('super_admin');
+    base = Object.fromEntries((await db.rpc<any[]>(admin, 'estimate_defaults')).map((r) => [r.key, r.value]));
+  });
+  // Soft clay and silt to 3 m, then firm silt (N 18 and more) at 4.6 m and sand below.
+  const SOFT_TOP = report([hole('BH-1', 2, [2, 2, 20, 22, 25]), hole('BH-2', 2, [3, 2, 18, 24, 26])]);
+  const house = (floors: number, deeper: ReturnType<typeof footingDepths>) => {
+    const raw = { ...base, floors, units: 1, unitArea: 1200, bedrooms: 3, washrooms: 2, plotKatha: 3, groundUse: 'house' };
+    const soil = shallowSoil(SOFT_TOP.boreholes, 6)!;
+    return chooseFoundation({ ...fitSpace(raw, false), soilBearing: soil.bearing }, { plan: null, soil, report: true, deeper });
+  };
+
+  it('lists each depth below 1.5 m down to firm ground, with its bearing and soft ground under it', () => {
+    expect(footingDepths(SOFT_TOP)).toEqual([
+      { depth: 3, bearing: 12, borehole: 'BH-1', soft: true },
+      { depth: 4.6, bearing: 108, borehole: 'BH-2', soft: false }, // silt in the fixture at 4.6 m: 6 × N 18
+    ]);
+    expect(footingDepths(DOC).map((d) => [d.depth, d.bearing, d.soft])).toEqual([[3, 18, true], [4.6, 36, false], [6.1, 54, false]]);
+    // A borehole that never reaches firm ground: no deeper footings.
+    expect(footingDepths(report([hole('A', 2, [2, 2, 3, 3, 2])]))).toEqual([]);
+  });
+
+  it('puts a 2-floor house on footings at 4.6 m instead of piles, and digs deeper for them', () => {
+    const deep = house(2, footingDepths(SOFT_TOP));
+    expect([deep.kind, deep.source]).toEqual(['footing', 'footing']);
+    expect([deep.inputs.footingDepth, deep.inputs.soilBearing]).toEqual([4.6, 108]);
+    expect(deep.why.en).toMatch(/^Separate footings, 4\.6 m deep: the soil there carries 108 kN\/m² in BH-2/);
+    expect(deep.warn!.en).toMatch(/pumping out/);
+    // Without the deeper depths it is piles, as before.
+    expect(house(2, []).source).toBe('assumedPiles');
+    // The footing pits go down to 4.6 m.
+    const at = (d: number) => calculateEstimate({ ...deep.inputs, footingDepth: d }).volumes.excavation;
+    expect(at(4.6)).toBeGreaterThan(at(1.5));
+  });
+
+  it('goes on to piles when the soil at every depth cannot carry footings', () => {
+    // In the plan's example soil, 36 and 54 kN/m² at 4.6 and 6.1 m are too little for this house.
+    const raw = { ...base, floors: 2, units: 1, unitArea: 1200, bedrooms: 3, washrooms: 2, plotKatha: 3, groundUse: 'house' };
+    const soil = shallowSoil(DOC.boreholes, 6)!;
+    const c = chooseFoundation({ ...fitSpace(raw, false), soilBearing: soil.bearing }, { plan: null, soil, report: true, deeper: footingDepths(DOC) });
+    expect(c.source).toBe('assumedPiles');
+    expect(c.inputs.footingDepth ?? null).toBeNull();
   });
 });

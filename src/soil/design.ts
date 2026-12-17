@@ -11,7 +11,10 @@
  *   is worked out too: the clay's strength is half of qu, the soil carries 5.14 times that, with a safety factor of 3.
  *   The lower of the two is used [DECIDE: the safer one].
  * - Bearing layer: the shallowest depth from which every reading stays at N 30 or more, in every borehole; the
- *   weakest borehole decides. The pile tip goes 2 m into it.
+ *   weakest borehole decides. The pile tip goes 1.5 m into it (the owner's decision after step 9), and the report's
+ *   own recommended length is always tried too.
+ * - Deeper footings: from the readings below 1.5 m down to firm ground (the deepest borehole's firmFrom), each depth
+ *   with its bearing (bearingAt) and whether soft ground (N below 4) is within 3 m under it.
  * - N is the N60 where the report gives it, else the field N, as for footings.
  */
 import { PILE_CHOICES, SHALLOW } from '../estimator/design';
@@ -30,7 +33,7 @@ export const UCS_NEAR = 0.75;
 /** qu → the soil's allowed pressure: half of qu is the clay's strength, × 5.14, ÷ a safety factor of 3. */
 export const UCS_FACTOR = 5.14 / 2 / 3;
 /** The pile bearing layer: N at least this, and the tip this far into it. */
-export const BEARING_LAYER = { minN: 30, into: 2 };
+export const BEARING_LAYER = { minN: 30, into: 1.5 };
 /** A summary water level this far from the shallowest log is pointed out. */
 export const WATER_GAP = 0.5;
 /** Boreholes whose bearing layers start this far apart are pointed out. */
@@ -124,19 +127,54 @@ export function bearingLayer(doc: Pick<SoilDoc, 'boreholes'>, minN = BEARING_LAY
   return { top, tip: Math.round((top + into) * 100) / 100, borehole: deepest.code, holes };
 }
 
+/** The bored pile lengths the report's conclusion recommends, in metres. */
+export const recommendedLengths = (doc: Partial<Pick<SoilDoc, 'conclusions'>>) =>
+  [...new Set((doc.conclusions ?? []).filter((c) => c.pile_type === 'bored' && c.depth_m > 0).map((c) => Math.round(c.depth_m * 100) / 100))];
+
 /**
- * The pile sizes worth asking the report for: the usual ones (PILE_CHOICES) that reach the pile tip. With no bearing
- * layer in the report, or one deeper than every length, all the usual sizes are kept and `reach` says why.
+ * The pile sizes worth asking the report for: the usual ones (PILE_CHOICES) that reach the pile tip, and every usual
+ * width at the length the report's conclusion recommends (a usual length within 5 cm counts as that length). With no
+ * bearing layer in the report, or one deeper than every length, all the usual sizes are kept and `reach` says why.
  */
-export function pileChoicesFrom(doc: Pick<SoilDoc, 'boreholes'>, choices: { pileDia: number; pileLength: number }[] = PILE_CHOICES) {
+export function pileChoicesFrom(doc: Pick<SoilDoc, 'boreholes'> & Partial<Pick<SoilDoc, 'conclusions'>>, choices: { pileDia: number; pileLength: number }[] = PILE_CHOICES) {
   const layer = bearingLayer(doc);
-  if (!layer) return { choices, layer, reach: 'noLayer' as const };
-  const long = choices.filter((c) => c.pileLength >= layer.tip - 0.05);
-  return long.length ? { choices: long, layer, reach: 'ok' as const } : { choices, layer, reach: 'tooDeep' as const };
+  const dias = [...new Set(choices.map((c) => c.pileDia))];
+  const lengths = [...new Set(choices.map((c) => c.pileLength))];
+  const own = recommendedLengths(doc).filter((l) => !lengths.some((x) => Math.abs(x - l) <= 0.05));
+  const keep = (base: { pileDia: number; pileLength: number }[]) => [...base, ...dias.flatMap((pileDia) => own.map((pileLength) => ({ pileDia, pileLength })))]
+    .sort((a, b) => a.pileDia - b.pileDia || a.pileLength - b.pileLength);
+  const near = (c: { pileLength: number }) => recommendedLengths(doc).some((l) => Math.abs(c.pileLength - l) <= 0.05);
+  if (!layer) return { choices: keep(choices), layer, reach: 'noLayer' as const };
+  const long = choices.filter((c) => c.pileLength >= layer.tip - 0.05 || near(c));
+  return long.length ? { choices: keep(long), layer, reach: 'ok' as const } : { choices: keep(choices), layer, reach: 'tooDeep' as const };
 }
 
 /** The pile lengths, in metres, worth asking the report for. */
-export const pileLengthsFrom = (doc: Pick<SoilDoc, 'boreholes'>) => [...new Set(pileChoicesFrom(doc).choices.map((c) => c.pileLength))];
+export const pileLengthsFrom = (doc: Pick<SoilDoc, 'boreholes'> & Partial<Pick<SoilDoc, 'conclusions'>>) =>
+  [...new Set(pileChoicesFrom(doc).choices.map((c) => c.pileLength))].sort((a, b) => a - b);
+
+/** One depth to try a footing at: its bearing, and whether soft ground is within 3 m under it. */
+export interface FootingDepth { depth: number; bearing: number; borehole: string; soft: boolean }
+
+/**
+ * Depths below 1.5 m to try footings at, down to firm ground: the depths of the readings, in order. Empty when the
+ * footing depth is already in firm ground, when a borehole never reaches firm ground, or without readings.
+ */
+export function footingDepths(doc: Pick<SoilDoc, 'boreholes'>, clay = SHALLOW.clay, from = FOOTING.depth): FootingDepth[] {
+  const holes = doc.boreholes.filter((h) => h.spt.length);
+  const firm = holes.map((h) => firmFrom(h.spt));
+  if (!holes.length || firm.some((f) => f === null)) return [];
+  const to = Math.max(...(firm as number[]));
+  const depths = [...new Set(holes.flatMap((h) => h.spt.map((s) => Math.round(s.depth_m * 100) / 100)))]
+    .filter((d) => d > from + e && d <= to + e).sort((a, b) => a - b);
+  const below = SHALLOW.softTo - SHALLOW.from;
+  return depths.flatMap((depth) => {
+    const b = bearingAt(doc, depth, clay);
+    if (!b) return [];
+    const soft = holes.some((h) => h.spt.some((s) => s.depth_m >= depth - e && s.depth_m <= depth + below + e && nOf(s) < SHALLOW.softN));
+    return [{ depth, bearing: b.bearing, borehole: b.borehole, soft }];
+  });
+}
 
 export interface SoilFlag { id: 'water' | 'waterMismatch' | 'softTop' | 'neverFirm' | 'loose' | 'spread' | 'noLayer' | 'tooDeep' | 'notChecked'; level: 'serious' | 'check'; text: Pair }
 

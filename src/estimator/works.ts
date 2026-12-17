@@ -106,9 +106,9 @@ export function stairFlights(i: Inputs): number {
  * ask for one in a smaller building, or leave it out.
  */
 export function hasLift(i: Inputs) {
-  // A missing choice is "no" (structure only, step 4). [DECIDE] Plan 8.3 asks for "auto" here and 4c for structure
-  // only; the safer "no" is kept, and a warning still says a lift is needed from 6 floors.
-  const c = i.withLift ?? 'no';
+  // A missing choice is "auto": a lift from 6 floors, none below (the owner's decision after step 9). A new estimate
+  // still starts on "no" (the field's default), so a lift is counted only when chosen there.
+  const c = i.withLift ?? 'auto';
   return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= LIFT_FLOORS);
 }
 

@@ -6,7 +6,7 @@
 import { FRAME } from './bars';
 import { stairFlights } from './works';
 import {
-  bricksPerM3, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, STRIP, wasteOf,
+  bricksPerM3, CC_FLOOR, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, STRIP, wasteOf,
   type Inputs, type MaterialId, type Result,
 } from './calc';
 import type { Text } from './fields';
@@ -86,8 +86,11 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
     },
     {
       id: 'groundSlab', name: t('নিচতলার মেঝে', 'Ground floor'),
-      work: t(`${n(v.footprint)} বর্গমিটার: ইটের সোলিং, ${n(LEAN.thickness * 1000, 0)} মিমি লিন কংক্রিট ও ${n(FRAME.groundSlab.thickness * 1000, 0)} মিমি স্ল্যাব`,
-        `${n(v.footprint)} m²: brick soling, ${n(LEAN.thickness * 1000, 0)} mm of lean concrete and a ${n(FRAME.groundSlab.thickness * 1000, 0)} mm slab`),
+      // Load-bearing walls: plain cement concrete on the soling, no bars (calc.ts CC_FLOOR).
+      work: v.strip
+        ? t(`${n(v.footprint)} বর্গমিটার: ইটের সোলিং ও ${n(CC_FLOOR * 1000, 0)} মিমি সাধারণ কংক্রিট, রড ছাড়া`, `${n(v.footprint)} m²: brick soling and ${n(CC_FLOOR * 1000, 0)} mm of plain cement concrete, without bars`)
+        : t(`${n(v.footprint)} বর্গমিটার: ইটের সোলিং, ${n(LEAN.thickness * 1000, 0)} মিমি লিন কংক্রিট ও ${n(FRAME.groundSlab.thickness * 1000, 0)} মিমি স্ল্যাব`,
+          `${n(v.footprint)} m²: brick soling, ${n(LEAN.thickness * 1000, 0)} mm of lean concrete and a ${n(FRAME.groundSlab.thickness * 1000, 0)} mm slab`),
       amounts: ground,
     },
     {

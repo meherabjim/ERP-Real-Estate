@@ -7,7 +7,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
 import { materialsByPart } from '../src/estimator/boq';
-import { calculateEstimate, isLoadBearing, MATERIAL_IDS, STRIP, type Inputs } from '../src/estimator/calc';
+import { calculateEstimate, CC_FLOOR, isLoadBearing, MATERIAL_IDS, STRIP, type Inputs } from '../src/estimator/calc';
+import { FIELDS, shownField } from '../src/estimator/fields';
 import { chooseFoundation, sourceOf } from '../src/estimator/design';
 import { checkInputs, type Limits } from '../src/estimator/inputs';
 import { fitRooms, fitSpace } from '../src/estimator/space';
@@ -32,11 +33,15 @@ const room = (extra: Inputs = {}, report = false) => {
 };
 
 describe('one room', () => {
-  it('takes 100 sq ft as it is: no rooms inside and no minimum area', () => {
+  it('takes 100 sq ft as the inside of the room: no rooms inside and no minimum area', () => {
     const { raw, r } = room();
     expect(checkInputs(raw, limits)).toEqual({});
     expect(fitRooms(raw).counts).toEqual({ bedrooms: 0, washrooms: 0, kitchens: 0, balconies: 0 });
-    expect(r.volumes.area.sqft).toBeCloseTo(100, 9);
+    // Changed after step 9 by the owner's decision: the area typed for one room is its inside, so the 250 mm outer
+    // walls go round it. 10 × 10 ft inside is 3.548 m square outside, about 135.5 sq ft (it was 100 sq ft before).
+    const out = Math.sqrt(100 * 0.09290304) + 2 * 0.25;
+    expect(r.volumes.area.sqft).toBeCloseTo((out * out) / 0.09290304, 9);
+    expect(r.volumes.area.sqft).toBeCloseTo(135.5, 1);
     // The flats' 100 sq ft with the default 3 bedrooms is still not possible.
     expect(Object.keys(checkInputs({ ...raw, buildingType: 'flats' }, limits))).toContain('unitArea');
   });
@@ -49,10 +54,12 @@ describe('one room', () => {
     expect([k.pile, k.cap, k.column, k.beam, k.gradeBeam, k.stair]).toEqual([0, 0, 0, 0, 0, 0]);
     expect(r.quantities.foundation.pile).toBeFalsy();
     // The walls are the room's four sides, 250 mm thick; the strip footing runs under them.
-    const side = Math.sqrt(100 * 0.09290304 * 1.3) + (100 * 0.09290304) / Math.sqrt(100 * 0.09290304 * 1.3);
+    // The outside of the room (changed after step 9: the 100 sq ft typed is the inside, the walls go round it).
+    const outside = (Math.sqrt(100 * 0.09290304) + 2 * 0.25) ** 2;
+    const side = Math.sqrt(outside * 1.3) + outside / Math.sqrt(outside * 1.3);
     expect(r.volumes.wallLength).toBeCloseTo(Math.round(2 * side * 10) / 10, 9);
     expect(r.volumes.strip!.length).toBe(r.volumes.wallLength);
-    // (The 12.3 m wall length is rounded from the 12.298 m perimeter, so it matches to the millimetre.)
+    // (The wall length is rounded to 0.1 m from the perimeter, so the strip matches to the millimetre.)
     expect(r.volumes.strip!.brick).toBeCloseTo(STRIP.widthPerThickness * r.volumes.wallLength * 0.25 * STRIP.brickHeight, 3);
     // One band on the walls: 250 mm wide, 150 mm deep, with its steel.
     expect(k.band).toBeCloseTo(r.volumes.wallLength * 0.25 * STRIP.band, 3);
@@ -60,12 +67,37 @@ describe('one room', () => {
   });
 
   it('costs about ৳2.3 lakh (±15%) with an RCC roof, waterproofing, a door and a window, and no wiring (plan 14.5)', () => {
-    // The plan's hand price at the app's default rates: ৳2,33,332 for 10-inch walls. [VERIFY with a real small job]
+    // The plan's hand price at the app's default rates: ৳2,33,332 for 10-inch walls, a 10 × 10 ft room inside.
+    // [VERIFY with a real small job] After step 9 (inside area, plain concrete floor) the app gives about ৳2,32,453.
     const { r } = room({ withRoof: true, withFinishes: true, withDoors: true, withPaint: false, withTiles: false, withElectrical: false });
     expect(r.cost.total).toBeGreaterThan(233332 * 0.85);
     expect(r.cost.total).toBeLessThan(233332 * 1.15);
     expect(r.volumes.concrete.slab).toBeGreaterThan(0); // the RCC roof
     expect(r.cost.works.rows.map((w) => w.id)).not.toContain('electrical');
+  });
+
+  it('has a floor of brick soling and plain concrete, without bars or lean concrete (plan 14.5, after step 9)', () => {
+    const { r } = room();
+    const v = r.volumes;
+    expect(v.concrete.groundSlab).toBeCloseTo(v.footprint * CC_FLOOR, 9);
+    expect(CC_FLOOR).toBe(0.075);
+    expect(r.quantities.frame.ground).toBeNull();
+    // The only lean concrete is under the strip footing.
+    expect(v.lean).toBeCloseTo(v.strip!.lean, 9);
+    expect(v.soling).toBeCloseTo(v.footprint, 9);
+    // A frame building keeps its 125 mm slab with one mesh of bars.
+    const frame = room({ structure: 'frame' }).r;
+    expect(frame.volumes.concrete.groundSlab).toBeCloseTo(frame.volumes.footprint * 0.125, 9);
+    expect(frame.quantities.frame.ground!.steelKg).toBeGreaterThan(0);
+  });
+
+  it('labels the area of one room as its inside, in both languages', () => {
+    const f = FIELDS.find((x) => x.key === 'unitArea')!;
+    expect(shownField(f, { buildingType: 'flats' })).toBe(f);
+    const room = shownField(f, { buildingType: 'room' });
+    expect(room.label.en).toBe('Inside area of the room (walls not included)');
+    expect(room.label.bn).toBe('ঘরের ভেতরের মাপ (দেয়াল বাদে)');
+    expect(room.why.bn).not.toMatch(/[A-Za-z]/);
   });
 
   it('stays on a strip footing with a soil report too', () => {

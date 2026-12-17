@@ -140,9 +140,24 @@ export function pileRoom(i: Inputs, D = Number(i.pileDia) || 0): number {
 export const GRID = { span: 5, aspect: 1.3, minPiles: 2 };
 const SQFT = 0.09290304;
 
+/**
+ * The outside area of one flat, sq ft. For one room (buildingType 'room') the area typed is the room's inside, so the
+ * outer walls are added round it, as for a square room: 100 sq ft inside with 250 mm walls is about 135.5 sq ft.
+ */
+export function builtArea(i: Inputs): number {
+  const a = Number(i.unitArea) || 0;
+  if (i.buildingType !== 'room' || !(a > 0)) return i.unitArea as number;
+  const t = Number(i.outerWallThickness ?? i.wallThickness) || 0;
+  const side = Math.sqrt(a * SQFT) + 2 * t;
+  return (side * side) / SQFT;
+}
+
+/** How deep the footings sit: 1.5 m, or deeper when the soil report needs it (footingDepth, set by chooseFoundation). */
+export const footingDepthOf = (i: Inputs) => Math.max(FOOTING.depth, Number(i.footingDepth) || 0);
+
 /** The column grid of the preliminary design: rows each way, and how many columns are at corners, edges and inside. */
 export function columnGrid(i: Inputs) {
-  const footprintM2 = i.units * i.unitArea * SQFT;
+  const footprintM2 = i.units * builtArea(i) * SQFT;
   const lengthM = Math.sqrt(footprintM2 * GRID.aspect);
   const widthM = footprintM2 / lengthM;
   const columnsX = Math.max(2, Math.ceil(lengthM / GRID.span) + 1);
@@ -314,7 +329,7 @@ export function footingDetail(i: Inputs): CapDetail | null {
   const ground = g.lengthM * g.widthM;
   if (ground > 0 && lines.reduce((s, x) => s + x.caps * x.a * x.b, 0) / ground > RAFT.share) return raftDetail(i, g, part);
   const columns = lines.reduce((s, x) => s + x.caps, 0);
-  const neckM3 = columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, c.depth - Math.max(...lines.map((x) => x.h)));
+  const neckM3 = columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, footingDepthOf(i) - Math.max(...lines.map((x) => x.h)));
   const lean = DETAIL.cap.lean;
   return {
     groups: lines, caps: columns, footing: true, neckM3,
@@ -349,7 +364,7 @@ function raftDetail(i: Inputs, g: ReturnType<typeof columnGrid>, part: number): 
   const bars = [...mesh('bottom', r.bottom), ...mesh('top', r.top)];
   const steelKg = bars.reduce((x, y) => x + y.kg, 0);
   // The columns carry on from the raft up to the ground floor.
-  const neckM3 = g.columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, FOOTING.depth - h);
+  const neckM3 = g.columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, footingDepthOf(i) - h);
   const slabM3 = a * b * h;
   const m3 = slabM3 + neckM3;
   const lean = DETAIL.cap.lean;
@@ -455,8 +470,8 @@ export function foundation(i: Inputs): Foundation {
   const pile = pileDetail(i);
   const caps = capDetail(i) ?? footingDetail(i);
   const scale = caps && caps.m3 > 0 ? (i.capConcrete as number) / caps.m3 : 0;
-  // On footings the column bars start in the footing, 1.5 m below the ground.
-  const column = columnDetail(i, caps ? (caps.footing ? FOOTING.depth : Math.max(...caps.groups.map((g) => g.h))) : null);
+  // On footings the column bars start in the footing, 1.5 m below the ground (or deeper, footingDepthOf).
+  const column = columnDetail(i, caps ? (caps.footing ? footingDepthOf(i) : Math.max(...caps.groups.map((g) => g.h))) : null);
   return { pile, caps, column, capSteelKg: caps ? caps.steelKg * scale : 0, capLeanM3: caps ? caps.leanM3 * scale : 0 };
 }
 

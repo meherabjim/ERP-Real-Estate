@@ -22,7 +22,7 @@ describe('a missing switch is off', () => {
     expect(isOn({ withFinishes: false } as Inputs, 'withFinishes')).toBe(false);
   });
 
-  it('substation, fire system and lift are not added on their own, even at 10 floors', () => {
+  it('substation and fire system are not added on their own, even at 10 floors; a blank lift follows the 6-floor rule', () => {
     const i = { ...defaults(), floors: 10, buildingFloors: 10 };
     expect(FIELDS.find((f) => f.key === 'withSubstation')?.value).toBe('no');
     expect(FIELDS.find((f) => f.key === 'withFire')?.value).toBe('no');
@@ -31,7 +31,10 @@ describe('a missing switch is off', () => {
     expect(hasFire(i)).toBe(false);
     expect(hasLift(i)).toBe(false);
     for (const k of ['withSubstation', 'withFire', 'withLift']) delete (i as Record<string, unknown>)[k];
-    expect(hasSubstation(i) || hasFire(i) || hasLift(i)).toBe(false);
+    expect(hasSubstation(i) || hasFire(i)).toBe(false);
+    // Changed after step 9 by the owner's decision: a blank lift choice is on from 6 floors and off below (it was off).
+    expect(hasLift(i)).toBe(true);
+    expect(hasLift({ ...i, floors: 5, buildingFloors: 5 })).toBe(false);
     // "auto" still follows the 6-floor rule.
     expect(hasSubstation({ ...i, withSubstation: 'auto' })).toBe(true);
     expect(hasFire({ ...i, withFire: 'auto' })).toBe(true);

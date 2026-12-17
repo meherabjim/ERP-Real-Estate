@@ -6,7 +6,7 @@
  * uses the rounded quantity, so quantity × rate always matches the cost shown.
  */
 import { beamDetail, FRAME, groundSlabSteel, liftWallM3, slabDetail, stairM3 } from './bars';
-import { columnGrid, columnStages, FOOTING, foundation, LEAN } from './piling';
+import { builtArea, columnGrid, columnStages, footingDepthOf, foundation, LEAN } from './piling';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
 import { contingencyRow, hasLift, isOn, LIFT_FLOORS, LITRES_PER_PERSON, otherWorks, PEOPLE_PER_FLAT, stairFlights } from './works';
 
@@ -92,7 +92,8 @@ export const boxVolume = (count: number, a: number, b: number, c: number) => cou
 
 /** `floor` is one floor. `sqft` and `m2` are the whole building. */
 export function calculateAreas(i: Inputs) {
-  const floor = i.units * i.unitArea;
+  // One room: the inside area typed, with its walls round it (builtArea).
+  const floor = i.units * builtArea(i);
   const sqft = floor * i.floors;
   return { floor, sqft, m2: sqft * SQFT_TO_M2 };
 }
@@ -113,7 +114,7 @@ export const groundHomes = (i: Inputs) => {
 export const homeCount = (i: Inputs) => (hasGroundStorey(i) ? i.units * (i.floors - 1) + groundHomes(i) : i.units * i.floors);
 /** Floor area of the homes, in sq ft. A parking floor has none; flats or a house on the ground floor use the whole floor. */
 export const homeArea = (i: Inputs) => {
-  const floor = i.units * i.unitArea;
+  const floor = i.units * builtArea(i);
   return floor * (hasGroundStorey(i) && groundUse(i) === 'parking' ? i.floors - 1 : i.floors);
 };
 /** A parking ground floor: walls, doors and windows for a guard room and one toilet [VERIFY with the architect]. */
@@ -292,7 +293,8 @@ export function calculateVolumes(i: Inputs) {
     pile: pileVolume(i.pileCount, i.pileDia, i.pileLength, i.pileShape),
     cap: i.capConcrete as number,
     gradeBeam: ground && !loadBearing ? boxVolume(1, gb.length, gb.width, gb.depth) : 0,
-    groundSlab: ground ? footprint * FRAME.groundSlab.thickness : 0,
+    // Load-bearing walls (a small job): brick soling and plain cement concrete, no bars (plan 14.5).
+    groundSlab: ground ? footprint * (loadBearing ? CC_FLOOR : FRAME.groundSlab.thickness) : 0,
     // The slab covers the whole floor, so the parts of columns and beams inside it are left out.
     // Beam length is measured between column faces, so beams and columns do not overlap either.
     column: stages.reduce((a, s) => a + boxVolume(i.columnCount * s.floors, s.width, s.depth, i.columnHeight - i.slabThickness), 0),
@@ -306,7 +308,7 @@ export function calculateVolumes(i: Inputs) {
     band: 0,
   };
   /** Lean concrete under the grade beams and the ground-floor slab (the caps have their own, in the foundation). */
-  let lean = ground ? (loadBearing ? 0 : (gb.width + 0.15) * LEAN.thickness * gb.length) + footprint * LEAN.thickness : 0;
+  let lean = ground && !loadBearing ? (gb.width + 0.15) * LEAN.thickness * gb.length + footprint * LEAN.thickness : 0;
   const parapet = ground ? perimeter * PARAPET.height * PARAPET.thickness : 0;
   // The walls of a typical floor, and of the ground floor when it is used differently (parking, a house, or another
   // number of flats).
@@ -349,8 +351,8 @@ export function calculateVolumes(i: Inputs) {
   const tiles = isOn(i, 'withTiles');
   const caps = foundation(i).caps;
   const capDepth = caps ? Math.max(...caps.groups.map((g) => g.h)) : 0;
-  // Footings sit 1.5 m down; pile caps as deep as they are.
-  const digDepth = caps?.footing ? FOOTING.depth : capDepth;
+  // Footings sit 1.5 m down, or deeper when the soil needs it; pile caps as deep as they are.
+  const digDepth = caps?.footing ? footingDepthOf(i) : capDepth;
   // Every concrete face cast against a form: column sides, beam sides and soffits, slab soffits, stairs, lift walls,
   // grade beam sides and the sides of the caps.
   const formwork = stages.reduce((a, s) => a + 2 * (s.width + s.depth) * s.floors, 0) * (i.columnHeight - i.slabThickness) * i.columnCount
@@ -407,7 +409,7 @@ export function calculateVolumes(i: Inputs) {
     soling: ground ? footprint : 0,
     // Sand under the ground floor. The floor is raised by fillDepth; the ground-floor slab, its lean concrete and the
     // brick soling take the top of that height, and the grade beams their own part, so only the rest is sand.
-    fill: ground ? fillVolume(i, footprint, gb) : 0,
+    fill: ground ? fillVolume(i, footprint, gb, loadBearing ? CC_LAYERS : FLOOR_LAYERS) : 0,
     // As deep as the pile caps, and at least 1 m in all for the grade beams.
     // Footings: a pit for each, 300 mm wider all round, plus the top 450 mm everywhere for the grade beams and soling;
     // never less than the 1 m dug everywhere without a foundation.
@@ -426,11 +428,14 @@ export type Volumes = ReturnType<typeof calculateVolumes>;
 
 /** The layers on the sand under the ground floor: slab, lean concrete and brick soling, in metres. */
 export const FLOOR_LAYERS = FRAME.groundSlab.thickness + LEAN.thickness + SOLING_THICKNESS;
-export function fillVolume(i: Inputs, footprint: number, gb: { width: number; depth: number; length: number }) {
+/** Load-bearing walls: the floor is plain cement concrete on brick soling (plan 14.5) [VERIFY with an engineer]. */
+export const CC_FLOOR = 0.075;
+export const CC_LAYERS = CC_FLOOR + SOLING_THICKNESS;
+export function fillVolume(i: Inputs, footprint: number, gb: { width: number; depth: number; length: number }, layers = FLOOR_LAYERS) {
   const raise = Number(i.fillDepth ?? 0) || 0;
-  const sand = raise - FLOOR_LAYERS;
+  const sand = raise - layers;
   if (!(sand > 0)) return 0;
-  const beams = gb.width * gb.length * Math.max(0, Math.min(gb.depth, raise) - FLOOR_LAYERS);
+  const beams = gb.width * gb.length * Math.max(0, Math.min(gb.depth, raise) - layers);
   return Math.max(0, footprint * sand - beams);
 }
 
@@ -446,7 +451,8 @@ export function frameSteel(i: Inputs, v: Volumes) {
   const beam = beamDetail(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors);
   const gradeBeam = v.concrete.gradeBeam > 0 ? beamDetail(i, gb.width, gb.depth, gb.length, true) : null;
   const slab = slabDetail(i, v.area.m2, i.slabThickness);
-  const ground = v.concrete.groundSlab > 0 ? groundSlabSteel(v.footprint) : null;
+  // No bars in the plain concrete floor of load-bearing walls.
+  const ground = v.concrete.groundSlab > 0 && !v.strip ? groundSlabSteel(v.footprint) : null;
   const stairKg = v.concrete.stair * FRAME.stair.steelPerM3;
   const liftKg = v.concrete.liftWall * FRAME.lift.steelPerM3;
   const bandKg = (v.bandLength ?? 0) * STRIP.bandKgPerM;
@@ -804,7 +810,7 @@ export function partEstimate(i: Inputs, part: Exclude<CostPart, 'building' | 'st
   // The new stair flights are part of the new floors; shown on their own.
   const stair = floors > 0 ? all.cost.total - calculateEstimate({ ...above, floors, firstFloor: built, stairCount: 0 }).cost.total : 0;
   // The roof moves up: waterproofing on the new roof, and the roof tank built again there.
-  const roof = floors > 0 && isOn(i, 'withRoof') ? lastUnits * (i.unitArea as number) * SQFT_TO_M2 * (Number(i.rateRoof) || 0) : 0;
+  const roof = floors > 0 && isOn(i, 'withRoof') ? lastUnits * builtArea(i) * SQFT_TO_M2 * (Number(i.rateRoof) || 0) : 0;
   const tank = floors > 0 && isOn(i, 'withWater') ? ((homeCount(i) * PEOPLE_PER_FLAT * LITRES_PER_PERSON * ROOF_TANK_DAYS) / 1000) * (Number(i.rateWaterTank) || 0) : 0;
   const designed = Number(o.designedFloors) > 0 ? Math.round(Number(o.designedFloors)) : null;
   return {

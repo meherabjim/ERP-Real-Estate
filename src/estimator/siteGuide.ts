@@ -17,7 +17,7 @@
  */
 import { STRIP, type Inputs, type Result } from './calc';
 import { beamDetail, slabDetail, spanOf } from './bars';
-import { DETAIL, FOOTING } from './piling';
+import { DETAIL, FOOTING, footingDepthOf } from './piling';
 
 export type Line = [string, string];
 export interface GuidePart { id: string; title: Line; lines: Line[] }
@@ -170,7 +170,7 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
         `Groundwater is at ${num(water)} m${high[1]}. Keep the bore full of bentonite or water while boring so it does not cave in, with a casing pipe at the top.`,
       ]);
       // The pit for the caps, raft or footings, with the lean concrete under them.
-      const pit = f.caps ? (f.caps.footing ? FOOTING.depth : Math.max(...f.caps.groups.map((g) => g.h))) + DETAIL.cap.lean + 0.075 : 0;
+      const pit = f.caps ? (f.caps.footing ? footingDepthOf(i) : Math.max(...f.caps.groups.map((g) => g.h))) + DETAIL.cap.lean + 0.075 : 0;
       if (pit > water) {
         soilLines.push([
           `ভিতের গর্ত প্রায় ${num(pit)} মিটার গভীর, পানির স্তরের নিচে। ঢালাই শেষ না হওয়া পর্যন্ত পাম্প দিয়ে পানি সরিয়ে গর্ত শুকনো রাখতে হবে (ডিওয়াটারিং); এর খরচ ঠিকাদারের সাথে ঠিক করুন।`,
@@ -224,7 +224,7 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
       `${g.caps} ${g.caps === 1 ? 'footing' : 'footings'} of ${num(g.a, 2)} × ${num(g.a, 2)} m, ${num(g.h, 2)} m thick; ${g.mm} mm bars ${mm(c.at)} mm apart both ways at the bottom.`,
     ] as Line);
     lines.push(
-      [`ফুটিংয়ের তলা মাটির ${num(c.depth, 1)} মিটার নিচে; নিচে আগে ${mm(DETAIL.cap.lean)} মিমি লিন কংক্রিট, রডের বাইরে ${mm(c.cover)} মিমি কংক্রিট।`, `The bottom of each footing is ${num(c.depth, 1)} m below the ground; first ${mm(DETAIL.cap.lean)} mm of lean concrete, and ${mm(c.cover)} mm of concrete outside the bars.`],
+      [`ফুটিংয়ের তলা মাটির ${num(footingDepthOf(i), 1)} মিটার নিচে; নিচে আগে ${mm(DETAIL.cap.lean)} মিমি লিন কংক্রিট, রডের বাইরে ${mm(c.cover)} মিমি কংক্রিট।`, `The bottom of each footing is ${num(footingDepthOf(i), 1)} m below the ground; first ${mm(DETAIL.cap.lean)} mm of lean concrete, and ${mm(c.cover)} mm of concrete outside the bars.`],
       ['কলামের রড ফুটিংয়ের নিচের জাল পর্যন্ত নেমে বাঁকানো থাকবে; মাটির নিচের কলাম গ্রেড বিম পর্যন্ত একই মাপে উঠবে।', 'Column bars go down to the footing mesh and are bent there; the column continues at the same size up to the grade beams.'],
     );
     parts.push({ id: 'caps', title: ['ফুটিং', 'Footings'], lines });

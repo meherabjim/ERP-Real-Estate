@@ -136,7 +136,7 @@ export function earthquakeCheck(i: Inputs, r: Result) {
 
 /** The values the estimate works out itself, the way an engineer sizes the building first. */
 export const AUTO_KEYS = [
-  'columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete', 'footingLoad', 'pileType', 'pileShape', 'pileDia', 'pileLength',
+  'columnCount', 'columnWidth', 'columnDepth', 'pileCount', 'capConcrete', 'footingLoad', 'footingDepth', 'pileType', 'pileShape', 'pileDia', 'pileLength',
   'beamLength', 'wallLength', 'autoWall', // from the size of the building and its rooms (space.ts)
 ] as const;
 
@@ -322,6 +322,8 @@ export function chooseFoundation(i: Inputs, o: {
   plan: PilePlan | null; soil: ShallowSoil | null; report: boolean; design?: boolean;
   /** The soil report's bearing capacity at the strip footing's depth (soil/design.ts bearingAt), for load-bearing walls. */
   strip?: { bearing: number; borehole: string; depth: number } | null;
+  /** Depths below 1.5 m to try footings at, down to firm ground (soil/design.ts footingDepths). */
+  deeper?: { depth: number; bearing: number; borehole: string; soft: boolean }[];
 }): FoundationChoice {
   if (o.design) {
     return { kind: 'pile', source: 'design', plan: null, patch: { pileWithoutTest: false }, inputs: { ...i, pileWithoutTest: false }, why: tx('প্রকল্পের সই করা কাঠামোর নকশা অনুযায়ী পাইল।', 'Piles from the project’s signed structural design.'), warn: null };
@@ -397,6 +399,24 @@ export function chooseFoundation(i: Inputs, o: {
   // Why the ground will not do, if it will not.
   const because = ff > FOOTING.maxFloors ? tx(`${ff} তলার ভার ফুটিংয়ের জন্য বেশি`, `${ff} floors are too heavy for footings`)
     : softText ?? (groundKind === 'none' ? tx(`মাটি (${q} কিলোনিউটন/বর্গমিটার) এই ভার নিতে পারে না, র‍্যাফটেও নয়`, `the soil (${q} kN/m²) cannot carry this load, not even on a raft`) : null);
+  // Before a raft or piles: footings deeper down, at each depth the report has readings for, down to firm ground,
+  // where the soil carries them and there is no soft ground just under them (the owner's decision after step 9).
+  if (ff <= FOOTING.maxFloors && (because || groundKind === 'mat')) {
+    for (const d of o.deeper ?? []) {
+      if (d.soft) continue;
+      const deep = { ...i, soilBearing: d.bearing, footingDepth: d.depth };
+      const patch = { ...frameOnly(ff === 0 ? deep : forFoundation(deep), true, true), soilBearing: d.bearing, footingDepth: d.depth, pileWithoutTest: false };
+      const inputs = withFoundation(deep, patch);
+      if (!(Number(inputs.capConcrete) > 0) || footingDetail(inputs)?.raft) continue;
+      const at = String(Number(d.depth.toFixed(2)));
+      return {
+        kind: 'footing', source: 'footing', plan: null, patch, inputs,
+        why: tx(`আলাদা ফুটিং, ${at} মিটার গভীরে: সেখানে ${d.borehole}-এ মাটি ${d.bearing} কিলোনিউটন/বর্গমিটার ভার নেয়${because ? `; ১.৫ মিটারে ${because.bn}` : ''}।`,
+          `Separate footings, ${at} m deep: the soil there carries ${d.bearing} kN/m² in ${d.borehole}${because ? `; at 1.5 m ${because.en}` : ''}.`),
+        warn: tx('গভীর ফুটিং প্রকৌশলীর সাথে মিলিয়ে নিন; পানির স্তরের নিচে খুঁড়লে পানি সেচতে হবে।', 'Check the deeper footings with the engineer; digging below the water level needs pumping out.'),
+      };
+    }
+  }
   if (!because) {
     const en = name[groundKind].en;
     return onGround(tx(`${name[groundKind].bn}: মাটি ${q} কিলোনিউটন/বর্গমিটার ভার নেয়, ${ff} তলার জন্য যথেষ্ট।`,

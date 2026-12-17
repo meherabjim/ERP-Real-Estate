@@ -155,6 +155,8 @@ export const SECTIONS: Section[] = [
         ['ফুটিং ও র‍্যাফট এই মানে হিসাব হয়। মাটির রিপোর্ট থাকলে তার SPT থেকে নিজে আসে; এখানে অন্য মান দিলে সেটাই ধরা হয়। ১০০ মানে প্রায় ১ টন প্রতি বর্গফুট, শক্ত মাটির জন্য। নরম বা ভরাট মাটিতে কম হবে।', 'Footings and rafts are sized with this. With a soil report it comes from its SPT values; a different value entered here is used instead. 100 is about 1 ton a sq ft, for firm ground. Soft or filled ground carries less.'], ASSUMED),
       f('footingLoad', null, 1, 100000, 'kN', 'engineer', ['এক ভাগ ভার (ফুটিংয়ের জন্য)', 'Load of one part (for footings)'],
         ['নিজে থেকে হিসাব হয়: কোণের কলাম ১ ভাগ, পাশের ২ ভাগ, ভেতরের ৪ ভাগ ভার নেয়।', 'Worked out by itself: a corner column carries 1 part, an edge column 2 and an inner column 4.'], { optional: true, hidden: true }),
+      f('footingDepth', null, 1.5, 10, 'm', 'engineer', ['ফুটিংয়ের গভীরতা', 'Footing depth'],
+        ['নিজে থেকে হিসাব হয়: সাধারণত ১.৫ মিটার; ওপরের মাটি নরম হলে মাটির রিপোর্ট দেখে শক্ত মাটি পর্যন্ত গভীরে।', 'Worked out by itself: usually 1.5 m; deeper, down to firm ground, when the soil report shows soft ground on top.'], { optional: true, hidden: true }),
       f('clayBearingFactor', 6, 3, 12, '', 'engineer', ['কাদামাটির ভারবহন গুণক (SPT-এর N-এর কত গুণ)', 'Clay bearing factor (times the SPT N)'],
         ['মাটির রিপোর্ট থাকলে ফুটিংয়ের নিচে কাদা বা পলিমাটির ভারবহন ক্ষমতা ধরা হয় এই গুণক × N কিলোনিউটন/বর্গমিটার (বালিতে 10 × N)। 6 সাবধানী মান; প্রকৌশলীর কথামতো বদলান। বেশি দিলে ফুটিং বা র‍্যাফট বেশি আসবে, পাইল কম।', 'With a soil report, the bearing capacity of clay or silt under the footings is taken as this factor × N kN/m² (10 × N in sand). 6 is a careful value; change it as the engineer says. A higher value gives more footings or rafts and fewer piles.'],
         { noConfirm: true }),
@@ -508,3 +510,17 @@ const UNITS_BN: Record<string, string> = {
   lump: 'থোক', '৳/room': '৳/কক্ষ', '৳/sq ft': '৳/বর্গফুট', '৳/person': '৳/জন', rooms: 'কক্ষ', cft: 'ঘনফুট', sft: 'বর্গফুট', ton: 'টন',
 };
 export const unitName = (unit: string, lang: 'bn' | 'en') => (lang === 'bn' ? UNITS_BN[unit] ?? unit : unit);
+
+/**
+ * A field as the form shows it. For one room the area is the room's inside, without its walls (the owner's decision
+ * after step 9; calc.ts builtArea adds the walls round it), so its label says so.
+ */
+export function shownField(f: InputField, i: Record<string, unknown>): InputField {
+  if (f.key !== 'unitArea' || i.buildingType !== 'room') return f;
+  return {
+    ...f,
+    label: { bn: 'ঘরের ভেতরের মাপ (দেয়াল বাদে)', en: 'Inside area of the room (walls not included)' },
+    why: { bn: 'ঘরের ভেতরে মেঝের মাপ, দেয়ালের ভেতরের দিক থেকে। দেয়ালের পুরুত্ব হিসাবে নিজে যোগ হয়: যেমন ভেতরে ১০ × ১০ ফুট, অর্থাৎ ১০০ বর্গফুট।',
+      en: 'The floor inside the room, measured from the inner faces of the walls. The walls are added by themselves: for example 10 × 10 ft inside, that is 100 sq ft.' },
+  };
+}

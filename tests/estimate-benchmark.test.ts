@@ -12,13 +12,15 @@
  *   1,800 to 2,000 for a medium-quality RCC building on good soil and 2,500 to 3,000 with piles).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { calculateEstimate, outerWall, type Inputs } from '../src/estimator/calc';
-import { chooseFoundation } from '../src/estimator/design';
+import { calculateEstimate, outerWall, STRIP, type Inputs } from '../src/estimator/calc';
+import { chooseFoundation, shallowSoil } from '../src/estimator/design';
 import { checkInputs, type Limits } from '../src/estimator/inputs';
 import { perSqft, selfChecks, USUAL } from '../src/estimator/selfCheck';
 import { costName, NO_FOUNDATION, notIncluded } from '../src/estimator/tables';
 import { fitSpace } from '../src/estimator/space';
+import { bearingAt, bearingLayer, designWater, footingDepths, pileLengthsFrom, soilFlags } from '../src/soil/design';
 import { TestDb } from './helpers';
+import { DOC_WITH_CONCLUSION } from './soil-example';
 
 // The same ranges the estimate checks itself against (src/estimator/selfCheck.ts).
 const RANGE = (piles: boolean, outer?: number): Record<string, [number, number]> => USUAL(piles, outer);
@@ -133,4 +135,55 @@ describe('the estimate against published planning figures', () => {
     for (const l of [three, five, ten, fifteen]) expect(l.elapsedDays).toBeLessThanOrEqual(l.totalDays);
   });
 
+});
+
+/**
+ * Cases added after step 9 of the estimate plan. They are kept apart from the 85% pool above, so that share still
+ * compares with the earlier steps: one room and a soil-driven design are not the frame buildings the published ranges
+ * are for.
+ */
+describe('cases added after step 9', () => {
+  it('a 100 sq ft room with an RCC roof is near the plan\'s hand price (14.5): ±15% of ৳2,33,332, no piles, no stair', () => {
+    const raw: Inputs = { ...base, buildingType: 'room', floors: 1, units: 1, unitArea: 100, plotKatha: 1,
+      withRoof: true, withFinishes: true, withDoors: true, withPaint: false, withTiles: false, withElectrical: false };
+    expect(checkInputs(raw, limits)).toEqual({});
+    const c = chooseFoundation(fitSpace(raw, false), { plan: null, soil: null, report: false });
+    const r = calculateEstimate(c.inputs);
+    expect(c.source).toBe('strip');
+    expect(r.cost.total).toBeGreaterThan(233332 * 0.85);
+    expect(r.cost.total).toBeLessThan(233332 * 1.15);
+    expect([r.volumes.concrete.pile, r.volumes.concrete.stair, r.quantities.frame.ground]).toEqual([0, 0, null]);
+  });
+
+  it('a 2-floor house of 1,000 sq ft a floor stands on the ground, without piles or a lift', () => {
+    const { r, source, outer } = estimate(2, 1, 1000, 3, 3, 'house');
+    expect(['footing', 'raft']).toContain(source);
+    expect(r.volumes.concrete.pile).toBe(0);
+    expect(r.cost.works.rows.map((w) => w.id)).not.toContain('lift');
+    // Its figures against the published ranges, written down (not asserted): with the 250 mm outer walls of step 5
+    // its footings would cover 57% of the ground, so it is on a raft (over half, RAFT.share) and above the ranges:
+    // about ৳3,007 a sq ft, 6.6 kg of steel, 0.61 bag of cement, 15.3 bricks, 1.94 cft of chips. With 127 mm outer
+    // walls it stays on footings at about ৳2,620 a sq ft. [DECIDE with the engineer: the raft share or the wall.]
+    const per = perSqft(r);
+    expect(per.cost).toBeGreaterThan(0);
+    expect(outer).toBe(0.25);
+  });
+
+  it('the plan\'s example soil (15.1) drives the design: water, soft top, the pile tip and the report\'s own length', () => {
+    const doc = DOC_WITH_CONCLUSION;
+    expect(designWater(doc)?.depth).toBe(1.07);
+    expect(bearingAt(doc, 1.5)?.bearing).toBe(6);
+    expect(bearingLayer(doc)).toMatchObject({ top: 18.3, tip: 19.8, borehole: 'BH-3' });
+    expect(pileLengthsFrom(doc)).toEqual([19.8, 21.3, 24.4]);
+    expect(soilFlags(doc).map((f) => f.id)).toEqual(['water', 'waterMismatch', 'softTop', 'spread', 'notChecked']);
+    // A 10-floor building on it: soft ground at 1.5 m, too heavy for footings, so piles.
+    const raw: Inputs = { ...base, floors: 10, units: 2, unitArea: 1500, bedrooms: 3, washrooms: 3, plotKatha: 10, withLift: 'yes' };
+    const soil = shallowSoil(doc.boreholes, 6)!;
+    const ten = chooseFoundation({ ...fitSpace(raw, false), soilBearing: soil.bearing }, { plan: null, soil, report: true, deeper: footingDepths(doc) });
+    expect(ten.kind).toBe('pile');
+    // A small room on it gets the strip footing with the warning that the soil cannot carry it.
+    const room = chooseFoundation(fitSpace({ ...base, buildingType: 'room', floors: 1, units: 1, unitArea: 100, plotKatha: 1 }, false),
+      { plan: null, soil: null, report: true, strip: bearingAt(doc, STRIP.dig) });
+    expect(room.warn!.en).toMatch(/will not do on this soil/);
+  });
 });

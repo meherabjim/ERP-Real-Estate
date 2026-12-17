@@ -350,7 +350,8 @@ describe('corrected rules', () => {
     expect(soilGuidance({ ...base, boreDepths: [5, 5] }).warnings).not.toContain('shallowBoring'); // no report, so no depths
     expect(soilGuidance(base, [30, 18.3]).warnings).toContain('shallowBoring');
     expect(soilGuidance(base, [30.48, 28.956]).warnings).not.toContain('shallowBoring');
-    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize', 'footingLoad', 'pileWithoutTest']);
+    // footingDepth (after step 9) is worked out by the app, like footingLoad.
+    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize', 'footingLoad', 'footingDepth', 'pileWithoutTest']);
   });
 
   it('starts with 60 piles, and accepts every pile size in the brief', async () => {

@@ -2,7 +2,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
 import { bricksPerM3, partEstimate, type CostPart, type PartOptions, openingsFromRooms, scheduleWarnings, type Inputs, type Result } from '../estimator/calc';
-import { SECTIONS, unitName } from '../estimator/fields';
+import { SECTIONS, shownField, unitName } from '../estimator/fields';
 import { brickCheck, floorLoad, ownWeight, pileCheck, pileValueKn, type Capacity } from '../estimator/strict';
 import { foundationFloorsOf } from '../estimator/design';
 import { boughtAmount, engineerText, partLines, partNote, partTitle } from './CostPart';
@@ -313,7 +313,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
               <dl>
                 {valueFields(s.fields, inputs, Boolean(soil)).map((f) => (
                   <div key={f.key} className="flex break-inside-avoid justify-between gap-3 border-b border-line px-1.5">
-                    <dt>{f.label[lang]}</dt><dd className="shrink-0 text-right font-semibold">{f.key === 'openingArea' && inputs.openingArea === null
+                    <dt>{shownField(f, inputs).label[lang]}</dt><dd className="shrink-0 text-right font-semibold">{f.key === 'openingArea' && inputs.openingArea === null
                       ? tr(`${formatNumber(openingsFromRooms(inputs))} বর্গমিটার (অটো)`, `${formatNumber(openingsFromRooms(inputs))} m² (auto)`)
                       : valueText(f, inputs, lang)}</dd>
                   </div>

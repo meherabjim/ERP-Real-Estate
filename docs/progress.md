@@ -333,3 +333,59 @@ database. Each step ends with the full test suite and one local commit. Items wa
     belong to steps 10–12.
 - **Please run** `SOIL_PDFS=<folder> npx vitest run tests/soil-pdf.test.ts` on the machine that has the two PDFs,
   to confirm the real reports still read the same.
+
+## After step 9: the owner's decisions and fixes before step 10
+
+- **Decisions applied:**
+  - Lift: a blank choice is on from 6 floors and off below (`hasLift`). A new estimate still starts on "no", the
+    field's default since migration 4500.
+  - The 250 mm outer wall and the brick limit of 11–14: kept, marked for the engineer to check [VERIFY].
+  - Small-job limits of 2 floors and 400 sq ft: kept.
+  - One room: the area typed is the room's **inside**; the outer walls go round it (`builtArea` in piling.ts). The
+    form and the print label it "Inside area of the room (walls not included)" (`shownField`).
+  - No price for each wiring point now. The flag screen comes in steps 10–12.
+- **Fixes:**
+  1. **Small room floor:** load-bearing walls get brick soling and 75 mm of plain cement concrete (`CC_FLOOR`),
+     without bars or lean concrete. A frame keeps its 125 mm slab with bars.
+     - **100 sq ft room, new total ৳2,32,453** (hand price ৳2,33,332, −0.4%). Items: walls 68,748; foundation
+       32,248; band 12,325; roof slab 32,449; waterproofing 7,553; floor 15,079; plaster 6,385; labour 38,983; door
+       and window 18,450; other 233.
+     - It was ৳2,12,549. The inside area adds about 46,000 (a 135.5 sq ft outside). The plain floor saves about
+       20,700, with its labour.
+  2. **Pile tip:** 1.5 m into the N 30 layer (tip 19.8 m in the example). The length the report's conclusion
+     recommends is always tried, for every usual width.
+  3. **Deeper footings:** before a raft or piles, `chooseFoundation` tries footings at each reading depth below
+     1.5 m, down to firm ground (`footingDepths`, with `bearingAt` at each). Depths with soft ground within 3 m under
+     them are skipped. A raft at that depth is not taken.
+     - The depth is a new worked-out input, `footingDepth` (hidden). It deepens the pits, the column necks and the
+       column bars.
+     - Bug found by the separate check and fixed: the neck under separate footings still used 1.5 m.
+  4. **Benchmark cases** (kept apart from the 85% pool):
+     - the 100 sq ft room (±15% of the hand price);
+     - a 2-floor house of 1,000 sq ft a floor;
+     - the plan's example soil driving the design (a made-up report with its numbers: `tests/soil-example.ts`).
+     - **Why the share stayed at 85.04% (523 of 615) from step 5 to now:** all its buildings are frames of 1,100 sq ft
+       a flat or more, with no soil report. Step 6 changes only buildings up to 400 sq ft or load-bearing ones. Steps
+       7 and 9 change labels and the report reader. Step 8 and the deeper footings act only with a soil report. The
+       lift is set in every case. So none of their numbers moved.
+  5. **The 3 skipped tests:**
+     - `soil-pdf.test.ts`: the two real report PDFs (A and B), skipped without `SOIL_PDFS`;
+     - `manual/upgrade-check.test.ts`: "real", a check on copies of a live database, skipped without `COPIES`.
+- **Found while adding the house case (not changed):** the 2-floor house of 1,000 sq ft a floor is on a **raft**
+  and above every range: about ৳3,007 a sq ft, 6.6 kg of steel, 0.61 bag of cement, 15.3 bricks and 1.94 cft of
+  chips. The 250 mm outer walls raise each footing's load from 157 to 192 kN, so the footings would cover 57% of the
+  ground (over the 50% raft rule). With 127 mm walls it stays on footings at about ৳2,620 a sq ft, as at step 4.
+  **[DECIDE with the engineer:** the raft share, or the outer wall for small houses.]
+- **Tests changed because a decision changed** (each with a comment):
+  - small-room: area 135.5 sq ft, and the wall length from the outside size;
+  - scope-switches: a blank lift follows the 6-floor rule;
+  - soil-design: tip 19.8 m, and lengths 19.8/21.3/24.4;
+  - estimates: the hidden fields include footingDepth;
+  - estimate-random: the separate model knows the inside area, the plain floor and the footing depth.
+- **New tests:**
+  - the plain floor and the room label;
+  - the report's own length;
+  - deeper footings (footings at 4.6 m instead of piles, and piles when no depth works);
+  - the 3 benchmark cases.
+- **New migration:** `20260101005500_deeper_footings.sql`: footingDepth right after footingLoad; empty means 1.5 m.
+- **Test result:** 603 passed, 3 skipped. Benchmark 85.04%.

@@ -9,9 +9,9 @@ import {
   bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, STRIP, syncDepths, wallFromRooms, type CostPart, type Inputs, type PartOptions,
 } from '../estimator/calc';
 import { FOOTING } from '../estimator/piling';
-import { bearingAt, pileChoicesFrom, soilFlags } from '../soil/design';
+import { bearingAt, footingDepths, pileChoicesFrom, soilFlags } from '../soil/design';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
-import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, unitName, type InputField } from '../estimator/fields';
+import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, shownField, unitName, type InputField } from '../estimator/fields';
 import { checkInputs, coverageText, farText, landText, parseInputs, plotMisfitText, same, type DefaultRow } from '../estimator/inputs';
 import { loadCapacities, loadCapacity, type Capacity } from '../estimator/strict';
 import { pileSizeWhy, resultRows, wholeMoney } from '../estimator/tables';
@@ -189,12 +189,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const flags = useMemo(() => (soilDoc.data?.doc ? soilFlags(soilDoc.data.doc) : []), [soilDoc.data]);
   // The report's bearing capacity is used unless the user entered their own.
   const ownBearing = !same(parsed.soilBearing, defaults.soilBearing?.value);
+  // Depths to try footings at below 1.5 m, down to firm ground, when the report's bearing is used.
+  const deeper = useMemo(() => (soilDoc.data?.doc && !ownBearing ? footingDepths(soilDoc.data.doc, clayFactor) : []), [soilDoc.data, clayFactor, ownBearing]);
   // The foundation and where it comes from (design.ts chooseFoundation): the signed design, piles from the report,
   // footings, a raft, piles on the assumed soil friction, or none when even those do not fit.
   const choice = useMemo(() => {
     const ground = shallow && !ownBearing ? { ...fitted, soilBearing: tested?.bearing ?? shallow.bearing } : fitted;
-    return chooseFoundation(ground, { plan: pilePlan, soil: shallow, report: Boolean(soil), design: useDesign, strip: stripSoil });
-  }, [useDesign, fitted, shallow, tested, ownBearing, pilePlan, soil, stripSoil]);
+    return chooseFoundation(ground, { plan: pilePlan, soil: shallow, report: Boolean(soil), design: useDesign, strip: stripSoil, deeper });
+  }, [useDesign, fitted, shallow, tested, ownBearing, pilePlan, soil, stripSoil, deeper]);
   const inputs = choice.inputs;
   const source = choice.source;
   // The piles in use, from the report or on the assumed friction.
@@ -457,7 +459,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
               <div className="grid gap-4 sm:grid-cols-2">
                 {shownFields(s.fields).map((f) => (
                   <InputBox
-                    key={f.key} field={f} value={raw[f.key]} error={errors[f.key]} source={defaults[f.key]} isDefault={same(parsed[f.key], defaults[f.key]?.value)} onChange={(v) => changeInput(f.key, v)}
+                    key={f.key} field={shownField(f, raw)} value={raw[f.key]} error={errors[f.key]} source={defaults[f.key]} isDefault={same(parsed[f.key], defaults[f.key]?.value)} onChange={(v) => changeInput(f.key, v)}
                     placeholder={f.key === 'openingArea' ? tr(`অটো: ${formatNumber(openingsFromRooms(inputs))}`, `Auto: ${formatNumber(openingsFromRooms(inputs))}`) : undefined}
                   />
                 ))}
