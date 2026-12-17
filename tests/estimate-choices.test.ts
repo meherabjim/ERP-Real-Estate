@@ -105,7 +105,8 @@ describe('footings without a soil report', () => {
     // stairs, lift walls and parapet were already counted), and combined footings are tried before the raft: on
     // 100 kN/m² it is on combined footings now, and the raft below is checked on 90 kN/m².
     const combined = footingDetail(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 100 }))!;
-    expect([combined.combined, combined.raft]).toEqual([true, undefined]);
+    // 2026-12-18 BNBC loads: a raft on 100 kN/m² too, as the service load grew (finishes 1.5 kN/m², the roof's live load).
+    expect([combined.combined, combined.raft]).toEqual([undefined, true]);
     const i = noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 90 });
     const r = calculateEstimate(i);
     const f = r.quantities.foundation.caps!;
@@ -170,7 +171,8 @@ describe('piles without a soil report', () => {
     // borehole carries 475.2 kN on a 508 mm × 18.3 m pile (the report's own table gives 523 kN for its weakest).
     expect((one as Inputs).pileFriction).toBe(6);
     const c = assumedPileChoices(one).find((x) => x.pileDia === 0.508 && x.pileLength === 18.3)!.capacity!;
-    expect(c).toMatchObject({ complete: true, from_spt: true, fs_used: 3, load_tested: false, strict_kn: 475.2 });
+    // 2026-12-18 BNBC loads: 452.6 kN, not 475.2: the capacity is now the lower of the usual SPT method and BNBC's.
+    expect(c).toMatchObject({ complete: true, from_spt: true, fs_used: 3, load_tested: false, strict_kn: 452.6 });
     expect(c.strict_kn).toBe(assumedCapacityKn(0.508, 18.3, 6)!.kn);
     const plan = planFromReport(one, assumedPileChoices(one))!;
     expect(plan.patch.pileCount).toBeGreaterThan(0);

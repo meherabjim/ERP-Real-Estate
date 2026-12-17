@@ -395,11 +395,17 @@ describe('load and brick checks', () => {
     const ten = { ...base, ...sixteen, floors: 10, withLift: 'yes', openingArea: 0, noGround: true, stairCount: 0, outerWallThickness: 0.127 }; // solid walls and no stairs, as in the hand calculation
     const r = calculateEstimate(ten);
     // Hand calculation, 23,586 kN, with the lift walls a 10-floor building has: 8.7 m x 0.2 m x (3 m + 0.15 m of the pit) a floor.
-    expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24, 0);
-    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 48 }); // 46 without the lift walls; 96 when the pile value was halved
+    // 2026-12-18 BNBC loads: brickwork at 19 kN/m³ (BNBC 2020 Part 6, Section 2.2), not 18: 1 kN more for every m³ of
+    // wall and parapet.
+    expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24 + (r.volumes.wall + r.volumes.parapet) * (19 - 18), 0);
+    // 2026-12-18 BNBC loads: 50 piles, not 48: the brickwork at 19 kN/m³ and the roof's live load (not set to 0 here).
+    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 50 }); // 46 without the lift walls; 96 when the pile value was halved
     // 3,000 sq ft x 10 floors is 2,787.09 m2. With 2 kN/m2 for people and 1 for finishes, that adds 8,361 kN.
-    expect(floorLoad(ten, r)).toBeCloseTo(8361.27, 1);
-    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 64 }); // 33,263 / 523 (128 when the pile value was halved)
+    // 2026-12-18 BNBC loads: finishes 1.5 kN/m², not 1, and 1.5 kN/m² of roof live load over the 278.7 m² footprint:
+    // 2,787.09 × 3.5 + 278.709 × 1.5 = 10,172.88 kN.
+    expect(floorLoad(ten, r)).toBeCloseTo(10172.88, 1);
+    // 2026-12-18 BNBC loads: 69 piles, not 64: (25,449 + 10,173) / 523 with the heavier bricks, finishes and roof.
+    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 69 }); // was 33,263 / 523 (128 when the pile value was halved)
     // A larger load from the engineer is used instead, and one below the building's own weight is pointed out.
     expect(pileCheck({ ...ten, buildingLoad: 1e6 }, r, cap).load).toBe(1e6);
     expect(pileCheck({ ...ten, buildingLoad: 100 }, r, cap).loadTooLow).toBe(true);
@@ -589,7 +595,8 @@ describe('the foundation chosen from the report', () => {
     // before the raft and kept when cheaper (more concrete, much less steel than the raft's two meshes); the load no
     // longer counts the foundation's own weight twice either.
     expect(one.c).toMatchObject({ kind: 'footing', source: 'footing', warn: null, why: { en: 'Combined footings (one long footing under each line of columns): the soil carries 24 kN/m², enough for 1 floor.' } });
-    expect([one.c.inputs.pileCount, one.c.inputs.capConcrete]).toEqual([0, 109.7]); // the raft had 96.2 m³
+    // 2026-12-18 BNBC loads: 142.3 m³, not 109.7: wider combined footings for the heavier load (finishes, the roof's live load).
+    expect([one.c.inputs.pileCount, one.c.inputs.capConcrete]).toEqual([0, 142.3]); // the raft had 96.2 m³
     // The whole 2-floor building over the raft presses the ground harder than 24 kN/m².
     expect((await choose(sampleId, 2, five)).c).toMatchObject({ kind: 'pile', source: 'report', inputs: { pileCount: 40, pileWithoutTest: false }, why: { en: 'Piles, because the soil (24 kN/m²) cannot carry this load, not even on a raft.' } });
     expect((await choose(sampleId, 10, five)).c).toMatchObject({ kind: 'pile', source: 'report', why: { en: 'Piles, because 10 floors are too heavy for footings.' } });
@@ -657,7 +664,9 @@ describe('the assumed soil for piles without a report', () => {
     // The floor only lifts soft layers: a 6 kPa floor changes little, a high one a lot. Longer than the readings: none.
     const none = assumedCapacityKn(0.508, 18.3, 0)!.kn;
     expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBeGreaterThanOrEqual(none);
-    expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBeLessThan(none * 1.05);
+    // 2026-12-18 BNBC loads: within 6%, not 5%: the capacity is now the lower of the usual and BNBC SPT methods, and
+    // with BNBC's lower friction the 6 kPa floor lifts a little more (452.6 kN against 428 kN without it).
+    expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBeLessThan(none * 1.06);
     expect(assumedCapacityKn(0.508, 18.3, 40)!.kn).toBeGreaterThan(none * 1.2);
     expect(assumedCapacityKn(0.508, 35, 6)).toBeNull();
   });

@@ -3,8 +3,14 @@ import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
 import { bricksPerM3, partEstimate, type CostPart, type PartOptions, openingsFromRooms, scheduleWarnings, type Inputs, type Result } from '../estimator/calc';
 import { SECTIONS, shownField, unitName } from '../estimator/fields';
-import { brickCheck, floorLoad, ownWeight, pileCheck, pileValueKn, type Capacity } from '../estimator/strict';
-import { foundationFloorsOf } from '../estimator/design';
+import { brickCheck, floorLoad, ownWeight, pileCheck, pileValueKn, SPT_FS, TESTED_FS, type Capacity } from '../estimator/strict';
+import { DESIGN, foundationFloorsOf, QUAKE } from '../estimator/design';
+import { COMBINATIONS, LOADS } from '../estimator/loads';
+import { clayShareOf, footingDepthOf, groupFactor } from '../estimator/piling';
+import { assumedCapacityKn } from '../estimator/assumedSoil';
+import { floorBoq, monthsOf, paymentPlan, PHASE_NAMES, rodByDia, timeline } from '../estimator/reportParts';
+import { ownerGuide } from '../estimator/ownerGuide';
+import { landSqft, SQFT_PER_KATHA, workingToCalendarDays } from '../estimator/calc';
 import { boughtAmount, engineerText, partLines, partNote, partTitle } from './CostPart';
 import { sourceOf } from '../estimator/design';
 import { PilingTables } from './PilingEstimate';
@@ -20,9 +26,10 @@ import { serviceWarnings, wallWarnings } from '../estimator/works';
 import { coverageText, farText, landText } from '../estimator/inputs';
 import { formatDate, formatNumber, today } from '../lib/format';
 
-function Section({ n, title, children, together = false, newPage = false }: { n: number; title: string; children: ReactNode; together?: boolean; newPage?: boolean }) {
+/** One numbered part of the printed estimate. `id` is its stable name (data-section), for tests and links. */
+function Section({ id, n, title, children, together = false, newPage = false }: { id: string; n: number; title: string; children: ReactNode; together?: boolean; newPage?: boolean }) {
   return (
-    <section className={`mt-4 ${together ? 'break-inside-avoid' : ''} ${newPage ? 'break-before-page' : ''}`}>
+    <section data-section={id} className={`mt-4 ${together ? 'break-inside-avoid' : ''} ${newPage ? 'break-before-page' : ''}`}>
       <h2 className="report-heading mb-2.5 flex items-center gap-2.5 font-bold text-ink">
         <span className="grid size-6 shrink-0 place-items-center rounded-full bg-night text-[8.5pt] text-white">{n}</span>{title}
       </h2>
@@ -31,7 +38,15 @@ function Section({ n, title, children, together = false, newPage = false }: { n:
   );
 }
 
-export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, partOptions = {}, guide, roomPlan = null, soilWarnings = [] }: {
+/** What the soil section prints about the report (the estimate page works it out from the report). */
+export interface ReportSoil {
+  boreholes: number; water: number | null; bearingTop: number | null; weakest: string | null;
+}
+/** One rate used, with the date of its price. */
+export interface ReportRate { key: string; name: string; unit: string; date: string | null }
+
+export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, partOptions = {}, guide, roomPlan = null, soilWarnings = [],
+  address = '', soilInfo = null, why = null, rates = [] }: {
   title: string; refNo: string; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
@@ -42,8 +57,16 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
   partOptions?: PartOptions;
   /** The rooms that fit, when some asked for do not (space.ts). */
   roomPlan?: [string, string] | null;
-  /** What the soil report should warn about (soil/design.ts soilFlags). */
+  /** What the soil report should warn about (soil/design.ts soilFlags, settlementWarning, rawSptNote). */
   soilWarnings?: [string, string][];
+  /** The plot's address, when the estimate's project has one. */
+  address?: string;
+  /** The soil report's facts for the soil section; null without a report. */
+  soilInfo?: ReportSoil | null;
+  /** Why this foundation (design.ts chooseFoundation's `why`). */
+  why?: [string, string] | null;
+  /** The rates used, with the dates of their prices. */
+  rates?: ReportRate[];
 }) {
   const { tr, lang } = useApp();
   const company = useCompany();
@@ -55,8 +78,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
   const { removed } = r.volumes;
   const p = part === 'building' ? null : partEstimate(inputs, part, built, partOptions);
   const source = sourceOf(inputs, r);
-  /** With a part, its own section comes first and the others move down by one. The piling estimate adds one more. */
-  const o = p ? 1 : 0;
+  /** The piling estimate prints only with piles. */
   const pl = r.quantities.foundation.pile ? 1 : 0;
 
   // The browser uses the page title at the top of each page and as the name of the PDF.
@@ -109,9 +131,54 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
       `${whole(bricksPerM3(inputs))} bricks; bricks and mortar fill ${brickCheck(inputs).filled.toFixed(2)} ${m3}`)],
   ];
   const tooLong = scheduleWarnings(r.labour, inputs.floors).length > 0;
+  // The parts worked out for the printed estimate only (reportParts.ts, ownerGuide.ts).
+  const phases = timeline(inputs, r);
+  const payments = paymentPlan(inputs, r);
+  const boq = floorBoq(inputs, r);
+  const rods = rodByDia(inputs, r);
+  const owner = ownerGuide(inputs, phases);
+  const t = (x: { bn: string; en: string }) => x[lang];
+  const money = (x: number) => wholeMoney(x);
+  const num1 = (x: number, d = 1) => formatNumber(Number(x.toFixed(d)));
+  const cft = (m3v: number) => formatNumber(Math.round(m3v * 35.3147));
+  const land = landSqft(inputs);
+  const pile = r.quantities.foundation.pile;
+  const caps = r.quantities.foundation.caps;
+  const footing = caps?.footing ? caps : null;
+  const column = r.quantities.foundation.column;
+  const assumed = source === 'assumedPiles' ? assumedCapacityKn(Number(inputs.pileDia), Number(inputs.pileLength), Number(inputs.pileFriction ?? 6)) : null;
+  const sptBoth = capacity?.from_spt && capacity.spt_usual_kn != null && capacity.spt_bnbc_kn != null
+    ? { usual: capacity.spt_usual_kn, bnbc: capacity.spt_bnbc_kn } : assumed ? { usual: assumed.usual, bnbc: assumed.bnbc } : null;
+  const fs = inputs.pileLoadTest === true || capacity?.load_tested ? TESTED_FS
+    : capacity?.complete && !capacity.from_spt ? Number(capacity.fs_stated ?? capacity.fs_used) || SPT_FS : Number(inputs.pileSafetyFactor) || SPT_FS;
+  const share = clayShareOf(inputs);
+  const ratesDate = rates.map((x) => x.date).filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+  const kindName = pile ? (caps?.raft ? tr('পাইল ও পাইল র‍্যাফট', 'Piles under a pile raft') : tr('পাইল ও পাইল ক্যাপ', 'Piles with pile caps'))
+    : source === 'strip' ? tr('দেয়ালের নিচে ইটের ধাপ ফুটিং', 'Stepped brick strip footing under the walls')
+      : footing?.raft ? tr('র‍্যাফট (পুরো ভবনের নিচে একটি ঢালাই)', 'Raft (one slab under the whole building)')
+        : footing?.combined ? tr('কম্বাইন্ড ফুটিং', 'Combined footings') : footing ? tr('আলাদা ফুটিং', 'Separate footings') : tr('ধরা যায়নি', 'None counted');
+  /** The sections are numbered in the order they print. */
+  let k = 0;
+  const num = () => { k += 1; return k; };
+  const mm = (x: number) => formatNumber(Math.round(x * 1000));
+
+  const summary: [string, string][] = [
+    [tr('জমির ঠিকানা', 'Plot address'), address || tr('দেওয়া হয়নি', 'Not entered')],
+    [tr('জমির আয়তন', 'Plot size'), land !== null ? tr(`${num1(land / SQFT_PER_KATHA, 2)} কাঠা`, `${num1(land / SQFT_PER_KATHA, 2)} katha`) : tr('দেওয়া হয়নি', 'Not entered')],
+    [tr('সামনের রাস্তা', 'Road width'), tr('দেওয়া হয়নি (রাজউকের সীমা ৬ মিটার রাস্তা ধরে আন্দাজ করা)', 'Not entered (the RAJUK limits are guessed for a 6 m road)')],
+    [tr('ফ্ল্যাট', 'Flats'), flats ? tr(`${flats.flats}টি${flats.house ? ' ও একটি বাসা' : ''}`, `${flats.flats}${flats.house ? ' and a house' : ''}`) : '—'],
+    [tr('নির্মিত এলাকা', 'Built-up area'), `${formatNumber(r.volumes.area.sqft)} ${tr('বর্গফুট', 'sq ft')}`],
+    [tr('মোট খরচ', 'Total cost'), wholeMoney(cost.total)],
+    [tr('প্রতি বর্গফুটে', 'Cost per sq ft'), wholeMoney(cost.perSqft)],
+    [tr('দরের তারিখ', 'Date of the rates'), ratesDate ? formatDate(ratesDate) : tr('জানা নেই', 'Not known')],
+  ];
+  const knText = (x: number) => tr(`${num1(x, 0)} কিলোনিউটন`, `${num1(x, 0)} kN`);
+  const knM2 = (x: number) => tr(`${num1(x, 1)} কিলোনিউটন/বর্গমিটার`, `${num1(x, 1)} kN/m²`);
+  const metres = (x: number, d = 2) => tr(`${num1(x, d)} মিটার`, `${num1(x, d)} m`);
 
   return (
     <article className="print-only estimate-report">
+      <section data-section="summary">
       {/* The estimate's own page header. With it, browsers leave out their own date, time and address. */}
       <style>{`@media print { @page { @top-left { content: ${JSON.stringify(title)}; } @top-right { content: ${JSON.stringify(formatDate(today()))}; } } }`}</style>
       <header className="report-band flex items-stretch justify-between gap-6 overflow-hidden rounded-lg bg-night text-white">
@@ -161,8 +228,13 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         )}
       </div>
 
+        <dl className="mt-3 grid grid-cols-4 gap-2 text-[8.5pt]">
+          {summary.map(([name, value]) => <div key={name} className="rounded-lg border border-line px-2.5 py-1.5"><dt className="text-muted">{name}</dt><dd className="font-semibold">{value}</dd></div>)}
+        </dl>
+      </section>
+
       {p && part !== 'building' && (
-        <Section n={1} title={partTitle(part, inputs, built, tr)} together>
+        <Section id="part" n={num()} title={partTitle(part, inputs, built, tr)} together>
           <table className="table">
             <thead><tr><th>{tr('খাত', 'Item')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('দর', 'Rate')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
             <tbody>
@@ -191,7 +263,104 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         </Section>
       )}
 
-      <Section n={1 + o} title={tr('মালামাল ও খরচ', 'Materials and cost')}>
+      <Section id="soil" n={num()} title={tr('মাটি', 'Soil')} together>
+        {soil && soilInfo ? (
+          <table className="table"><tbody>
+            <tr><td>{tr('মাটির রিপোর্ট', 'Soil report')}</td><td className="num">{soil}</td></tr>
+            <tr><td>{tr('বোরহোল', 'Boreholes')}</td><td className="num">{formatNumber(soilInfo.boreholes)}</td></tr>
+            <tr><td>{tr('পানির স্তর (নকশায়)', 'Water table (for the design)')}</td><td className="num">{soilInfo.water === null ? tr('দেওয়া নেই', 'Not given') : metres(soilInfo.water)}</td></tr>
+            <tr><td>{tr('পাইলের ভারবাহী স্তর শুরু', 'Top of the bearing layer for piles')}</td><td className="num">{soilInfo.bearingTop === null ? tr('পাওয়া যায়নি', 'Not found') : metres(soilInfo.bearingTop)}</td></tr>
+            {pile && <tr><td>{tr('পাইলের তলা', 'Pile tip')}</td><td className="num">{metres(pile.length, 1)}</td></tr>}
+            <tr><td>{tr('সবচেয়ে দুর্বল বোরহোল', 'Weakest borehole')}</td><td className="num">{soilInfo.weakest ?? capacity?.lowest_borehole ?? '—'}</td></tr>
+            <tr><td>{tr('ফুটিংয়ের জন্য মাটির ভারবহন ক্ষমতা', 'Bearing used for footings')}</td><td className="num">{footing ? knM2(Number(inputs.soilBearing)) : tr('ফুটিং নয়', 'No footings')}</td></tr>
+          </tbody></table>
+        ) : (
+          <p className="font-semibold text-bad">{tr('মাটির রিপোর্ট নেই: ধরে নেওয়া মাটি, নির্মাণের জন্য নয়।', 'No soil report: assumed soil, not for construction.')} {footing
+            ? tr(`ফুটিংয়ে ধরে নেওয়া ভারবহন ক্ষমতা ${num1(Number(inputs.soilBearing), 0)} কিলোনিউটন/বর্গমিটার।`, `Footings use an assumed bearing of ${num1(Number(inputs.soilBearing), 0)} kN/m².`)
+            : pile ? tr('পাইল ধরা হয়েছে অ্যাপের দুটি নমুনা মাটির রিপোর্টের এসপিটি থেকে, যেটায় কম আসে।', 'The piles use the SPT readings of the app’s two sample soil reports, the lower of the two.') : ''}</p>
+        )}
+        {soilWarnings.length > 0 && <ul className="mt-1 list-disc ps-5 text-[8.5pt]">{soilWarnings.map((w) => <li key={w[1]}>{tr(w[0], w[1])}</li>)}</ul>}
+      </Section>
+
+      <Section id="design-basis" n={num()} title={tr('নকশার ভিত্তি', 'Design basis')} together>
+        <p>{tr('জাতীয় বিল্ডিং কোড (বিএনবিসি) ২০২০, খণ্ড ৬ (কাঠামোর নকশা)। প্রকৌশলীর সাথে মিলিয়ে নিন।', 'BNBC 2020 Part 6 (Structural design). Verify with the engineer.')}</p>
+        <table className="table mt-1"><tbody>
+          <tr><td>{tr('কংক্রিটের ওজন', 'Concrete')}</td><td className="num">{tr(`${LOADS.concrete} কিলোনিউটন/ঘনমিটার`, `${LOADS.concrete} kN/m³`)}</td></tr>
+          <tr><td>{tr('ইটের দেয়ালের ওজন', 'Brickwork')}</td><td className="num">{tr(`${LOADS.brick} কিলোনিউটন/ঘনমিটার`, `${LOADS.brick} kN/m³`)}</td></tr>
+          <tr><td>{tr('মেঝের ফিনিশিং', 'Floor finish')}</td><td className="num">{knM2(Number(inputs.finishLoad))}</td></tr>
+          <tr><td>{tr('মানুষ ও আসবাব (বাসা)', 'Live load (homes)')}</td><td className="num">{knM2(Number(inputs.liveLoad))}</td></tr>
+          <tr><td>{tr('সিঁড়িতে মানুষ', 'Live load on stairs')}</td><td className="num">{knM2(LOADS.liveStair)}</td></tr>
+          <tr><td>{tr('ছাদে মানুষ', 'Live load on the roof')}</td><td className="num">{knM2(LOADS.liveRoof)}</td></tr>
+          <tr><td>{tr('লোডের সমন্বয়', 'Load combinations')}</td><td className="num">{`${COMBINATIONS.gravity.dead}D + ${COMBINATIONS.gravity.live}L; ${COMBINATIONS.quake.dead}D + ${COMBINATIONS.quake.live}L + ${COMBINATIONS.quake.quake}E; ${COMBINATIONS.quakeUplift.dead}D + ${COMBINATIONS.quakeUplift.quake}E`}</td></tr>
+          <tr><td>{tr('ভূমিকম্প', 'Earthquake')}</td><td className="num">{tr(`অঞ্চল সহগ ${num1(QUAKE.Z, 2)}, মাটির শ্রেণি এসডি, রেসপন্স গুণক ${QUAKE.R}, গুরুত্ব গুণক ${QUAKE.I}`, `Zone coefficient Z ${num1(QUAKE.Z, 2)}, site class SD, R ${QUAKE.R}, I ${QUAKE.I}`)}</td></tr>
+          <tr><td>{tr('কংক্রিটের শক্তি', 'Concrete strength')}</td><td className="num">{tr(`${DESIGN.fc} মেগাপাস্কাল`, `${DESIGN.fc} MPa`)}</td></tr>
+          <tr><td>{tr('রড', 'Rod')}</td><td className="num">{tr(`গ্রেড 500W (কলামের মাপে ${DESIGN.fy} মেগাপাস্কাল ধরা, নিরাপদ দিকে)`, `Grade 500W (the column sizes take ${DESIGN.fy} MPa, on the safe side)`)}</td></tr>
+        </tbody></table>
+      </Section>
+
+      <Section id="foundation" n={num()} title={tr('ফাউন্ডেশন', 'Foundation')} together>
+        <p className="font-semibold">{kindName}</p>
+        {why && <p>{tr(why[0], why[1])}</p>}
+        {pile ? (
+          <table className="table mt-1"><tbody>
+            <tr><td>{tr('পাইল', 'Piles')}</td><td className="num">{tr(`${formatNumber(pile.count)}টি, ${mm(pile.width)} মিমি × ${num1(pile.length, 1)} মিটার`, `${formatNumber(pile.count)}, ${mm(pile.width)} mm × ${num1(pile.length, 1)} m`)}</td></tr>
+            <tr><td>{tr('একটি পাইলের ভার নেওয়ার ক্ষমতা', 'Capacity of one pile')}</td><td className="num">{guide?.perPileKn ? knText(guide.perPileKn) : tr('জানা নেই', 'Not known')}</td></tr>
+            {sptBoth && <tr><td>{tr('এসপিটি থেকে: সাধারণ পদ্ধতি / জাতীয় বিল্ডিং কোড ২০২০ (কমটি নেওয়া)', 'From SPT: usual method / BNBC 2020 (the lower is used)')}</td><td className="num">{`${knText(sptBoth.usual)} / ${knText(sptBoth.bnbc)}`}</td></tr>}
+            <tr><td>{tr('নিরাপত্তা গুণক', 'Safety factor')}</td><td className="num">{num1(fs, 1)}</td></tr>
+            <tr><td>{tr('গ্রুপে কার্যকারিতা (পাইল: গুণক)', 'Group efficiency (piles: factor)')}</td><td className="num">{caps ? caps.groups.map((g) => `${g.piles}: ${num1(groupFactor(g.piles, share), 2)}`).join(', ') : '—'}</td></tr>
+            {caps && <tr><td>{caps.raft ? tr('পাইল র‍্যাফট (সংখ্যা × মিটার)', 'Pile raft (number × m)') : tr('ক্যাপ (সংখ্যা × মিটার)', 'Caps (number × m)')}</td><td className="num">{caps.groups.map((g) => `${g.caps} × ${num1(g.a, 2)} × ${num1(g.b, 2)} × ${num1(g.h, 2)}`).join('; ')}</td></tr>}
+          </tbody></table>
+        ) : footing ? (
+          <table className="table mt-1"><tbody>
+            <tr><td>{tr('মাপ (সংখ্যা × মিটার)', 'Sizes (number × m)')}</td><td className="num">{footing.groups.map((g) => `${g.caps} × ${num1(g.a, 2)} × ${num1(g.b, 2)} × ${num1(g.h, 2)}`).join('; ')}</td></tr>
+            <tr><td>{tr('গভীরতা', 'Depth')}</td><td className="num">{metres(footingDepthOf(inputs))}</td></tr>
+            <tr><td>{tr('মাটির ভারবহন ক্ষমতা', 'Soil bearing')}</td><td className="num">{knM2(Number(inputs.soilBearing))}</td></tr>
+          </tbody></table>
+        ) : null}
+      </Section>
+
+      <Section id="structure" n={num()} title={tr('কাঠামো', 'Structure')} together>
+        <table className="table"><tbody>
+          <tr><td>{tr('কলাম', 'Columns')}</td><td className="num">{column && column.stages.length > 1
+            ? column.stages.map((st) => tr(`${st.first + 1}–${st.first + st.floors} নম্বর তলা: ${mm(st.width)} × ${mm(st.depth)} মিমি`, `floors ${st.first + 1}–${st.first + st.floors}: ${mm(st.width)} × ${mm(st.depth)} mm`)).join('; ')
+            : tr(`প্রতি তলায় ${inputs.columnCount}টি, ${mm(inputs.columnWidth)} × ${mm(inputs.columnDepth)} মিমি`, `${inputs.columnCount} a floor, ${mm(inputs.columnWidth)} × ${mm(inputs.columnDepth)} mm`)}</td></tr>
+          <tr><td>{tr('বিম', 'Beams')}</td><td className="num">{tr(`প্রতি তলায় ${num1(inputs.beamLength, 1)} মিটার, ${mm(inputs.beamWidth)} × ${mm(inputs.beamDepth)} মিমি`, `${num1(inputs.beamLength, 1)} m a floor, ${mm(inputs.beamWidth)} × ${mm(inputs.beamDepth)} mm`)}</td></tr>
+          <tr><td>{tr('ছাদের স্ল্যাব', 'Slab')}</td><td className="num">{tr(`${mm(inputs.slabThickness)} মিমি পুরু`, `${mm(inputs.slabThickness)} mm thick`)}</td></tr>
+        </tbody></table>
+      </Section>
+
+      <Section id="quantities" n={num()} title={tr('কোন কাজে কত মালামাল', 'Quantities')}>
+        <MaterialsTable inputs={inputs} result={r} />
+        <p className="mt-1 text-xs text-muted">{tr(`${inputs.waste}% অপচয়সহ (রডে ${inputs.wasteSteel}%)। সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়, আর সব কাজ মিলে ঠিক মোট সারির সমান।`, `With ${inputs.waste}% waste (${inputs.wasteSteel}% on steel). Cement, bricks and steel are whole numbers, and the parts add up exactly to the total row.`)}</p>
+        <div data-section="rod-by-dia" className="mt-3 break-inside-avoid">
+          <h3 className="mb-1 font-semibold text-night">{tr('মাপ অনুযায়ী রড ও প্রধান মালামাল', 'Rod by size and the main materials')}</h3>
+          <table className="table">
+            <thead><tr><th>{tr('মালামাল', 'Material')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('টনে', 'In tonnes')}</th></tr></thead>
+            <tbody>
+              {rods.map((x) => <tr key={x.mm ?? 'other'}><td>{x.mm ? tr(`রড ${x.mm} মিমি`, `Rod ${x.mm} mm`) : tr('রড (মাপ দেওয়া নেই)', 'Rod (size not given)')}</td><td className="num">{tr(`${formatNumber(Math.round(x.kg))} কেজি`, `${formatNumber(Math.round(x.kg))} kg`)}</td><td className="num">{num1(x.kg / 1000, 2)}</td></tr>)}
+              <tr><td>{tr('সিমেন্ট', 'Cement')}</td><td className="num">{tr(`${formatNumber(Math.ceil(r.quantities.total.cement - 1e-9))} ব্যাগ`, `${formatNumber(Math.ceil(r.quantities.total.cement - 1e-9))} bags`)}</td><td /></tr>
+              <tr><td>{tr('বালি (সিলেট ও লোকাল)', 'Sand (Sylhet and local)')}</td><td className="num">{tr(`${cft(r.quantities.total.sand + r.quantities.total.local_sand)} ঘনফুট`, `${cft(r.quantities.total.sand + r.quantities.total.local_sand)} cft`)}</td><td /></tr>
+              <tr><td>{tr('পাথর কুচি', 'Stone chips')}</td><td className="num">{tr(`${cft(r.quantities.total.stone)} ঘনফুট`, `${cft(r.quantities.total.stone)} cft`)}</td><td /></tr>
+              <tr><td>{tr('ইট', 'Bricks')}</td><td className="num">{tr(`${formatNumber(Math.ceil(r.quantities.total.bricks - 1e-9))}টি`, formatNumber(Math.ceil(r.quantities.total.bricks - 1e-9)))}</td><td /></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 className="mt-3 mb-1 font-semibold text-night">{tr('রডের নকশা ও পাথর-খোয়া', 'Bar design, stone and brick chips')}</h3>
+        <BarDesignTables inputs={inputs} result={r} print />
+      </Section>
+
+      <Section id="boq" n={num()} title={tr('তলা অনুযায়ী মালামালের হিসাব', 'Bill of quantities, floor by floor')}>
+        <table className="table">
+          <thead><tr><th>{tr('অংশ', 'Part')}</th><th className="num">{tr('সিমেন্ট (ব্যাগ)', 'Cement (bags)')}</th><th className="num">{tr('বালি (ঘনফুট)', 'Sand (cft)')}</th><th className="num">{tr('পাথর কুচি (ঘনফুট)', 'Stone chips (cft)')}</th><th className="num">{tr('রড (কেজি)', 'Rod (kg)')}</th><th className="num">{tr('ইট', 'Bricks')}</th><th className="num">{tr('মালামালের দাম', 'Materials cost')}</th></tr></thead>
+          <tbody>{boq.map((x) => (
+            <tr key={x.id}><td>{t(x.name)}</td><td className="num">{formatNumber(Math.round(x.amounts.cement))}</td><td className="num">{cft(x.amounts.sand + x.amounts.local_sand)}</td><td className="num">{cft(x.amounts.stone)}</td><td className="num">{formatNumber(Math.round(x.amounts.steel))}</td><td className="num">{formatNumber(Math.round(x.amounts.bricks))}</td><td className="num">{money(x.cost)}</td></tr>
+          ))}</tbody>
+          <tfoot><tr><td>{tr('মোট', 'Total')}</td><td colSpan={5} /><td className="num">{money(boq.reduce((a, x) => a + x.cost, 0))}</td></tr></tfoot>
+        </table>
+        <p className="mt-1 text-xs text-muted">{tr('অপচয়সহ মালামাল, এস্টিমেটের দরে। শ্রমিক ও অন্যান্য কাজ খরচের অংশে। প্রতিটি তলায় সমান ভাগ ধরা (নিচতলায় পার্কিং থাকলে আসলে কম)।', 'Materials with waste, at the estimate’s rates. Labour and other work are in the cost section. Each floor takes an equal share (less on a parking ground floor in reality).')}</p>
+      </Section>
+
+      <Section id="cost" n={num()} title={tr('মালামাল ও খরচ', 'Materials and cost')}>
         <table className="table">
           <thead><tr><th>{tr('খাত', 'Item')}</th><th className="num">{tr('পরিমাণ', 'Quantity')}</th><th className="num">{tr('দর', 'Rate')}</th><th className="num">{tr('খরচ', 'Cost')}</th></tr></thead>
           <tbody>
@@ -219,31 +388,55 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         <OtherWorksTable result={r} />
         <p className="mt-1 text-xs text-muted">{tr('এই দরে শ্রমিকসহ পুরো কাজ ধরা, তাই শ্রমিকের হার এখানে আবার যোগ হয়নি।', 'These rates include the labour, so the labour percentage is not added to them.')}</p>
         <p className="mt-2 break-inside-avoid"><b>{tr('এই খরচে যা নেই', 'Not included in this cost')}:</b> {notIncluded(r, lang, source)}</p>
-      </Section>
-
-      <Section n={2 + o} title={tr('রডের নকশা ও পাথর-খোয়া', 'Bar design, stone and brick chips')}>
-        <BarDesignTables inputs={inputs} result={r} print />
-      </Section>
-
-      <Section n={3 + o} title={tr('কোন কাজে কত মালামাল', 'Materials for each part')}>
-        <MaterialsTable inputs={inputs} result={r} />
-        <p className="mt-1 text-xs text-muted">{tr(`${inputs.waste}% অপচয়সহ (রডে ${inputs.wasteSteel}%)। সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়, আর সব কাজ মিলে ঠিক মোট সারির সমান।`, `With ${inputs.waste}% waste (${inputs.wasteSteel}% on steel). Cement, bricks and steel are whole numbers, and the parts add up exactly to the total row.`)}</p>
+        {!p && (
+          <div className="mt-3 break-inside-avoid">
+            <h3 className="mb-1 font-semibold text-night">{tr('কোন খাতে কত খরচ', 'Where the money goes')}</h3>
+            <ul className="report-money grid grid-flow-col gap-x-8 gap-y-1" style={{ gridTemplateRows: `repeat(${Math.ceil((materialIds.length + 1 + (cost.pilingWork > 0 ? 1 : 0) + (cost.works.total > 0 ? 1 : 0)) / 2)}, auto)` }}>
+              {[...materialIds.map((id) => [MATERIALS[id].name[lang], cost.byMaterial[id]] as const),
+                [tr(`শ্রমিক ও অন্যান্য (${inputs.labourPct}%)`, `Labour and other (${inputs.labourPct}%)`), cost.labour] as const,
+                ...(cost.pilingWork > 0 ? [[tr('পাইলিং কাজ', 'Piling work'), cost.pilingWork] as const] : []),
+                ...(cost.works.total > 0 ? [[tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes'), cost.works.total] as const] : [])]
+                .sort((a, b) => b[1] - a[1]).map(([name, value], _, all) => {
+                  const pct = cost.total > 0 ? (value / cost.total) * 100 : 0;
+                  const bar = all[0][1] > 0 ? (value / all[0][1]) * 100 : 0;
+                  return (
+                    <li key={name} className="grid grid-cols-[8rem_1fr_5.5rem_2.25rem] items-center gap-2 text-[8pt] leading-tight">
+                      <span>{name}</span>
+                      <span className="h-2 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full bg-accent" style={{ width: `${bar}%` }} /></span>
+                      <span className="text-right tabular-nums">{wholeMoney(value)}</span>
+                      <span className="text-right text-muted tabular-nums">{Math.round(pct)}%</span>
+                    </li>
+                  );
+                })}
+            </ul>
+            <p className="mt-1.5 text-xs text-muted">{tr(`মালামালে ${inputs.waste}% (রডে ${inputs.wasteSteel}%) অপচয় ধরা আছে। পাইলের ${wholeMoney(cost.piles)} ওপরের খাতগুলোর ভেতরেই আছে।`, `Includes ${inputs.waste}% waste on materials (${inputs.wasteSteel}% on steel). The ${wholeMoney(cost.piles)} for the piles is inside the items above.`)}</p>
+          </div>
+        )}
+        {rates.length > 0 && (
+          <div className="mt-3 break-inside-avoid">
+            <h3 className="mb-1 font-semibold text-night">{tr('ব্যবহৃত দর ও তার তারিখ', 'Rates used and their dates')}</h3>
+            <table className="table">
+              <thead><tr><th>{tr('দর', 'Rate')}</th><th className="num">{tr('মান', 'Value')}</th><th className="num">{tr('তারিখ', 'Date')}</th></tr></thead>
+              <tbody>{rates.map((x) => <tr key={x.key}><td>{x.name}</td><td className="num">{inputs[x.key] === null || inputs[x.key] === undefined ? '—' : `${formatNumber(Number(inputs[x.key]))} ${x.unit}`}</td><td className="num">{x.date ? formatDate(x.date) : '—'}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
       </Section>
 
       {pl > 0 && (
-        <Section n={4 + o} title={tr('পাইলিংয়ের হিসাব', 'Piling estimate')}>
-          <PilingTables inputs={inputs} result={r} print />
+        <Section id="piling" n={num()} title={tr('পাইলিংয়ের হিসাব', 'Piling estimate')}>
+          <PilingTables inputs={inputs} result={r} print sptBoth={sptBoth} />
         </Section>
       )}
 
       {guide && (
-        <Section n={4 + o + pl} title={tr('মিস্ত্রির জন্য নির্দেশনা', 'Guide for the site')}>
+        <Section id="site-guide" n={num()} title={tr('মিস্ত্রির জন্য নির্দেশনা', 'Guide for the site')}>
           <SiteGuideList inputs={inputs} result={r} perPileKn={guide.perPileKn} fromReport={guide.fromReport} soil={guide.soil} print />
         </Section>
       )}
 
       <div className="grid grid-cols-2 items-start gap-5">
-        <Section n={5 + o + pl} title={tr('আয়তন (অপচয় ছাড়া)', 'Volumes (before waste)')} together>
+        <Section id="volumes" n={num()} title={tr('আয়তন (অপচয় ছাড়া)', 'Volumes (before waste)')} together>
           <table className="table">
             <tbody>
               {elementIds.map((id) => <tr key={id}><td>{ELEMENTS[id][lang]}</td><td className="num">{formatNumber(r.volumes.concrete[id])} {m3}</td></tr>)}
@@ -259,7 +452,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
             `Columns are ${formatNumber(r.volumes.concrete.column + removed.column)} m³ by their sizes; ${formatNumber(removed.column)} m³ of that is inside the slabs and counted there. ${formatNumber(removed.beam)} m³ of the beams is counted in the slabs too. Walls are ${formatNumber(r.volumes.wall + removed.wall)} m³ in all, less ${formatNumber(removed.openings)} m³ for doors and windows and ${formatNumber(removed.wall - removed.openings)} m³ for slabs and beams.`,
           )}</p>
         </Section>
-        <Section n={6 + o + pl} title={tr('কাজের দিন', 'Working days')} together>
+        <Section id="working-days" n={num()} title={tr('কাজের দিন', 'Working days')} together>
           <table className="table">
             <thead><tr><th>{tr('কাজ', 'Task')}</th><th className="num">{tr('দিন', 'Days')}</th><th className="num">{tr('জনবল', 'Crew')}</th><th className="num">{tr('জন-দিন', 'Person-days')}</th></tr></thead>
             <tbody>{r.labour.rows.map((x) => <tr key={x.task}><td>{TASKS[x.task][lang]}</td><td className="num">{x.days}</td><td className="num">{x.crew}</td><td className="num">{formatNumber(x.personDays)}</td></tr>)}</tbody>
@@ -270,42 +463,51 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         </Section>
       </div>
 
-      {!p && (
-      <Section n={7 + pl} title={tr('কোন খাতে কত খরচ', 'Where the money goes')} together>
-        <ul className="report-money grid grid-flow-col gap-x-8 gap-y-1" style={{ gridTemplateRows: `repeat(${Math.ceil((materialIds.length + 1 + (cost.pilingWork > 0 ? 1 : 0) + (cost.works.total > 0 ? 1 : 0)) / 2)}, auto)` }}>
-          {[...materialIds.map((id) => [MATERIALS[id].name[lang], cost.byMaterial[id]] as const),
-            [tr(`শ্রমিক ও অন্যান্য (${inputs.labourPct}%)`, `Labour and other (${inputs.labourPct}%)`), cost.labour] as const,
-            ...(cost.pilingWork > 0 ? [[tr('পাইলিং কাজ', 'Piling work'), cost.pilingWork] as const] : []),
-            ...(cost.works.total > 0 ? [[tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes'), cost.works.total] as const] : [])]
-            .sort((a, b) => b[1] - a[1]).map(([name, value], _, all) => {
-              const pct = cost.total > 0 ? (value / cost.total) * 100 : 0;
-              const bar = all[0][1] > 0 ? (value / all[0][1]) * 100 : 0;
-              return (
-                <li key={name} className="grid grid-cols-[8rem_1fr_5.5rem_2.25rem] items-center gap-2 text-[8pt] leading-tight">
-                  <span>{name}</span>
-                  <span className="h-2 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full bg-accent" style={{ width: `${bar}%` }} /></span>
-                  <span className="text-right tabular-nums">{wholeMoney(value)}</span>
-                  <span className="text-right text-muted tabular-nums">{Math.round(pct)}%</span>
-                </li>
-              );
-            })}
-        </ul>
-        <p className="mt-1.5 text-xs text-muted">{tr(`মালামালে ${inputs.waste}% (রডে ${inputs.wasteSteel}%) অপচয় ধরা আছে। পাইলের ${wholeMoney(cost.piles)} ওপরের খাতগুলোর ভেতরেই আছে।`, `Includes ${inputs.waste}% waste on materials (${inputs.wasteSteel}% on steel). The ${wholeMoney(cost.piles)} for the piles is inside the items above.`)}</p>
+      <Section id="timeline" n={num()} title={tr('কাজের ধাপ ও সময়', 'Timeline')} together>
+        <table className="table">
+          <thead><tr><th>{tr('ধাপ', 'Phase')}</th><th className="num">{tr('কর্মদিবস', 'Working days')}</th><th className="num">{tr('মাস (প্রায়)', 'Months (about)')}</th></tr></thead>
+          <tbody>{phases.map((x) => <tr key={x.id} data-days={x.days}><td>{t(PHASE_NAMES[x.id])}</td><td className="num">{formatNumber(x.days)}</td><td className="num">{num1(x.months, 1)}</td></tr>)}</tbody>
+          <tfoot><tr><td>{tr('শুরু থেকে শেষ', 'Start to finish')}</td><td className="num">{formatNumber(r.labour.elapsedDays)}</td><td className="num">{num1(monthsOf(r.labour.elapsedDays), 1)}</td></tr></tfoot>
+        </table>
+        <p className="mt-1 text-xs text-muted">{tr(
+          `ধাপগুলো যোগ করলে শুরু থেকে শেষের ${r.labour.elapsedDays} কর্মদিবস (সাপ্তাহিক ছুটিসহ প্রায় ${workingToCalendarDays(r.labour.elapsedDays)} দিন)। কাঠামোর পরের কাজগুলো তলা ধরে ধরে একসাথে চলে; পানি, স্যানিটারি ও বিদ্যুতের কাজ প্লাস্টার ও টাইলসের পাশাপাশি। ঠিকাদারের সাথে মিলিয়ে নিন।`,
+          `The phases add up to the ${r.labour.elapsedDays} working days from start to finish (about ${workingToCalendarDays(r.labour.elapsedDays)} days with weekly days off). The work after the frame goes on floor by floor at the same time; plumbing and electrical work runs alongside the plaster and tiles. Check it with the contractor.`,
+        )}</p>
       </Section>
-      )}
 
-      <Section n={8 + pl} title={tr('যাচাইয়ের হিসাব', 'How this was checked')}>
+      <Section id="payment" n={num()} title={tr('কখন কত টাকা লাগবে', 'Payment schedule')} together>
+        <table className="table">
+          <thead><tr><th>{tr('ধাপ', 'Phase')}</th><th className="num">{tr('মালামাল', 'Materials')}</th><th className="num">{tr('শ্রমিক ও অন্যান্য কাজ', 'Labour and other work')}</th><th className="num">{tr('মোট', 'Total')}</th><th className="num">%</th></tr></thead>
+          <tbody>{payments.map((x) => <tr key={x.id} data-payment={x.total}><td>{t(PHASE_NAMES[x.id])}</td><td className="num">{money(x.materials)}</td><td className="num">{money(x.other)}</td><td className="num">{money(x.total)}</td><td className="num">{num1(x.pct, 1)}</td></tr>)}</tbody>
+          <tfoot><tr><td>{tr('মোট', 'Total')}</td><td /><td /><td className="num" data-payment-total={Math.round(cost.total)}>{money(cost.total)}</td><td className="num">100</td></tr></tfoot>
+        </table>
+        <p className="mt-1 text-xs text-muted">{tr('টাকা যে ক্রমে লাগবে, সেই ক্রমে। প্রতিটি ধাপে তার মালামাল, শ্রমিক ও অন্যান্য কাজ। চুক্তি অনুযায়ী আসল কিস্তি আলাদা হতে পারে।', 'In the order the money is needed. Each phase has its materials, labour and other work. The real instalments follow the contract and can differ.')}</p>
+      </Section>
+
+      <Section id="owner-guide" n={num()} title={tr('মালিকের জন্য নির্দেশিকা', 'Owner’s guide')}>
+        <p className="text-xs text-muted">{tr('সাধারণ পরামর্শ, প্রকৌশলীর সাথে মিলিয়ে নিন। কোনো নিশ্চয়তা নয়।', 'General advice, to be checked with the engineer. Nothing here is a promise.')}</p>
+        <h3 className="mt-2 mb-1 font-semibold text-night">{tr('কাজের ক্রম', 'Order of work')}</h3>
+        <ol className="list-decimal space-y-0.5 ps-5">{owner.order.map((x) => <li key={x.step.en}>{t(x.step)}{x.days !== null ? tr(` প্রায় ${x.days} কর্মদিবস।`, ` About ${x.days} working days.`) : ''}</li>)}</ol>
+        <h3 className="mt-2 mb-1 font-semibold text-night">{tr('প্রতিটি ধাপে যা যাচাই করবেন', 'Checks at each stage')}</h3>
+        <ul className="list-disc space-y-0.5 ps-5">{owner.checks.map((x) => <li key={x.en}>{t(x)}</li>)}</ul>
+        <h3 className="mt-2 mb-1 font-semibold text-night">{tr('সাধারণ ভুল', 'Common mistakes')}</h3>
+        <ul className="list-disc space-y-0.5 ps-5">{owner.mistakes.map((x) => <li key={x.en}>{t(x)}</li>)}</ul>
+        <h3 className="mt-2 mb-1 font-semibold text-night">{tr('খরচ কমানোর উপায় (সুবিধা-অসুবিধাসহ)', 'Ways to save, with their trade-offs')}</h3>
+        <ul className="list-disc space-y-0.5 ps-5">{owner.savings.map((x) => <li key={x.en}>{t(x)}</li>)}</ul>
+      </Section>
+
+      <Section id="checks" n={num()} title={tr('যাচাইয়ের হিসাব', 'How this was checked')}>
         <dl className="grid grid-cols-3 gap-x-5 gap-y-2">
           {checks.map(([name, value]) => <div key={name}><dt className="text-muted">{name}</dt><dd className="font-semibold">{value}</dd></div>)}
         </dl>
         <p className="mt-2 text-xs text-muted">{tr(
-          `কংক্রিট প্রতি ঘনমিটারে 24 ও দেয়াল 18 কিলোনিউটন (অনুমান), সিঁড়ি, লিফটের দেয়াল ও প্যারাপেটসহ; নিচতলার মেঝে মাটিতে বসে, তাই বাদ। মানুষ ও আসবাব ${inputs.liveLoad} এবং ফিনিশিং ${inputs.finishLoad} কিলোনিউটন/বর্গমিটার (অনুমান)। পানির ট্যাংক, বাতাস ও ভূমিকম্পের লোড নেই, তাই আসল লোড আরও বেশি হবে।`,
-          `Concrete is taken as 24 kN/m³ and walls as 18 kN/m³ (assumed), with the stairs, lift walls and parapet; the ground-floor slab sits on the ground, so it is left out. ${inputs.liveLoad} kN/m² for people and furniture and ${inputs.finishLoad} kN/m² for finishes (assumed). Water tanks, wind and earthquakes are not included, so the real load is higher.`,
+          `কংক্রিট প্রতি ঘনমিটারে ${LOADS.concrete} ও দেয়াল ${LOADS.brick} কিলোনিউটন (জাতীয় বিল্ডিং কোড ২০২০), সিঁড়ি, লিফটের দেয়াল ও প্যারাপেটসহ; নিচতলার মেঝে মাটিতে বসে, তাই বাদ। মানুষ ও আসবাব ${inputs.liveLoad}, ছাদে ${LOADS.liveRoof} এবং ফিনিশিং ${inputs.finishLoad} কিলোনিউটন/বর্গমিটার। ফাউন্ডেশনে ছাদের পানির ট্যাংকও ধরা; বাতাস ও ভূমিকম্প নেই, তাই আসল লোড আরও বেশি হতে পারে।`,
+          `Concrete is taken as ${LOADS.concrete} kN/m³ and walls as ${LOADS.brick} kN/m³ (BNBC 2020), with the stairs, lift walls and parapet; the ground-floor slab sits on the ground, so it is left out. ${inputs.liveLoad} kN/m² for people and furniture, ${LOADS.liveRoof} kN/m² on the roof and ${inputs.finishLoad} kN/m² for finishes. The foundation also carries the roof water tank; wind and earthquakes are not included here, so the real load can be higher.`,
         )}</p>
         {part === 'building' && <div className="mt-3 break-inside-avoid"><h3 className="mb-1 font-semibold text-night">{tr('সাধারণ সীমার সাথে মিলিয়ে দেখা', 'Against the usual ranges')}</h3><SelfCheckTable inputs={inputs} result={r} print /></div>}
       </Section>
 
-      <Section n={9 + pl} title={tr('ব্যবহৃত মান', 'Values used')}>
+      <Section id="values" n={num()} title={tr('ব্যবহৃত মান', 'Values used')}>
         <div className="report-values columns-3 gap-4">
           {SECTIONS.map((s) => (
             <div key={s.id} className="mb-2">
@@ -324,12 +526,24 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         </div>
       </Section>
 
+      <Section id="disclaimer" n={num()} title={tr('সতর্কতা', 'Disclaimer')} together>
+        <ul className="list-disc space-y-0.5 ps-5">
+          <li>{tr('এটি আনুমানিক হিসাব, কাঠামোর নকশা নয়।', 'This is a rough estimate, not a structural design.')}</li>
+          <li>{tr('লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলীকে নকশা করে সই করতে হবে।', 'A licensed structural engineer must design and sign the building.')}</li>
+          <li>{tr('কাজ শুরুর আগে রাজউক বা স্থানীয় কর্তৃপক্ষের অনুমোদন লাগবে।', 'RAJUK or the local authority must approve it before work starts.')}</li>
+          <li>{tr('দাম বদলায়।', 'Prices change.')}</li>
+          <li>{tr('আসল পরিমাণ ১০–১৫% কম-বেশি হতে পারে।', 'Quantities can differ by 10–15%.')}</li>
+        </ul>
+      </Section>
+
+      <section data-section="signatures">
       <div className="mt-5 grid break-inside-avoid grid-cols-2 gap-10">
         {[[tr('যিনি তৈরি করেছেন', 'Prepared by'), tr('নাম, সই ও তারিখ', 'Name, signature and date')],
           [tr('কাঠামো প্রকৌশলীর যাচাই', 'Checked by the structural engineer'), tr('নাম, লাইসেন্স নম্বর, সই ও তারিখ', 'Name, licence number, signature and date')]].map(([who, what]) => (
             <div key={who} className="rounded-lg border border-line px-4 pt-3 pb-2"><p className="font-semibold text-night">{who}</p><div className="mt-9 border-t border-dashed border-muted pt-1 text-xs text-muted">{what}</div></div>
         ))}
       </div>
+      </section>
     </article>
   );
 }

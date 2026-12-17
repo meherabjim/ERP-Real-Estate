@@ -9,7 +9,9 @@ import {
   bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, STRIP, syncDepths, wallFromRooms, type CostPart, type Inputs, type PartOptions,
 } from '../estimator/calc';
 import { FOOTING } from '../estimator/piling';
-import { bearingAt, footingDepths, reportPileChoices, soilFlags } from '../soil/design';
+import { bearingAt, bearingLayer, designWater, footingDepths, rawSptNote, reportPileChoices, settlementWarning, soilFlags } from '../soil/design';
+import { assumedCapacityKn } from '../estimator/assumedSoil';
+import { footingDepthOf } from '../estimator/piling';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
 import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, shownField, unitName, type InputField } from '../estimator/fields';
 import { checkInputs, coverageText, farText, landText, parseInputs, plotMisfitText, same, type DefaultRow } from '../estimator/inputs';
@@ -173,7 +175,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The best piles from the soil report for the foundation's floors, in case piles are chosen. Without a report (or
   // with one that has no pile values) chooseFoundation uses piles on the assumed soil friction instead.
   const pilePlan = useMemo(() => {
-    if (foundationFloors === 0 || useDesign || !soil || !plan.data) return null;
+    if (useDesign || !soil || !plan.data) return null;
     return planFromReport(forFoundation(fitted), plan.data);
   }, [soil, plan.data, fitted, foundationFloors, useDesign]);
   // The report's SPT readings near footing level: the bearing capacity for footings, and soft ground that needs piles.
@@ -226,6 +228,21 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     boreholes: summary.boreholes as unknown as GuideSoil['boreholes'], groundwater: summary.groundwater,
     lowestBorehole: capacity?.lowest_borehole, fs: capacity?.fs_used ? Math.max(capacity.fs_used, capacity.fs_stated ?? 0) : null,
   } : null;
+  // Footings and rafts: whether the soil under them may settle too much (BNBC 2020 limits), and a report with only the
+  // field SPT N. Warnings only; shown with the report's other warnings and printed.
+  const caps = result.quantities.foundation.caps;
+  const settlement = useMemo(() => {
+    const doc = soilDoc.data?.doc;
+    if (!doc || !caps?.footing || !caps.groups.length) return null;
+    const width = Math.max(...caps.groups.map((g) => Math.min(g.a, g.b)));
+    return settlementWarning(doc, footingDepthOf(inputs), width);
+  }, [soilDoc.data, caps, inputs]);
+  const rawN = useMemo(() => (soilDoc.data?.doc ? rawSptNote(soilDoc.data.doc) : null), [soilDoc.data]);
+  const extraSoil: [string, string][] = [...(settlement ? [settlement] : []), ...(rawN ? [rawN] : [])];
+  // One pile's value from SPT readings by the usual method and by BNBC 2020 (the lower is used).
+  const sptBoth = capacity?.from_spt && capacity.spt_usual_kn != null && capacity.spt_bnbc_kn != null
+    ? { usual: capacity.spt_usual_kn, bnbc: capacity.spt_bnbc_kn }
+    : source === 'assumedPiles' ? (() => { const a = assumedCapacityKn(inputs.pileDia, inputs.pileLength, Number(inputs.pileFriction ?? 6)); return a && { usual: a.usual, bnbc: a.bnbc }; })() : null;
   const designMatches = design !== null && inputs.pileCount === design.pile_count && inputs.pileType === design.pile_type
     && Math.abs(inputs.pileDia - design.diameter_m) < 0.001 && Math.abs(inputs.pileLength - design.length_m) < 0.01;
   const chooseSoil = (id: string) => setDraft((d) => ({ ...d, soil: id }));
@@ -365,7 +382,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <>
     <EstimateReport
       title={printedPart === 'building' ? (part === 'start' ? `${tr(PART_NAMES.start[0], PART_NAMES.start[1])} · ${shownTitle}` : shownTitle) : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} valid={valid} inputs={inputs} result={result}
-      capacity={capacity} part={printedPart} built={built} partOptions={partOptions} roomPlan={roomPlan} soilWarnings={flags.map((f) => f.text)}
+      capacity={capacity} part={printedPart} built={built} partOptions={partOptions} roomPlan={roomPlan} soilWarnings={[...flags.map((f) => [f.text[0], f.text[1]] as [string, string]), ...extraSoil]}
+      address={linkedProject ? typed(lang === 'en' ? linkedProject.location_en || linkedProject.location : linkedProject.location) : ''}
+      soilInfo={soil && soilDoc.data?.doc ? {
+        boreholes: soilDoc.data.doc.boreholes.length, water: designWater(soilDoc.data.doc)?.depth ?? null,
+        bearingTop: bearingLayer(soilDoc.data.doc)?.top ?? null, weakest: capacity?.lowest_borehole ?? shallow?.borehole ?? null,
+      } : null}
+      why={[choice.why.bn, choice.why.en]}
+      rates={rates.map((x) => ({ key: x.key, name: x.name, unit: x.unit, date: x.date }))}
       guide={{ perPileKn: useDesign ? null : perPileKn, fromReport: source === 'report', soil: soilFacts, loadTest: useDesign ? null : loadTest, sizeWhy: useDesign || !planned?.tooMany ? null : pileSizeWhy(planned.tooMany, planned.patch) }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
       soil={linkedReport ? `${tr('মাটির রিপোর্ট', 'Soil report')} ${linkedReport.ref_no}` : soil ? tr('যুক্ত মাটির রিপোর্টটি দেখা যাচ্ছে না', 'The linked soil report is not available') : ''}
@@ -480,6 +504,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                     </Notice>
                   )}
                   {flags.map((f) => <Notice key={f.id} tone={f.level === 'serious' ? 'bad' : 'warn'} className="mt-4">{tr(f.text[0], f.text[1])}</Notice>)}
+                  {extraSoil.map((w) => <Notice key={w[1]} tone="warn" className="mt-4">{tr(w[0], w[1])}</Notice>)}
                   {design && (
                     <Notice tone={useDesign && designMatches ? 'good' : 'warn'} className="mt-4">
                       {tr(`প্রকল্পের কাঠামোর নকশা (6 নম্বর ধাপে সই করা): ${design.pile_count}টি ${design.pile_type === 'bored' ? 'বোরড' : 'প্রিকাস্ট'} পাইল, ব্যাস ${design.diameter_m} মিটার, দৈর্ঘ্য ${design.length_m} মিটার। লোড টেস্ট ${design.load_test === 'required' ? 'লাগবে' : 'লাগবে না'}।`,
@@ -488,7 +513,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                       {!useDesign && ' ' + (foundationFloors === 0
                         ? (source === 'footing' ? tr('ফাউন্ডেশন 0 তলার জন্য দেওয়া হয়েছে, তাই এই পাইলের নকশা ব্যবহার হচ্ছে না; ফুটিং ধরা হয়েছে।', 'The foundation is set for 0 floors, so this pile design is not used; footings are counted instead.')
                           : source === 'raft' ? tr('ফাউন্ডেশন 0 তলার জন্য দেওয়া হয়েছে, তাই এই পাইলের নকশা ব্যবহার হচ্ছে না; র‍্যাফট ধরা হয়েছে।', 'The foundation is set for 0 floors, so this pile design is not used; a raft is counted instead.')
-                          : tr('ফাউন্ডেশন 0 তলার জন্য দেওয়া হয়েছে, তাই এই পাইলের নকশা ব্যবহার হচ্ছে না; কোনো ফাউন্ডেশন ধরা যায়নি।', 'The foundation is set for 0 floors, so this pile design is not used; no foundation could be counted.'))
+                          : source === 'none' ? tr('ফাউন্ডেশন 0 তলার জন্য দেওয়া হয়েছে, তাই এই পাইলের নকশা ব্যবহার হচ্ছে না; কোনো ফাউন্ডেশন ধরা যায়নি।', 'The foundation is set for 0 floors, so this pile design is not used; no foundation could be counted.')
+                          : tr('ফাউন্ডেশন 0 তলার জন্য দেওয়া হয়েছে, তাই এই পাইলের নকশা ব্যবহার হচ্ছে না; ফুটিং বা র‍্যাফট ধরে না, তাই এখনকার তলার জন্য পাইল আবার হিসাব করা হয়েছে।', 'The foundation is set for 0 floors, so this pile design is not used; footings and a raft will not do, so piles are worked out again for the floors built now.'))
                         : tr(`নকশাটি ${design.floors} তলার জন্য সই করা, কিন্তু ফাউন্ডেশন এখন ${foundationFloors} তলার জন্য। তাই পাইল আবার হিসাব করা হয়েছে; প্রকৌশলীকে দিয়ে নকশা ঠিক করিয়ে নিন।`,
                           `The design was signed for ${design.floors} floors, but the foundation is now for ${foundationFloors}. So the piles are worked out again; ask the engineer to revise the design.`))}
                       {useDesign && !designMatches && (
@@ -518,7 +544,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                 <Notice className="mt-4">{foundationFloors === 0
                   ? (source === 'footing' ? tr(`ফাউন্ডেশন 0 তলার জন্য: পাইল নেই, কলামের নিচে ফুটিং ধরা হয়েছে। এখন ${inputs.floors} তলা।`, `Foundation for 0 floors: no piles, footings under the columns. ${inputs.floors} floors built now.`)
                     : source === 'raft' ? tr(`ফাউন্ডেশন 0 তলার জন্য: পাইল নেই, পুরো ভবনের নিচে র‍্যাফট ধরা হয়েছে। এখন ${inputs.floors} তলা।`, `Foundation for 0 floors: no piles, a raft under the whole building. ${inputs.floors} floors built now.`)
-                    : tr(`ফাউন্ডেশন 0 তলার জন্য: পাইল নেই, আর এই মাটিতে ফুটিং বা র‍্যাফটও ধরে না। এখন ${inputs.floors} তলা।`, `Foundation for 0 floors: no piles, and on this soil neither footings nor a raft will do. ${inputs.floors} floors built now.`))
+                    : source === 'none' ? tr(`ফাউন্ডেশন 0 তলার জন্য: এই মাটিতে ফুটিং, র‍্যাফট বা পাইল কোনোটাই ধরে না। এখন ${inputs.floors} তলা।`, `Foundation for 0 floors: on this soil neither footings, a raft nor piles will do. ${inputs.floors} floors built now.`)
+                    : tr(`ফাউন্ডেশন 0 তলার জন্য: এই মাটিতে ফুটিং বা র‍্যাফট ধরে না, তাই এখনকার ${inputs.floors} তলার ভারে পাইল ধরা হয়েছে।`, `Foundation for 0 floors: on this soil neither footings nor a raft will do, so piles are counted for the ${inputs.floors} floors built now.`))
                   : tr(`ফাউন্ডেশন ${foundationFloors} তলার জন্য; এখন ${inputs.floors} তলা। পাইল ও পাইল ক্যাপ ${foundationFloors} তলার ভারে, কলাম ও বাকি সব ${inputs.floors} তলার হিসাবে।`,
                     `Foundation designed for ${foundationFloors} floors; ${inputs.floors} built now. Piles and pile caps carry ${foundationFloors} floors; columns and everything else are for ${inputs.floors}.`)}</Notice>
               )}
@@ -567,7 +594,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
 
       <PreliminaryDesign inputs={inputs} result={result} perPileKn={useDesign ? null : perPileKn} source={source} report={Boolean(soil)} />
 
-      <PilingEstimate inputs={inputs} result={result} />
+      <PilingEstimate inputs={inputs} result={result} sptBoth={sptBoth} />
 
       <SiteGuide inputs={inputs} result={result} perPileKn={useDesign ? null : perPileKn} fromReport={source === 'report'} soil={soilFacts} />
 

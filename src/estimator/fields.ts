@@ -6,6 +6,8 @@
  *
  * tag: 'example' = example market rate, 'assumed' = no verified source
  */
+import { LOADS } from './loads';
+
 export type Text = { bn: string; en: string };
 export type InputValue = number | string | boolean | number[] | null;
 export type Source = 'engineer' | 'architect' | 'soilCompany' | 'contractor' | 'admin';
@@ -242,10 +244,12 @@ export const SECTIONS: Section[] = [
         { type: 'select', noConfirm: true, options: CHOICE }),
       f('withRoofStair', false, 0, 0, '', 'architect', ['ছাদে ওঠার সিঁড়ি ধরুন', 'Include a stair to the roof'],
         ['সবচেয়ে ওপরের তলা থেকে ছাদে ওঠার একটি সিঁড়ি (মমটি ঘর আলাদা ধরা হয় না)।', 'One flight from the top floor up to the roof (the stair room on the roof is not counted).'], { type: 'checkbox', noConfirm: true }),
-      f('liveLoad', 2, 0, 20, 'kN/m²', 'engineer', ['মানুষ ও আসবাবের লোড', 'Live load'],
-        ['প্রতি বর্গমিটার মেঝেতে মানুষ ও আসবাবের ভার। আবাসিক ভবনের জন্য 2 ধরা হয়েছে (অনুমান), প্রকৌশলীর সাথে মিলিয়ে নিন।', 'People and furniture on each m² of floor. 2 is assumed for homes, so check it with the engineer.'], ASSUMED),
-      f('finishLoad', 1, 0, 10, 'kN/m²', 'engineer', ['ফিনিশিংয়ের লোড', 'Finishes load'],
-        ['টাইলস ও মেঝের ফিনিশিংয়ের ভার। 1 ধরা হয়েছে (অনুমান), প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Weight of tiles and floor finishes. 1 is assumed, so check it with the engineer.'], ASSUMED),
+      // BNBC 2020 Part 6, Section 2.3: 2.0 kN/m² for homes (loads.ts) [VERIFY with the engineer].
+      f('liveLoad', LOADS.live, 0, 20, 'kN/m²', 'engineer', ['মানুষ ও আসবাবের লোড', 'Live load'],
+        ['প্রতি বর্গমিটার মেঝেতে মানুষ ও আসবাবের ভার। আবাসিক ভবনের জন্য জাতীয় বিল্ডিং কোড (২০২০) অনুযায়ী 2 ধরা হয়েছে, প্রকৌশলীর সাথে মিলিয়ে নিন।', 'People and furniture on each m² of floor. 2 is used for homes, as in the national building code (2020), so check it with the engineer.'], ASSUMED),
+      // BNBC 2020 Part 6, Section 2.2: 1.5 kN/m² of floor finish (loads.ts) [VERIFY with the engineer].
+      f('finishLoad', LOADS.finish, 0, 10, 'kN/m²', 'engineer', ['ফিনিশিংয়ের লোড', 'Finishes load'],
+        ['টাইলস ও মেঝের ফিনিশিংয়ের ভার। জাতীয় বিল্ডিং কোড (২০২০) অনুযায়ী 1.5 ধরা হয়েছে, প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Weight of tiles and floor finishes. 1.5 is used, as in the national building code (2020), so check it with the engineer.'], ASSUMED),
     ],
   },
   {

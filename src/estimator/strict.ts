@@ -4,11 +4,18 @@
  */
 import type { Backend } from '../backend/types';
 import { bricksPerM3, DRY_MORTAR, type Inputs, type Result } from './calc';
+import { LOADS } from './loads';
 
 /** What the database function pile_capacity() returns. Forces are in kN. */
 export interface Capacity {
   /** True when at least one borehole's value was worked out from its SPT readings. */
   from_spt?: boolean;
+  /**
+   * With a value from SPT readings, the weakest borehole's value by the usual method and by BNBC 2020 (Part 6, Chapter
+   * 3); the lower is the one used (design_kn) [VERIFY with the engineer].
+   */
+  spt_usual_kn?: number | null;
+  spt_bnbc_kn?: number | null;
   complete: boolean;
   boreholes: number;
   missing: string[];
@@ -37,24 +44,32 @@ export const loadCapacities = (b: Backend, report: string, pileType: string, siz
     p_report: report, p_pile_type: pileType, p_sizes: JSON.stringify(sizes.map((s) => ({ diameter: s.pileDia, length: s.pileLength }))),
   });
 
-/** Unit weights in kN/m3, used only for a lower limit on the building's own weight. Assumed values. */
-const CONCRETE = 24;
-const BRICKWORK = 18;
-
 /**
- * Weight of only the concrete and brickwork in this estimate, without piles. The real load is
- * higher, because people, furniture, finishes, water and wind or earthquake forces are not included.
+ * Weight of only the concrete and brickwork in this estimate, without piles, at the unit weights of LOADS (BNBC 2020
+ * Part 6, Section 2.2) [VERIFY with the engineer]. The real load is higher, because people, furniture, finishes, water
+ * and wind or earthquake forces are not included.
  */
 export const ownWeight = (r: Result) =>
   // The ground-floor slab lies on the ground, so it does not load the piles.
-  (r.volumes.concreteTotal - r.volumes.concrete.pile - r.volumes.concrete.groundSlab) * CONCRETE
-  + (r.volumes.wall + r.volumes.parapet) * BRICKWORK;
+  (r.volumes.concreteTotal - r.volumes.concrete.pile - r.volumes.concrete.groundSlab) * LOADS.concrete
+  + (r.volumes.wall + r.volumes.parapet) * LOADS.brick;
+
+/** The floor finishes on every floor, kN: a dead load (finishLoad, BNBC 2020 Part 6, Section 2.2) [VERIFY]. */
+export const finishWeight = (i: Inputs, r: Result) => (Number(i.finishLoad) || 0) * r.volumes.area.m2;
 
 /**
- * Assumed load from people, furniture and finishes, on every floor. The real load is still higher,
- * because water tanks, stairs, lifts, wind and earthquakes are not included.
+ * The live load, kN: people and furniture on every floor (liveLoad, BNBC 2020 Part 6, Section 2.3, 2.0 kN/m² for homes)
+ * and people on the flat roof (LOADS.liveRoof over the building's footprint) [VERIFY with the engineer].
+ * Checked 2026-12-18: area.m2 is the floors times one floor's built area (calc.ts calculateAreas), with no roof in it,
+ * so the roof is not already in the floors' live load and its 1.5 kN/m² over the footprint is added once, here.
  */
-export const floorLoad = (i: Inputs, r: Result) => ((i.liveLoad ?? 0) + (i.finishLoad ?? 0)) * r.volumes.area.m2;
+export const liveWeight = (i: Inputs, r: Result) => (Number(i.liveLoad) || 0) * r.volumes.area.m2 + LOADS.liveRoof * (r.volumes.footprint || 0);
+
+/**
+ * Assumed load from people, furniture and finishes: the finishes (dead) and the live load. The real load is still
+ * higher, because water tanks, stairs, lifts, wind and earthquakes are not included.
+ */
+export const floorLoad = (i: Inputs, r: Result) => finishWeight(i, r) + liveWeight(i, r);
 
 /**
  * Bricks and mortar in 1 m3 of wall cannot fill more than 1 m3. The mortar ratio is for dry mortar,

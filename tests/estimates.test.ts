@@ -157,11 +157,14 @@ describe('calculations', () => {
     const off = preliminaryDesign({ ...i, withQuakePiles: false }, r, 400, i.pileDia).piles!;
     const on = preliminaryDesign(i, r, 400, i.pileDia).piles!;
     // The group of 4 loses a fifth on clay, so the edge needs 4 piles for its gravity load alone, and the push fits too.
+    // 2026-12-18 BNBC loads: the 4 piles still carry the gravity load, but no longer the push as well: the heavier
+    // building (finishes, the roof's live load) sways with more force, so each edge column takes a 5th pile.
     expect(off.perColumn.edge).toBe(4);
-    expect(on.perColumn.edge).toBe(4);
-    expect(on.perColumn.corner).toBe(off.perColumn.corner);
-    expect(on.quake).toBe(0);
-    expect(on.total).toBe(off.total);
+    expect(on.perColumn.edge).toBe(5);
+    // 2026-12-18 BNBC loads: the corners take a 3rd pile for the push too.
+    expect([off.perColumn.corner, on.perColumn.corner]).toEqual([2, 3]);
+    expect(on.quake).toBeGreaterThan(0);
+    expect(on.total).toBe(off.total + on.quake);
     // The same building on sand needs earthquake piles: clay asks for more piles before the push.
     const sand = preliminaryDesign({ ...i, pileClayShare: 0, withQuakePiles: false }, r, 400, i.pileDia).piles!;
     expect(off.total).toBeGreaterThan(sand.total);

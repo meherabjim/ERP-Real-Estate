@@ -66,7 +66,11 @@ function Part({ title, children, print }: { title: string; children: ReactNode; 
 const capShare = (groups: { a: number; b: number; caps: number }[], footprintM2: number) =>
   footprintM2 > 0 ? groups.reduce((sum, g) => sum + g.a * g.b * g.caps, 0) / footprintM2 : 0;
 
-export function PilingTables({ inputs: i, result: r, print = false }: { inputs: Inputs; result: Result; print?: boolean }) {
+/**
+ * `sptBoth`: with a pile value from SPT readings (a report without a table, or the assumed soil), the value of one pile
+ * by the usual method and by BNBC 2020; the lower is used (assumedSoil.ts sptBoth, app.spt_capacity_kn).
+ */
+export function PilingTables({ inputs: i, result: r, print = false, sptBoth = null }: { inputs: Inputs; result: Result; print?: boolean; sptBoth?: { usual: number; bnbc: number } | null }) {
   const { tr, lang } = useApp();
   const f = r.quantities.foundation;
   const p = f.pile;
@@ -87,6 +91,10 @@ export function PilingTables({ inputs: i, result: r, print = false }: { inputs: 
         `${formatNumber(p.count)}টি ${bored ? 'বোরড' : 'প্রিকাস্ট'} পাইল, ${mmText(p.width)} মিমি ${p.shape === 'square' ? 'চারকোনা' : 'ব্যাস'}, প্রতিটি ${n(p.length, 1)} মিটার লম্বা।`,
         `${formatNumber(p.count)} ${bored ? 'bored' : 'precast'} piles, ${mmText(p.width)} mm ${p.shape === 'square' ? 'square' : 'diameter'}, each ${n(p.length, 1)} m long.`,
       )}</p>
+      {sptBoth && <p className={note}>{tr(
+        `মাটির এসপিটি থেকে একটি পাইলের মান: সাধারণ পদ্ধতিতে ${n(sptBoth.usual, 0)} কিলোনিউটন, জাতীয় বিল্ডিং কোড ২০২০-এর কাদা ও পলির মানে ${n(sptBoth.bnbc, 0)} কিলোনিউটন। কমটি, ${n(Math.min(sptBoth.usual, sptBoth.bnbc), 0)} কিলোনিউটন, নেওয়া হয়েছে; নিরাপত্তা গুণক ৩ (লোড টেস্ট পাস করলে ২)।`,
+        `One pile's value from the SPT readings: ${n(sptBoth.usual, 0)} kN by the usual method, ${n(sptBoth.bnbc, 0)} kN with BNBC 2020's clay and silt values. The lower, ${n(Math.min(sptBoth.usual, sptBoth.bnbc), 0)} kN, is used; safety factor 3 (2 with a passed load test).`,
+      )}</p>}
 
       <Part title={tr('একটি পাইলের রড', 'Bars in one pile')} print={print}>
         <Bars bars={p.bars} tr={tr} />
@@ -237,12 +245,12 @@ function floorRange(st: { first: number; floors: number }, lang: 'bn' | 'en') {
   return lang === 'bn' ? (a === b ? `নিচ থেকে ${a} নম্বর তলায়` : `নিচ থেকে ${a}–${b} নম্বর তলায়`) : (a === b ? `floor ${a} from the ground:` : `floors ${a}–${b} from the ground:`);
 }
 
-export default function PilingEstimate({ inputs, result }: { inputs: Inputs; result: Result }) {
+export default function PilingEstimate({ inputs, result, sptBoth = null }: { inputs: Inputs; result: Result; sptBoth?: { usual: number; bnbc: number } | null }) {
   const { tr } = useApp();
   if (!result.quantities.foundation.pile) return null;
   return (
     <Card icon={ArrowDownToLine} title={tr('পাইলিংয়ের হিসাব', 'Piling estimate')} subtitle={tr('রড, রিং, কংক্রিট, পাইল ক্যাপ, কলাম আর খরচ', 'Bars, rings, concrete, pile caps, columns and cost')}>
-      <div className="overflow-x-auto"><PilingTables inputs={inputs} result={result} /></div>
+      <div className="overflow-x-auto"><PilingTables inputs={inputs} result={result} sptBoth={sptBoth} /></div>
     </Card>
   );
 }

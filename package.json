@@ -15,6 +15,7 @@
     "dev:demo": "vite --mode demo",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "verify": "node scripts/verify.mjs",
     "test:browser": "node tests/browser/run.mjs",
     "build": "tsc --noEmit && vite build",
     "build:server": "tsc --noEmit && vite build --mode server --outDir dist-server-site && vite build --mode server --ssr server/main.ts --outDir dist-server",

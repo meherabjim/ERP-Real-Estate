@@ -6,6 +6,10 @@
  *   skin friction:  sand 1.0 × N kPa, clay and silt 0.5 × cu with cu = 6 × N kPa, each at most 100, N at most 50
  *   end bearing:    sand 13.3 × N × L/D kPa (at most 133 × N), clay and silt 9 × cu
  *   allowable load: (skin + end bearing − pile weight) / 3, concrete at 24 kN/m³
+ * and by BNBC 2020 Part 6, Chapter 3 (Soils and foundations), its pile foundation rules, for clay and silt
+ * [VERIFY with the engineer]: skin friction 1.67 × N kPa, at most 70; end bearing clay 45 × N kPa, silt 40 × N kPa
+ * at most 300; sand as above. The design value is the lower of the two methods (sptBoth), with the same factor of 3
+ * (2.0 only with a passed load test, strict.ts).
  * Each report gives its weakest borehole, as with a report; the lower of the two reports is used. The assumed friction
  * (pileFriction, 6 kPa safe) is only a floor for the soft top layers: no layer's friction is taken below 3 × that
  * before the safety factor of 3 [VERIFY with the engineer]. A pile longer than the readings (30 m) gets no value.
@@ -39,24 +43,49 @@ export const SAMPLE_PROFILES: { name: string; holes: { code: string; spt: [numbe
 /** The safety factor of the SPT method, the same as the database's. */
 const FS = 3;
 
+/** The BNBC 2020 values for clay and silt (Part 6, Chapter 3, pile foundations: bored piles from SPT N) [VERIFY with the engineer]. */
+export const BNBC_SPT = { skin: 1.67, skinMax: 70, clayEnd: 45, siltEnd: 40, siltEndMax: 300 };
+
+/** The two ways a pile's value is worked out from SPT readings: the database's usual method, and BNBC 2020. */
+export type SptMethod = 'usual' | 'bnbc';
+
 /**
- * One borehole's allowable load on a bored pile, kN, from its SPT readings, as app.spt_capacity_kn works it out. Null
- * when the readings do not reach the pile tip. `floorKpa` is the lowest friction any layer is taken at, before the
- * safety factor (0 for none).
+ * One borehole's allowable load on a bored pile, kN, from its SPT readings, as app.spt_capacity_kn works it out: the
+ * lower of the usual method and BNBC 2020. Null when the readings do not reach the pile tip. `floorKpa` is the lowest
+ * friction any layer is taken at, before the safety factor (0 for none).
  */
 export function sptCapacityKn(spt: [number, string, number][], dia: number, length: number, floorKpa = 0): number | null {
-  const p = sptParts(spt, dia, length, floorKpa);
-  return p && Math.max(0, (p.clay + p.sand + p.base - p.weight) / FS);
+  const both = sptBoth(spt, dia, length, floorKpa);
+  return both && both.design;
+}
+
+/** A borehole's allowable load by each method, and the lower of the two (the design value), kN. Null as above. */
+export function sptBoth(spt: [number, string, number][], dia: number, length: number, floorKpa = 0): { usual: number; bnbc: number; design: number } | null {
+  const allowable = (m: SptMethod) => { const p = sptPartsBy(spt, dia, length, floorKpa, m); return p && Math.max(0, (p.clay + p.sand + p.base - p.weight) / FS); };
+  const usual = allowable('usual');
+  const bnbc = allowable('bnbc');
+  return usual === null || bnbc === null ? null : { usual, bnbc, design: Math.min(usual, bnbc) };
 }
 
 /**
- * The parts of one pile's ultimate load, kN, before the safety factor: skin friction in clay and silt layers, skin
- * friction in sand layers, end bearing, and the pile's own weight. Null when the readings do not reach the tip.
+ * The parts of one pile's ultimate load, kN, before the safety factor, by the method that gives the lower value: skin
+ * friction in clay and silt layers, skin friction in sand layers, end bearing, and the pile's own weight. Null when the
+ * readings do not reach the tip.
  */
 export function sptParts(spt: [number, string, number][], dia: number, length: number, floorKpa = 0) {
+  const usual = sptPartsBy(spt, dia, length, floorKpa, 'usual');
+  const bnbc = sptPartsBy(spt, dia, length, floorKpa, 'bnbc');
+  if (!usual || !bnbc) return null;
+  const total = (p: typeof usual) => p.clay + p.sand + p.base - p.weight;
+  return total(bnbc) < total(usual) ? bnbc : usual;
+}
+
+/** The parts of one pile's ultimate load by one method (above). */
+export function sptPartsBy(spt: [number, string, number][], dia: number, length: number, floorKpa: number, method: SptMethod) {
   if (!(dia > 0) || !(length > 0) || !spt.length) return null;
   const rows = [...spt].sort((a, b) => a[0] - b[0]);
   if (rows[rows.length - 1][0] < length - 0.05) return null;
+  const b = BNBC_SPT;
   let prev = 0;
   let clay = 0;
   let sand = 0;
@@ -66,14 +95,15 @@ export function sptParts(spt: [number, string, number][], dia: number, length: n
     prev = depth;
     if (dz <= 0) continue;
     const n = Math.min(raw, 50);
-    const f = soil === 'sand' ? Math.min(n, 100) : Math.min(0.5 * 6 * n, 100);
+    const f = soil === 'sand' ? Math.min(n, 100) : method === 'bnbc' ? Math.min(b.skin * n, b.skinMax) : Math.min(0.5 * 6 * n, 100);
     const kn = Math.max(f, floorKpa) * Math.PI * dia * dz;
     if (soil === 'sand') sand += kn; else clay += kn;
   }
-  const tip = [...rows].sort((a, b) => Math.abs(a[0] - length) - Math.abs(b[0] - length) || a[0] - b[0])[0];
+  const tip = [...rows].sort((a, c) => Math.abs(a[0] - length) - Math.abs(c[0] - length) || a[0] - c[0])[0];
   const n = Math.min(tip[2], 50);
   const area = (Math.PI * dia * dia) / 4;
-  const base = (tip[1] === 'sand' ? Math.min((13.3 * n * length) / dia, 133 * n) : 9 * 6 * n) * area;
+  const fine = method === 'bnbc' ? (tip[1] === 'silt' ? Math.min(b.siltEnd * n, b.siltEndMax) : b.clayEnd * n) : 9 * 6 * n;
+  const base = (tip[1] === 'sand' ? Math.min((13.3 * n * length) / dia, 133 * n) : fine) * area;
   return { clay, sand, base, weight: 24 * area * length };
 }
 
@@ -110,15 +140,16 @@ export function clayShareOfHoles(holes: [number, string, number][][], dia: numbe
  * `frictionKpa` is the assumed safe friction (pileFriction), used as a floor for the soft layers. Null when a report's
  * readings do not reach the pile tip.
  */
-export function assumedCapacityKn(dia: number, length: number, frictionKpa: number): { kn: number; report: string; borehole: string; clayShare: number } | null {
-  let low: { kn: number; report: string; borehole: string; clayShare: number } | null = null;
+export function assumedCapacityKn(dia: number, length: number, frictionKpa: number): { kn: number; report: string; borehole: string; clayShare: number; usual: number; bnbc: number } | null {
+  let low: { kn: number; report: string; borehole: string; clayShare: number; usual: number; bnbc: number } | null = null;
   for (const r of SAMPLE_PROFILES) {
     for (const h of r.holes) {
       const floor = Math.max(0, frictionKpa) * FS;
-      const kn = sptCapacityKn(h.spt, dia, length, floor);
-      if (kn === null) return null;
-      if (!low || kn < low.kn) low = { kn, report: r.name, borehole: h.code, clayShare: claySharePart(h.spt, dia, length, floor) ?? 1 };
+      const both = sptBoth(h.spt, dia, length, floor);
+      if (both === null) return null;
+      if (!low || both.design < low.kn) low = { kn: both.design, report: r.name, borehole: h.code, clayShare: claySharePart(h.spt, dia, length, floor) ?? 1, usual: both.usual, bnbc: both.bnbc };
     }
   }
-  return low && { ...low, kn: Math.trunc(low.kn * 10) / 10 };
+  const cut = (x: number) => Math.trunc(x * 10) / 10;
+  return low && { ...low, kn: cut(low.kn), usual: cut(low.usual), bnbc: cut(low.bnbc) };
 }

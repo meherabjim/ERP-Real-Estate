@@ -252,3 +252,47 @@ export function soilFlags(doc: SoilDoc, footingDepth = FOOTING.depth): SoilFlag[
     : ['অ্যাপ রিপোর্টে ভূমিকম্পে মাটি তরল হওয়ার হিসাব ও বসে যাওয়ার হিসাব খুঁজে পায় না। রিপোর্টে আছে কিনা প্রকৌশলীকে জিজ্ঞেস করুন।', 'The app cannot find a liquefaction check or a settlement check in the report. Ask the engineer whether the report has them.'] });
   return flags;
 }
+
+/**
+ * Settlement of footings and rafts (BNBC 2020 Part 6, Chapter 3, allowable settlement of shallow foundations)
+ * [VERIFY with the engineer]: total 25 mm on sand, 40 mm on clay, and 20 mm between two columns. A warning only: the
+ * app cannot work out consolidation settlement, so the engineer must.
+ */
+export const SETTLEMENT = { sandMm: 25, clayMm: 40, differentialMm: 20, softN: 4, depthTimesWidth: 2 };
+
+/**
+ * Why a footing or raft at `baseDepth` (m) and `width` B (m) may settle too much: soft clay (N below 4) within 2B under
+ * its base in any borehole, or the water level (designWater) within B of the base. Null when neither.
+ */
+export function settlementWarning(doc: Pick<SoilDoc, 'groundwater_m' | 'boreholes'>, baseDepth: number, width: number): Pair | null {
+  if (!(width > 0)) return null;
+  const s = SETTLEMENT;
+  const soft = doc.boreholes.flatMap((h) => h.spt.filter((x) => (x.soil === 'clay' || x.soil === 'silt') && nOf(x) < s.softN
+    && x.depth_m >= baseDepth - e && x.depth_m <= baseDepth + s.depthTimesWidth * width + e).map((x) => ({ code: h.code, x })));
+  const water = designWater(doc);
+  const wet = water !== null && water.depth <= baseDepth + width + e;
+  if (!soft.length && !wet) return null;
+  const first = soft[0];
+  const why: [string, string][] = [
+    ...(first ? [[`${first.code}-এ ${m(first.x.depth_m)} মিটারে নরম কাদামাটি (N ${nOf(first.x)}), ভিত্তির তলা থেকে ${m(s.depthTimesWidth * width)} মিটারের (চওড়ার দ্বিগুণ) মধ্যে`,
+      `soft clay (N ${nOf(first.x)}) at ${m(first.x.depth_m)} m in ${first.code}, within ${m(s.depthTimesWidth * width)} m (twice the width) under the base`]] as [string, string][] : []),
+    ...(wet ? [[`পানির স্তর ${m(water!.depth)} মিটারে, ভিত্তির তলার ${m(width)} মিটারের (চওড়ার) মধ্যে`, `the water level at ${m(water!.depth)} m, within ${m(width)} m (the width) of the base`]] as [string, string][] : []),
+  ];
+  return [
+    `ভিত্তি বসে যেতে পারে: ${why.map((w) => w[0]).join('; আর ')}। জাতীয় বিল্ডিং কোড (২০২০) অনুযায়ী মোট বসে যাওয়া বালিতে ${s.sandMm} মিমি, কাদামাটিতে ${s.clayMm} মিমি আর দুই কলামের মাঝে ${s.differentialMm} মিমির বেশি নয়। কাদামাটি কতটা চেপে বসবে (কনসলিডেশন), তা প্রকৌশলীকে হিসাব করতে হবে।`,
+    `The foundation may settle: ${why.map((w) => w[1]).join('; and ')}. BNBC 2020 allows at most ${s.sandMm} mm in all on sand, ${s.clayMm} mm on clay, and ${s.differentialMm} mm between two columns. The engineer must work out the consolidation settlement of the clay.`,
+  ];
+}
+
+/**
+ * When the report gives only the field N (no N60 or corrected N), the engineer should correct it to N60 (energy, rod
+ * length, borehole size and sampler; BNBC 2020 Part 6, Chapter 3) [VERIFY with the engineer]. Null otherwise.
+ */
+export function rawSptNote(doc: Pick<SoilDoc, 'boreholes'>): Pair | null {
+  const spt = doc.boreholes.flatMap((h) => h.spt);
+  if (!spt.length || spt.some((x) => x.n60 !== null || x.n_corrected !== null)) return null;
+  return [
+    'রিপোর্টে শুধু মাঠে পাওয়া SPT N দেওয়া আছে, সংশোধিত N60 নেই। প্রকৌশলীকে N60-এ সংশোধন করে নিতে বলুন; এখানে মাঠের N ধরা হয়েছে।',
+    'The report gives only the field SPT N, not the corrected N60. Ask the engineer to correct it to N60; the field N is used here.',
+  ];
+}

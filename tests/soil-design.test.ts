@@ -129,7 +129,9 @@ describe('a load-bearing room on this soil', () => {
     const c = room(null);
     const p = stripPressure(c.inputs)!;
     expect(p).toBeGreaterThan(35);
-    expect(p).toBeLessThan(50);
+    // 2026-12-18 BNBC loads: about 55.6 kN/m², above the plan's 50: finishes 1.5 kN/m² (was 1) and the roof's
+    // 1.5 kN/m² live load are on the walls now.
+    expect(p).toBeCloseTo(55.55, 1);
     expect(stripPressure({ ...base, floors: 3, units: 2, unitArea: 1000 })).toBeNull();
     expect(stripPressure(c.inputs, calculateEstimate(c.inputs))).toBe(p);
   });

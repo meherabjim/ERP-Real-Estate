@@ -180,10 +180,13 @@ describe('floors built now and the floors the foundation is for', () => {
     // Changed 2026-12-17: 8 floors had no foundation here. The 10% added on top of the load is gone (the stairs, lift
     // walls and parapet were already counted), so on 100 kN/m² a raft now carries 8 floors, with the warning. From 9
     // floors even a raft cannot: no foundation is counted, and the warning stays.
+    // 2026-12-18 BNBC loads: the heavier load (finishes, the roof's live load) leaves 8 floors without a raft too; and
+    // where neither footings nor a raft fit, piles for the floors built now are counted (the owner's rule: every
+    // building gets a foundation), so 8 and 9 floors are on assumed piles.
     const eight = chosenFoundation({ ...tall, floors: 8 }, null);
-    expect([eight.pileCount, eight.capConcrete, footingsTooTall(eight)]).toEqual([0, 207.9, true]);
+    expect([eight.pileCount, eight.capConcrete, footingsTooTall(eight), eight.pileWithoutTest]).toEqual([68, 88.2, true, true]);
     const nine = chosenFoundation({ ...tall, floors: 9 }, null);
-    expect([nine.pileCount, nine.capConcrete, footingsTooTall(nine)]).toEqual([0, 0, true]);
+    expect([(nine.pileCount as number) > 0, (nine.capConcrete as number) > 0, footingsTooTall(nine), nine.pileWithoutTest]).toEqual([true, true, true, true]);
   });
 
   it('uses a signed pile design only for the floors it was signed for', () => {
@@ -232,7 +235,10 @@ describe('choosing the foundation', () => {
 
   it('uses piles above 5 floors, on soft ground, and where the soil cannot carry footings or a raft', () => {
     const ten = choose(building(10, { soilBearing: 150 }), firm);
-    expect([ten.kind, ten.inputs.pileCount]).toEqual(['pile', planFromReport(building(10), choices)!.patch.pileCount]);
+    // 2026-12-18 BNBC loads: the heavier load puts these piles on a pile raft, where the soil under it carries part of
+    // the load, so the plan is compared for the same building on the same 150 kN/m² (180 piles; 188 on 100 kN/m²).
+    expect([ten.kind, ten.inputs.pileCount]).toEqual(['pile', planFromReport(building(10, { soilBearing: 150 }), choices)!.patch.pileCount]);
+    expect(ten.plan!.pileRaft).toBe(true);
     expect(ten.why.en).toBe('Piles, because 10 floors are too heavy for footings.');
     const soft = choose(building(1, { soilBearing: 150 }), { ...firm, soft: { borehole: 'BH-2', depth: 3.048, n: 2 } });
     expect(soft.kind).toBe('pile');
@@ -262,7 +268,9 @@ describe('choosing the foundation', () => {
       }
       expect(auto(q).kind, String(q)).toBe(g.kind === 'none' ? 'pile' : g.kind);
     }
-    expect([...kinds].sort()).toEqual(['footing', 'mat', 'none']);
+    // 2026-12-18 (the owner's rule: every building gets a foundation): where footings were asked for and neither they
+    // nor a raft fit, piles are counted, not "no foundation".
+    expect([...kinds].sort()).toEqual(['footing', 'mat', 'pile']);
   });
 
   it('follows the type the user chose, and warns when the soil or the building does not support it', () => {

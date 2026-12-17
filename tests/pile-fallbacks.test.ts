@@ -82,11 +82,13 @@ describe('pile sizes tried in turn when they do not fit', () => {
   });
 
   it('then a pile raft, the soil under it carrying part of the load', () => {
-    // 14 floors on the assumed soil: no separate caps fit, wider or longer; one pile raft does.
-    const a = assumedPiles(tower(14));
+    // 2026-12-18 BNBC loads: 13 floors, not 14: the heavier load (finishes, the roof's live load) leaves 14 floors with
+    // the earthquake piles without a foundation (see the last test below).
+    // 13 floors on the assumed soil: no separate caps fit, wider or longer; one pile raft does.
+    const a = assumedPiles(tower(13));
     expect([a.fits, a.plan!.pileRaft]).toEqual([true, true]);
-    expect(a.plan!.patch.pileCount as number).toBeLessThanOrEqual(pileRoom({ ...forFoundation(tower(14)), ...a.plan!.patch }));
-    const c = chooseFoundation(tower(14), { plan: null, soil: null, report: false });
+    expect(a.plan!.patch.pileCount as number).toBeLessThanOrEqual(pileRoom({ ...forFoundation(tower(13)), ...a.plan!.patch }));
+    const c = chooseFoundation(tower(13), { plan: null, soil: null, report: false });
     expect([c.kind, c.source]).toEqual(['pile', 'assumedPiles']);
     expect(c.warn!.en).toContain('one pile raft under the whole building');
   });
@@ -106,13 +108,14 @@ describe('pile sizes tried in turn when they do not fit', () => {
 
 describe('earthquake piles on a pile raft (owner, 2026-12-18)', () => {
   it('adds the piles the outer columns miss for the push, by the larger-of-the-two rule', () => {
-    const on = assumedPiles(tower(14));
-    const off = assumedPiles(tower(14, { withQuakePiles: false }));
+    // 2026-12-18 BNBC loads: 13 floors, not 14, the tallest slim tower still on a pile raft with the earthquake piles.
+    const on = assumedPiles(tower(13));
+    const off = assumedPiles(tower(13, { withQuakePiles: false }));
     expect(on.plan!.pileRaft).toBe(true);
     const quake = on.plan!.patch.quakePiles as number;
     expect(quake).toBeGreaterThan(0);
     // The raft's own piles plus the earthquake ones.
-    const i = { ...forFoundation(tower(14)), ...on.plan!.patch };
+    const i = { ...forFoundation(tower(13)), ...on.plan!.patch };
     const r = calculateEstimate(i);
     const d = preliminaryDesign(i, r, null, Number(i.pileDia));
     const n = (on.plan!.patch.pileCount as number) - quake;
@@ -132,5 +135,9 @@ describe('earthquake piles on a pile raft (owner, 2026-12-18)', () => {
     expect([off.fits, off.plan!.pileRaft]).toEqual([true, true]);
     const on = chooseFoundation(tower(15), { plan: null, soil: null, report: false });
     expect(on.source).toBe('none');
+    // 2026-12-18 BNBC loads: 14 floors too now (the heavier load); without the earthquake piles a pile raft still fits.
+    const off14 = assumedPiles(tower(14, { withQuakePiles: false }));
+    expect([off14.fits, off14.plan!.pileRaft]).toEqual([true, true]);
+    expect(chooseFoundation(tower(14), { plan: null, soil: null, report: false }).source).toBe('none');
   });
 });

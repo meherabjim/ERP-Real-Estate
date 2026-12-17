@@ -471,3 +471,40 @@ is run on the live database. Each step ends with the full test suite and one loc
 - New tests: tests/pile-fallbacks.test.ts (8) and the 2 clay tests above.
 - Results: 617 passed, 3 skipped; benchmark 86.67% (533/615); build passes.
 - Real soil PDFs: both read and passed (SOIL_PDFS=F:/erp-test-temp/soil-pdfs).
+
+## Fourth round: BNBC 2020 Part 6 and the full printed estimate (2026-12-18, not committed)
+
+- Part A: one load table (src/estimator/loads.ts: concrete 24, brick 19, finish 1.5, live 2.0, stairs 4.8, roof 1.5),
+  used by strict.ts, design.ts, siteGuide.ts and the printed load note; finishLoad starts at 1.5 (migration 005700).
+  Columns sized for 1.2 D + 1.6 L. SPT piles: the lower of the usual method and BNBC 2020 for clay and silt (TS and
+  app.spt_capacity_kn), both shown. Settlement warning for footings and rafts; note for a field N without N60.
+- Part B and C: the printed estimate has summary, soil, design basis, foundation, structure, quantities with rod by
+  size, floor-by-floor BOQ, cost with rates and dates, timeline, payment schedule, owner's guide (ownerGuide.ts),
+  checks, values, disclaimer and signatures, each with a data-section.
+- New tests pass: loads, spt-bnbc (with settlement), estimate-report.test.tsx (vitest now picks up .tsx).
+- Stopped before the commit: 14 older tests fail only because the heavier BNBC loads and lower clay values change
+  their numbers, and the benchmark went from 86.67% to 86.18% (530/615; outside: steel 23, cement 12, chips 21,
+  cost 29; before steel 20, cement 8, chips 22, cost 32). The owner decides.
+
+## Fifth round: verify, every building gets a foundation, BNBC test values (2026-12-18)
+
+Benchmark floor: 86.18%
+
+- `npm run verify` (scripts/verify.mjs): typecheck, all vitest tests, the soil PDF test (fails when the PDFs are
+  missing), the benchmark (estimate-benchmark writes its share to BENCHMARK_OUT; it must be at least the floor
+  above), then npm run build. The standing rule is in CLAUDE.md.
+- Every building gets a foundation: when neither footings, combined footings nor a raft carry the load, piles (from
+  the report, or on the assumed soil: wider, longer, then a pile raft) are counted, also where footings or a raft
+  were asked for and where the foundation is set for 0 floors. Only when no pile fits either is there none.
+  New test: every benchmark building has a foundation.
+- Roof live load: area.m2 is the floors only (no roof), so the roof's 1.5 kN/m² over the footprint is not counted
+  twice; it stays, marked [VERIFY with the engineer]. The 2-floor house stays on combined footings (not separate):
+  the service load is heavier with BNBC finishes (1.5) and the roof's live load.
+- Older tests updated, each with a "2026-12-18 BNBC loads" comment and the reason. Only tolerance changed: the
+  6 kPa friction floor, 5% to 6%.
+- [DECIDE] Two results to look at with the engineer, not hidden:
+  - the 2-floor house's steel is just above its range (about 5.06 kg a sq ft, range 3 to 5) on combined footings;
+    the test marks it as a KNOWN ISSUE (the range is not changed);
+  - the slim test tower of 14 floors (one 1,200 sq ft flat on 5 katha, the FIELDS defaults) with earthquake piles
+    no longer fits any pile on the assumed soil (no foundation, like 15 floors before); without the earthquake piles
+    a pile raft fits. The benchmark buildings all have a foundation.

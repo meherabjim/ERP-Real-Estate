@@ -8,8 +8,8 @@
  * Beams and slabs use the same bars the steel is counted with (bars.ts), so the guide and the quantities agree.
  * Those bars are then checked against the load [VERIFY with the engineer]:
  * - Bars of grade 500 (B500), the estimate's own column spacing, slab panels supported on all four sides.
- * - Loads (BNBC 2020 Part 6): concrete 24 kN/m³, brick wall 18 kN/m³, floor finish 1.5 kN/m², partitions 1 kN/m²,
- *   flats 2 kN/m² live load; factored 1.2 × dead + 1.6 × live.
+ * - Loads from loads.ts (BNBC 2020 Part 6, Sections 2.2 and 2.3): concrete 24 kN/m³, brick wall 19 kN/m³, floor
+ *   finish 1.5 kN/m², flats 2 kN/m² live load; partitions 1 kN/m²; factored 1.2 × dead + 1.6 × live (Section 2.7).
  * - Slab: bending 0.05 × w × span² per metre (an inner panel of a continuous slab), at least 0.18% steel.
  * - Beam: the slab on both sides (two thirds of w × span), its own weight and a wall on it; bending w × span² / 10;
  *   at least 1.4 / 500 of b × d.
@@ -18,6 +18,7 @@
 import { STRIP, type Inputs, type Result } from './calc';
 import { beamDetail, slabDetail, spanOf } from './bars';
 import { DETAIL, FOOTING, footingDepthOf, RAFT } from './piling';
+import { factoredLoad, LOADS } from './loads';
 
 export type Line = [string, string];
 export interface GuidePart { id: string; title: Line; lines: Line[] }
@@ -31,7 +32,11 @@ export interface SoilFacts {
 }
 
 const FY = 500;
-const LOAD = { concrete: 24, brick: 18, finish: 1.5, partitions: 1, live: 2 };
+/** Movable partitions on a floor, kN/m² (BNBC 2020 Part 6, Section 2.3) [VERIFY with the engineer]. */
+const PARTITIONS = 1;
+
+/** The factored load on 1 m² of slab, kN/m²: 1.2 × (its own weight, finish, partitions) + 1.6 × live (loads.ts). */
+export const slabLoad = (i: Inputs) => factoredLoad(LOADS.concrete * (i.slabThickness as number) + LOADS.finish + PARTITIONS, LOADS.live);
 const barArea = (mm: number) => (Math.PI * mm * mm) / 4;
 const mm = (m: number) => Math.round(m * 1000);
 const num = (x: number, d = 1) => String(Number(x.toFixed(d)));
@@ -50,7 +55,7 @@ export function mixRatio(i: Inputs) {
 export function slabNeed(i: Inputs) {
   const t = i.slabThickness as number;
   const d = t - 0.02 - 0.005;
-  const w = 1.2 * (LOAD.concrete * t + LOAD.finish + LOAD.partitions) + 1.6 * LOAD.live;
+  const w = slabLoad(i);
   const moment = 0.05 * w * spanOf(i) ** 2; // kN·m per metre
   return Math.max((moment * 1e6) / (0.9 * FY * 0.9 * d * 1000), 0.0018 * 1000 * t * 1000);
 }
@@ -60,9 +65,9 @@ export function beamNeed(i: Inputs) {
   const b = i.beamWidth as number; const h = i.beamDepth as number; const t = i.slabThickness as number;
   const d = h - 0.04 - 0.01 - 0.008;
   const span = spanOf(i);
-  const slab = 1.2 * (LOAD.concrete * t + LOAD.finish + LOAD.partitions) + 1.6 * LOAD.live;
-  const wall = LOAD.brick * (i.wallThickness as number) * Math.max(0, (i.wallHeight as number) - h);
-  const w = slab * span * (2 / 3) + 1.2 * (LOAD.concrete * b * Math.max(0, h - t) + wall);
+  const slab = slabLoad(i);
+  const wall = LOADS.brick * (i.wallThickness as number) * Math.max(0, (i.wallHeight as number) - h);
+  const w = slab * span * (2 / 3) + factoredLoad(LOADS.concrete * b * Math.max(0, h - t) + wall, 0);
   return Math.max((w * span ** 2 / 10 * 1e6) / (0.9 * FY * 0.9 * d * 1000), (1.4 / FY) * b * d * 1e6);
 }
 

@@ -9,23 +9,30 @@
  * - each column carries its share of the floor around it: a corner column 1 part, an edge column 2, an inner column 4
  * - 10% is added to the app's load for stairs, lift, water tanks and parapets
  * - at least 2 piles under each column, 3 pile widths apart, and the cap 150 mm past the piles
- * - concrete 25 MPa, steel 420 MPa, 1.5% steel in columns, loads multiplied by 1.4 for the column size
+ * - concrete 25 MPa, steel 420 MPa, 1.5% steel in columns; the column is sized for 1.2 × dead + 1.6 × live load
+ *   (BNBC 2020 Part 6, Section 2.7), dead and live kept apart; the loads are those of loads.ts
  */
 import { calculateEstimate, homeCount, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB, STRIP } from './calc';
 import { capDetail, capSize, columnGrid, DETAIL, pileRoom, FOOTING, footingDetail, footingSize, groupFactor, pilesFor, pilesPerColumn, clayShareOf } from './piling';
 import type { Text } from './fields';
-import { floorLoad, ownWeight, pileValueKn, type Capacity } from './strict';
+import { finishWeight, floorLoad, liveWeight, ownWeight, pileValueKn, type Capacity } from './strict';
+import { factoredLoad, LOADS } from './loads';
 import { assumedCapacityKn, SAMPLE_PROFILES } from './assumedSoil';
 
-export const DESIGN = { fc: 25, fy: 420, steel: 0.015, factor: 1.4 };
+/** Concrete 25 MPa, steel 420 MPa, 1.5% steel in a column [VERIFY with the engineer]. Loads: loads.ts. */
+export const DESIGN = { fc: 25, fy: 420, steel: 0.015 };
 
 export interface Design {
   footprintM2: number; lengthM: number; widthM: number;
   columnsX: number; columnsY: number; columns: number;
   /** Total load on the piles, kN. */
   load: number;
-  /** Load on the most loaded (inner) column, kN. */
+  /** Load on the most loaded (inner) column, kN, unfactored (dead + live). */
   columnLoad: number;
+  /** Of the total load, the dead load (own weight, finishes, the roof tank) and the live load, kN. */
+  dead: number; live: number;
+  /** The most loaded column's factored load for its size, 1.2 D + 1.6 L (BNBC 2020 Part 6, Section 2.7), kN. */
+  factoredColumnLoad: number;
   /** One part of the load: a corner column carries 1, an edge column 2, an inner column 4. kN. */
   onePart: number;
   /** Ground-floor column side, m (square). */
@@ -38,10 +45,6 @@ export interface Design {
     quake: number };
 }
 
-/** Brickwork's weight in kN/m³ for the load (the same as strict.ts) [VERIFY]. */
-const WALL_KN = 18;
-/** Concrete's weight in kN/m³ (the same as strict.ts). */
-const CONCRETE_KN = 24;
 
 /**
  * The building's own weight that the columns bring down to the foundation, kN: ownWeight without two things that
@@ -53,7 +56,7 @@ const CONCRETE_KN = 24;
  */
 export function carriedWeight(i: Inputs, r: Result): number {
   const footings = !((Number(i.pileCount) || 0) > 0) ? r.volumes.concrete.cap : 0;
-  return ownWeight(r) - footings * CONCRETE_KN - (r.volumes.wallInBeams ?? 0) * WALL_KN;
+  return ownWeight(r) - footings * LOADS.concrete - (r.volumes.wallInBeams ?? 0) * LOADS.brick;
 }
 
 /**
@@ -73,14 +76,24 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
   const { footprintM2, lengthM, widthM, columnsX, columnsY, columns, corners, edges, inner } = columnGrid(i);
   // No 10% on top any more (2026-12-17): the stairs, lift walls and parapet are already in the own weight. The roof
   // water tank is the one load the estimate did not count.
-  const load = Math.max(carriedWeight(i, r) + floorLoad(i, r) + tankLoad(i), i.buildingLoad ?? 0);
+  const deadOwn = carriedWeight(i, r) + finishWeight(i, r) + tankLoad(i);
+  const liveOwn = liveWeight(i, r);
+  const own = deadOwn + liveOwn;
+  const load = Math.max(own, i.buildingLoad ?? 0);
+  // The engineer's total load (buildingLoad), when higher, keeps the same share of dead and live load.
+  const scale = own > 0 ? load / own : 1;
+  const dead = deadOwn * scale;
+  const live = liveOwn * scale;
   // Parts of the floor: corners 1 each, edges 2, inner columns 4.
   const parts = corners + 2 * edges + 4 * inner;
   const onePart = load / parts;
-  const columnLoad = onePart * (inner > 0 ? 4 : edges > 0 ? 2 : 1);
-  // Ground-floor column: factored load over the axial strength of a tied column (0.65 x 0.80 x Po).
+  const columnShare = (inner > 0 ? 4 : edges > 0 ? 2 : 1) / parts;
+  const columnLoad = load * columnShare;
+  // Ground-floor column: the factored load 1.2 D + 1.6 L (BNBC 2020 Part 6, Section 2.7) over the axial strength of a
+  // tied column (0.65 x 0.80 x Po, BNBC 2020 Part 6, Chapter 6) [VERIFY with the engineer].
+  const factoredColumnLoad = factoredLoad(dead * columnShare, live * columnShare);
   const strength = 0.65 * 0.8 * (0.85 * DESIGN.fc * (1 - DESIGN.steel) + DESIGN.fy * DESIGN.steel); // N/mm2 of gross area
-  const area = (columnLoad * 1000 * DESIGN.factor) / strength; // mm2
+  const area = (factoredColumnLoad * 1000) / strength; // mm2
   const columnSide = Math.max(0.3, Math.ceil(Math.sqrt(area) / 50) * 0.05);
   const columnSteelKgPerM = columnSide * columnSide * DESIGN.steel * 7850;
 
@@ -102,17 +115,20 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
     const capConcrete = corners * cap(perColumn.corner) + edges * cap(perColumn.edge) + inner * cap(perColumn.inner);
     piles = { perColumn, total, capConcrete, quake: total - count(gravity) };
   }
-  return { footprintM2, lengthM, widthM, columnsX, columnsY, columns, load, columnLoad, onePart, columnSide, columnSteelKgPerM, piles };
+  return { footprintM2, lengthM, widthM, columnsX, columnsY, columns, load, columnLoad, dead, live, factoredColumnLoad, onePart, columnSide, columnSteelKgPerM, piles };
 }
 
 /**
- * A rough earthquake check by the equivalent static method of BNBC 2020 [VERIFY with the engineer]: Dhaka, zone
+ * A rough earthquake check by the equivalent static method of BNBC 2020 Part 6, Section 2.5 (earthquake loads)
+ * [VERIFY with the engineer]: Dhaka, zone
  * coefficient Z = 0.20, homes I = 1, an intermediate concrete moment frame R = 5, soft-to-medium soil (site class SD:
  * S = 1.35, TB 0.2 s, TC 0.8 s, TD 2.0 s), period T = 0.0466 h^0.9, Sa = (2/3)(Z I / R) Cs, and the base shear
  * V = Sa W with W the building's own weight and 25% of the floor load. The forces grow with height, so the turning
  * moment is about V × 0.7 h. The columns take it as push and pull in proportion to their distance from the middle
  * (M x / Σx²), and the outer row takes the most. In the working-load combination D + 0.75 L + 0.75 × 0.7 E only 0.525
  * of it is added. Wind on a heavy concrete building of up to about 15 floors is usually smaller than this.
+ * The piles are checked at working loads, as their allowable values are. The members' strength combinations with the
+ * earthquake stay 1.2 D + 1.0 L + 1.0 E and 0.9 D + 1.0 E (BNBC 2020 Part 6, Section 2.7; loads.ts COMBINATIONS).
  * Null without piles.
  */
 export const QUAKE = { Z: 0.2, I: 1, R: 5, S: 1.35, TB: 0.2, TC: 0.8, TD: 2.0, Ct: 0.0466, m: 0.9, liveShare: 0.25, lever: 0.7, asd: 0.525 };
@@ -173,18 +189,16 @@ export const AUTO_KEYS = [
   'beamLength', 'wallLength', 'autoWall', // from the size of the building and its rooms (space.ts)
 ] as const;
 
-/** Brickwork's weight in kN/m³ for the pressure under a wall footing (the same as strict.ts) [VERIFY]. */
-const BRICK_KN = 18;
-
 /**
- * The pressure under a load-bearing wall's strip footing, kN/m²: the building's concrete and brickwork, the strip's
+ * The pressure under a load-bearing wall's strip footing, kN/m², at working loads (LOADS, BNBC 2020 Part 6, Section 2.2
+ * and 2.3) [VERIFY with the engineer]: the building's concrete and brickwork, the strip's
  * own bricks, and the people, furniture and finishes on every floor, over the bottom of the strip. Null without a strip.
  */
 export function stripPressure(i: Inputs, r: Result = calculateEstimate(i)): number | null {
   const strip = r.volumes.strip;
   if (!strip || !(strip.brick > 0)) return null;
   const area = strip.brick / STRIP.brickHeight;
-  return (ownWeight(r) + strip.brick * BRICK_KN + floorLoad(i, r)) / area;
+  return (ownWeight(r) + strip.brick * LOADS.brick + floorLoad(i, r)) / area;
 }
 
 /** Whether a building this tall can be put on footings without a soil report. */
@@ -406,9 +420,16 @@ export function chooseFoundation(i: Inputs, o: {
     return { kind: 'none', source: 'none', plan: null, patch, inputs: { ...i, ...patch }, why, warn };
   };
   const cannot = tx(`এই মাটিতে (${q} কিলোনিউটন/বর্গমিটার) ফুটিং বা র‍্যাফট ${ff || i.floors} তলার ভার নিতে পারে না।`, `On this soil (${q} kN/m²) neither footings nor a raft can carry ${ff || i.floors} floors.`);
-  const onGround = (why: Text, warn: Text | null = null): FoundationChoice => (groundKind === 'none'
-    ? nothing(why, join([cannot, tx('তাই কোনো ফাউন্ডেশন ধরা হয়নি; মোট খরচ অসম্পূর্ণ।', 'So no foundation is counted; the total is incomplete.')])!)
-    : { kind: groundKind, source: groundKind === 'mat' ? 'raft' : 'footing', plan: null, patch: groundPatch, inputs: ground, why, warn });
+  // When neither footings, combined footings nor a raft can carry the load, the building goes on piles (from the soil
+  // report, or on the assumed soil, which tries wider and longer piles and a pile raft in turn), even when footings or a
+  // raft were asked for or the foundation is set for 0 floors (2026-12-18, the owner's rule: every building gets a
+  // foundation). Only when no pile fits either is there no foundation.
+  const onGround = (why: Text, warn: Text | null = null): FoundationChoice => {
+    if (groundKind !== 'none') return { kind: groundKind, source: groundKind === 'mat' ? 'raft' : 'footing', plan: null, patch: groundPatch, inputs: ground, why, warn };
+    const piled = piles(join([why, cannot, tx('তাই পাইল ধরা হয়েছে।', 'So piles are counted.')])!);
+    return piled.kind === 'pile' ? piled : nothing(why, join(piled.warn ? [cannot, piled.warn] : [cannot])!);
+  };
+  const piles = (why: Text): FoundationChoice => (o.plan ? fromReport(why) : guessed(why));
   const fromReport = (why: Text): FoundationChoice => ({ kind: 'pile', source: 'report', plan: o.plan, patch: { ...o.plan!.patch, pileWithoutTest: false }, inputs: withFoundation(i, { ...o.plan!.patch, pileWithoutTest: false }), why, warn: null });
   // Piles on the assumed friction, or nothing when they do not fit.
   const guessed = (why: Text): FoundationChoice => {
@@ -432,8 +453,9 @@ export function chooseFoundation(i: Inputs, o: {
   const softText = soft ? tx(`${soft.borehole}-এ ${m(soft.depth)} মিটারে মাটি নরম (N = ${soft.n})`, `the ground is soft in ${soft.borehole} at ${m(soft.depth)} m (N = ${soft.n})`) : null;
 
   if (ff === 0) {
+    if (groundKind === 'none') return onGround(tx('ফাউন্ডেশন 0 তলার জন্য দেওয়া, অর্থাৎ এখনকার তলাগুলোর জন্যই।', 'The foundation is set for 0 floors, that is for the floors built now.'));
     return onGround(tx('ফাউন্ডেশন 0 তলার জন্য দেওয়া, তাই পাইল নেই।', 'The foundation is set for 0 floors, so there are no piles.'),
-      groundKind !== 'none' && Number(i.floors) > FOOTING.maxFloors
+      Number(i.floors) > FOOTING.maxFloors
         ? tx(`${i.floors} তলা ভবন সাধারণত ফুটিংয়ে হয় না; মাটির রিপোর্ট দেখে প্রকৌশলী পাইল বলতে পারেন।`, `A ${i.floors}-floor building is not usually on footings; the engineer may ask for piles after reading the soil report.`)
         : null);
   }
