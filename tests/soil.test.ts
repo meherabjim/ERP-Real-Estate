@@ -585,8 +585,11 @@ describe('the foundation chosen from the report', () => {
     const five = { outerWallThickness: 0.127 };
     const one = await choose(sampleId, 1, five);
     expect(one.soil).toEqual({ bearing: 24, borehole: 'BH-2', depth: 1.524, soil: 'clay', n: 4, factor: 6, soft: null });
-    expect(one.c).toMatchObject({ kind: 'mat', source: 'raft', warn: null, why: { en: 'A raft (one slab under the whole building): the soil carries 24 kN/m², enough for 1 floor.' } });
-    expect([one.c.inputs.pileCount, one.c.inputs.capConcrete]).toEqual([0, 96.2]);
+    // Changed 2026-12-17: it was a raft. Combined footings (one long footing under each line of columns) are now tried
+    // before the raft and kept when cheaper (more concrete, much less steel than the raft's two meshes); the load no
+    // longer counts the foundation's own weight twice either.
+    expect(one.c).toMatchObject({ kind: 'footing', source: 'footing', warn: null, why: { en: 'Combined footings (one long footing under each line of columns): the soil carries 24 kN/m², enough for 1 floor.' } });
+    expect([one.c.inputs.pileCount, one.c.inputs.capConcrete]).toEqual([0, 109.7]); // the raft had 96.2 m³
     // The whole 2-floor building over the raft presses the ground harder than 24 kN/m².
     expect((await choose(sampleId, 2, five)).c).toMatchObject({ kind: 'pile', source: 'report', inputs: { pileCount: 40, pileWithoutTest: false }, why: { en: 'Piles, because the soil (24 kN/m²) cannot carry this load, not even on a raft.' } });
     expect((await choose(sampleId, 10, five)).c).toMatchObject({ kind: 'pile', source: 'report', why: { en: 'Piles, because 10 floors are too heavy for footings.' } });

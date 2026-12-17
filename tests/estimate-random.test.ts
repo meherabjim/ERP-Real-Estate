@@ -159,11 +159,12 @@ function footings(i: Inputs) {
     if (!n) continue;
     let b = 1; while (b * b < (i.footingLoad * parts * 1.1) / i.soilBearing - 1e-9) b = Math.round((b + 0.05) * 100) / 100;
     let h = 0.3; while (h < 0.15 + b / 5 - 1e-9) h = Math.round((h + 0.05) * 100) / 100;
-    if (b > 5 - 1.2) return raft(i, g);
+    // 1.2 m clear to the next column, at the real spacing the shorter way (since 2026-12-17; before, a 5 m span).
+    if (b > Math.min(g.long / (g.nx - 1), g.short / (g.ny - 1)) - 1.2) return cheaperOf(combined(i, g), raft(i, g));
     sized.push([n, b, h]);
   }
   // Footings covering more than half the ground become a raft too.
-  if (sized.reduce((a, [n, b]) => a + n * b * b, 0) / g.floorM2 > 0.5) return raft(i, g);
+  if (sized.reduce((a, [n, b]) => a + n * b * b, 0) / g.floorM2 > 0.5) return cheaperOf(combined(i, g), raft(i, g));
   for (const [n, b, h] of sized) {
     const mm = b >= 2.5 ? 16 : 12;
     const bars = Math.floor((b - 0.15) / 0.15 + 1e-9) + 1;
@@ -176,20 +177,79 @@ function footings(i: Inputs) {
   }
   m3 += columns * i.columnWidth * i.columnDepth * Math.max(0, footDepth(i) - deepest);
   const scale = i.capConcrete / m3;
-  return { capKg: steel * scale, lean: lean * scale, pits, deepest, raft: null as { a: number; b: number; h: number } | null };
+  return { capKg: steel * scale, lean: lean * scale, pits, deepest, raft: null as { a: number; b: number; h: number } | null, forms: null as number | null };
+}
+
+/**
+ * Combined footings (added 2026-12-17), tried before the raft: one long footing under each line of columns, the lines
+ * along the long side or along the short side, whichever has less concrete (without the columns below ground), as long
+ * as two lines leave at least 1.2 m clear and they cover at most 75% of the ground. A footing is the line plus 0.5 m at
+ * each end; as wide as the line's load plus 10% needs on the bearing, in 50 mm steps, at least 1 m; 0.15 m + a fifth of
+ * its width or an eighth of the span between its columns deep, at least 0.3 m, in 50 mm steps. Bars 150 mm apart:
+ * across and along at the bottom (12 mm, 16 mm from 2.5 m wide) and 12 mm along at the top.
+ */
+function combined(i: Inputs, g: ReturnType<typeof grid>) {
+  if (footDepth(i) > 1.5) return null; // not under deep footings (2026-12-17)
+  const kg = (mm: number) => (mm * mm) / 162;
+  const step = (x: number) => Math.round((x + 0.05) * 100) / 100;
+  let best: { m3: number; sized: [number, number, number][]; len: number } | null = null;
+  for (const [along, across, inLine, lines] of [[g.long, g.short, g.nx, g.ny], [g.short, g.long, g.ny, g.nx]]) {
+    const len = Math.round((along + 1) * 100) / 100;
+    const span = along / (inLine - 1);
+    const spacing = across / (lines - 1);
+    // Outer lines: 2 corners (1 part) and edge columns (2); inner lines: 2 edge columns (2) and inner ones (4).
+    const sized: [number, number, number][] = [];
+    for (const [n, parts] of [[2, 2 * (inLine - 1)], [lines - 2, 4 * (inLine - 1)]]) {
+      if (n <= 0) continue;
+      let w = 1; while (w * len < (i.footingLoad * parts * 1.1) / i.soilBearing - 1e-9) w = step(w);
+      let h = 0.3; while (h < Math.max(0.15 + w / 5, span / 8) - 1e-9) h = step(h);
+      sized.push([n, w, h]);
+    }
+    const outer = sized[0][1]; const inner = sized[1]?.[1] ?? outer;
+    const clear = lines > 2 ? spacing - Math.max((outer + inner) / 2, inner) : spacing - outer;
+    const area = sized.reduce((a, [n, w]) => a + n * len * w, 0);
+    if (clear < 1.2 || area / g.floorM2 > 0.75) continue;
+    const m3 = sized.reduce((a, [n, w, h]) => a + n * len * w * h, 0);
+    if (!best || m3 < best.m3) best = { m3, sized, len };
+  }
+  if (!best) return null;
+  const { len } = best;
+  let m3 = 0; let steel = 0; let lean = 0; let pits = 0; let deepest = 0; let forms = 0;
+  for (const [n, w, h] of best.sized) {
+    const mm = w >= 2.5 ? 16 : 12;
+    const across = Math.floor((len - 0.15) / 0.15 + 1e-9) + 1;
+    const alongBars = Math.floor((w - 0.15) / 0.15 + 1e-9) + 1;
+    m3 += n * len * w * h;
+    steel += n * (across * (w - 0.15 + 0.2) * kg(mm) + alongBars * (len - 0.15 + 0.2) * (kg(mm) + kg(12)));
+    lean += n * (len + 0.15) * (w + 0.15) * 0.075;
+    pits += n * (len + 0.6) * (w + 0.6) * (footDepth(i) + 0.15);
+    forms += n * 2 * (len + w) * h;
+    deepest = Math.max(deepest, h);
+  }
+  m3 += g.nx * g.ny * i.columnWidth * i.columnDepth * Math.max(0, footDepth(i) - deepest);
+  const scale = i.capConcrete / m3;
+  return { capKg: steel * scale, lean: lean * scale, pits, deepest, raft: null as { a: number; b: number; h: number } | null, forms: forms as number | null, m3, kg: steel };
 }
 
 function raft(i: Inputs, g: ReturnType<typeof grid>) {
   const a = Math.round((g.long + 1) * 100) / 100; const b = Math.round((g.short + 1) * 100) / 100;
   const edges = 2 * (g.nx - 2) + 2 * (g.ny - 2); const inner = (g.nx - 2) * (g.ny - 2);
-  if ((i.footingLoad * (4 + 2 * edges + 4 * inner) * 1.1) / (a * b) > i.soilBearing) return null;
   const floors = i.buildingFloors ?? i.floors;
   let h = 0.3; while (h < Math.min(1, 0.25 + 0.05 * floors) - 1e-9) h = Math.round((h + 0.05) * 100) / 100;
+  // Since 2026-12-17: the raft's own weight (24 kN/m³) on the soil, in place of the 10%.
+  if ((i.footingLoad * (4 + 2 * edges + 4 * inner) + a * b * h * 24) / (a * b) > i.soilBearing) return null;
   const kg = (mm: number) => (mm * mm) / 162;
   const both = (mm: number) => ((Math.floor((b - 0.15) / 0.15 + 1e-9) + 1) * (a - 0.15 + 0.2) + (Math.floor((a - 0.15) / 0.15 + 1e-9) + 1) * (b - 0.15 + 0.2)) * kg(mm);
   const m3 = a * b * h + g.nx * g.ny * i.columnWidth * i.columnDepth * Math.max(0, footDepth(i) - h);
   const scale = i.capConcrete / m3;
-  return { capKg: (both(16) + both(12)) * scale, lean: (a + 0.15) * (b + 0.15) * 0.075 * scale, pits: (a + 0.6) * (b + 0.6) * (footDepth(i) + 0.15), deepest: h, raft: { a, b, h } };
+  return { capKg: (both(16) + both(12)) * scale, lean: (a + 0.15) * (b + 0.15) * 0.075 * scale, pits: (a + 0.6) * (b + 0.6) * (footDepth(i) + 0.15), deepest: h, raft: { a, b, h } as { a: number; b: number; h: number } | null, forms: null as number | null,
+    m3, kg: both(16) + both(12) };
+}
+
+/** Combined footings or the raft, whichever has less concrete plus steel (100 kg taken as 1 m³), before scaling. */
+function cheaperOf<T extends { m3: number; kg: number }>(c: T | null, r: T | null): T | null {
+  if (!c || !r) return c ?? r;
+  return c.m3 + c.kg / 100 <= r.m3 + r.kg / 100 ? c : r;
 }
 
 /** The column grid of the preliminary design, worked out on its own: rows of columns about 5 m apart. */
@@ -282,7 +342,8 @@ function separate(given: Inputs) {
   // floor of flats), or flats, maybe another number of them (the room walls change, the outer walls stay).
   const use = i.groundUse === 'parking' || i.groundUse === 'house' ? i.groundUse : 'flats';
   // With one floor the ground floor is the only floor: it has the flats per floor.
-  const groundFlats = use === 'flats' ? (i.floors <= 1 ? i.units : Math.max(1, Math.round(i.groundUnits ?? i.units))) : use === 'house' ? i.units : 0;
+  // Since 2026-12-17 (the owner's decision) a 1-floor building uses the ground floor's own number of flats too.
+  const groundFlats = use === 'flats' ? Math.max(1, Math.round(i.groundUnits ?? i.units)) : use === 'house' ? i.units : 0;
   const roomWalls = (u: number) => u * (i.bedrooms * i.wallPerBedroom + i.washrooms * i.wallPerWashroom + i.kitchens * i.wallPerKitchen + i.balconies * i.wallPerBalcony);
   const homes = i.units * (i.floors - 1) + (use === 'parking' ? 0 : use === 'house' ? 1 : groundFlats);
   // Each brick with its joints, in metres.
@@ -386,6 +447,7 @@ function separate(given: Inputs) {
   const capDepth = found ? Math.max(0.75, 2 * i.pileDia) : feet ? feet.deepest : 0;
   const raft = feet?.raft ?? found?.raft;
   if (raft && i.capConcrete > 0) forms += 2 * (raft.a + raft.b) * raft.h;
+  else if (feet?.forms != null && i.capConcrete > 0) forms += feet.forms; // combined footings: each one's own edge
   else if ((found || feet) && i.capConcrete > 0) {
     const caps = Math.max(1, i.columnCount);
     forms += caps * 4 * Math.sqrt(i.capConcrete / capDepth / caps) * capDepth;

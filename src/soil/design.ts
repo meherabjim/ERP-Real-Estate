@@ -17,7 +17,8 @@
  *   with its bearing (bearingAt) and whether soft ground (N below 4) is within 3 m under it.
  * - N is the N60 where the report gives it, else the field N, as for footings.
  */
-import { PILE_CHOICES, SHALLOW } from '../estimator/design';
+import { extraPileChoices, PILE_CHOICES, SHALLOW, type PileChoice } from '../estimator/design';
+import { clayShareOfHoles } from '../estimator/assumedSoil';
 import { FOOTING } from '../estimator/piling';
 import type { Borehole, Pair, SoilDoc, Spt } from './model';
 import { firmFrom, looseUnderWater } from './summary';
@@ -147,6 +148,22 @@ export function pileChoicesFrom(doc: Pick<SoilDoc, 'boreholes'> & Partial<Pick<S
   if (!layer) return { choices: keep(choices), layer, reach: 'noLayer' as const };
   const long = choices.filter((c) => c.pileLength >= layer.tip - 0.05 || near(c));
   return long.length ? { choices: keep(long), layer, reach: 'ok' as const } : { choices: keep(choices), layer, reach: 'tooDeep' as const };
+}
+
+/**
+ * The pile sizes to ask the report for, in the order they are tried (design.ts planFromReport): the usual ones
+ * (pileChoicesFrom, stage 0), then 762 mm piles and longer piles down to the deepest reading every borehole reaches
+ * (stages 1 and 2), each with the share of its load from clay and silt friction in the report's weakest borehole, the
+ * part the group efficiency reduces (1 when it cannot be worked out, the safe side). [VERIFY with the engineer.]
+ */
+export function reportPileChoices(doc: Pick<SoilDoc, 'boreholes'> & Partial<Pick<SoilDoc, 'conclusions'>>): (Omit<PileChoice, 'capacity'> & { stage: number })[] {
+  const holes = doc.boreholes.filter((h) => h.spt.length).map((h) => h.spt.map((x) => [x.depth_m, x.soil, nOf(x)] as [number, string, number]));
+  const deepest = holes.length ? Math.min(...holes.map((h) => Math.max(...h.map((x) => x[0])))) : 0;
+  const share = (pileDia: number, pileLength: number) => clayShareOfHoles(holes, pileDia, pileLength) ?? 1;
+  return [
+    ...pileChoicesFrom(doc).choices.map((c) => ({ ...c, stage: 0 })),
+    ...extraPileChoices(deepest).map(({ pileDia, pileLength, stage }) => ({ pileDia, pileLength, stage })),
+  ].map((c) => ({ ...c, clayShare: share(c.pileDia, c.pileLength) }));
 }
 
 /** The pile lengths, in metres, worth asking the report for. */

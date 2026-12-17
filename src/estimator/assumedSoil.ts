@@ -45,11 +45,21 @@ const FS = 3;
  * safety factor (0 for none).
  */
 export function sptCapacityKn(spt: [number, string, number][], dia: number, length: number, floorKpa = 0): number | null {
+  const p = sptParts(spt, dia, length, floorKpa);
+  return p && Math.max(0, (p.clay + p.sand + p.base - p.weight) / FS);
+}
+
+/**
+ * The parts of one pile's ultimate load, kN, before the safety factor: skin friction in clay and silt layers, skin
+ * friction in sand layers, end bearing, and the pile's own weight. Null when the readings do not reach the tip.
+ */
+export function sptParts(spt: [number, string, number][], dia: number, length: number, floorKpa = 0) {
   if (!(dia > 0) || !(length > 0) || !spt.length) return null;
   const rows = [...spt].sort((a, b) => a[0] - b[0]);
   if (rows[rows.length - 1][0] < length - 0.05) return null;
   let prev = 0;
-  let skin = 0;
+  let clay = 0;
+  let sand = 0;
   for (const [depth, soil, raw] of rows) {
     if (prev >= length) break;
     const dz = Math.min(length, depth) - prev;
@@ -57,13 +67,42 @@ export function sptCapacityKn(spt: [number, string, number][], dia: number, leng
     if (dz <= 0) continue;
     const n = Math.min(raw, 50);
     const f = soil === 'sand' ? Math.min(n, 100) : Math.min(0.5 * 6 * n, 100);
-    skin += Math.max(f, floorKpa) * Math.PI * dia * dz;
+    const kn = Math.max(f, floorKpa) * Math.PI * dia * dz;
+    if (soil === 'sand') sand += kn; else clay += kn;
   }
   const tip = [...rows].sort((a, b) => Math.abs(a[0] - length) - Math.abs(b[0] - length) || a[0] - b[0])[0];
   const n = Math.min(tip[2], 50);
   const area = (Math.PI * dia * dia) / 4;
   const base = (tip[1] === 'sand' ? Math.min((13.3 * n * length) / dia, 133 * n) : 9 * 6 * n) * area;
-  return Math.max(0, (skin + base - 24 * area * length) / FS);
+  return { clay, sand, base, weight: 24 * area * length };
+}
+
+/**
+ * The share of one pile's load that comes from skin friction in clay and silt layers (0 to 1), the part the group
+ * efficiency acts on (piling.ts groupEfficiency): sand friction and end bearing keep their full value. Each layer's
+ * friction counts by its own soil, so a pile through clay into sand has only its clay part reduced.
+ * [VERIFY with the engineer.] Null when the readings do not reach the tip.
+ */
+export function claySharePart(spt: [number, string, number][], dia: number, length: number, floorKpa = 0): number | null {
+  const p = sptParts(spt, dia, length, floorKpa);
+  if (!p) return null;
+  const total = p.clay + p.sand + p.base - p.weight;
+  return total > 0 ? Math.min(1, p.clay / total) : 1;
+}
+
+/**
+ * The clay share of the weakest borehole (the one with the lowest load) among `holes`, for a pile size: the borehole
+ * that sets the pile's value also sets how much of it the group efficiency reduces. Null when none reaches the tip.
+ */
+export function clayShareOfHoles(holes: [number, string, number][][], dia: number, length: number, floorKpa = 0): number | null {
+  let low: { kn: number; share: number } | null = null;
+  for (const spt of holes) {
+    const kn = sptCapacityKn(spt, dia, length, floorKpa);
+    const share = claySharePart(spt, dia, length, floorKpa);
+    if (kn === null || share === null) continue;
+    if (!low || kn < low.kn) low = { kn, share };
+  }
+  return low?.share ?? null;
 }
 
 /**
@@ -71,13 +110,14 @@ export function sptCapacityKn(spt: [number, string, number][], dia: number, leng
  * `frictionKpa` is the assumed safe friction (pileFriction), used as a floor for the soft layers. Null when a report's
  * readings do not reach the pile tip.
  */
-export function assumedCapacityKn(dia: number, length: number, frictionKpa: number): { kn: number; report: string; borehole: string } | null {
-  let low: { kn: number; report: string; borehole: string } | null = null;
+export function assumedCapacityKn(dia: number, length: number, frictionKpa: number): { kn: number; report: string; borehole: string; clayShare: number } | null {
+  let low: { kn: number; report: string; borehole: string; clayShare: number } | null = null;
   for (const r of SAMPLE_PROFILES) {
     for (const h of r.holes) {
-      const kn = sptCapacityKn(h.spt, dia, length, Math.max(0, frictionKpa) * FS);
+      const floor = Math.max(0, frictionKpa) * FS;
+      const kn = sptCapacityKn(h.spt, dia, length, floor);
       if (kn === null) return null;
-      if (!low || kn < low.kn) low = { kn, report: r.name, borehole: h.code };
+      if (!low || kn < low.kn) low = { kn, report: r.name, borehole: h.code, clayShare: claySharePart(h.spt, dia, length, floor) ?? 1 };
     }
   }
   return low && { ...low, kn: Math.trunc(low.kn * 10) / 10 };

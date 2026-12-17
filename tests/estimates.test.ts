@@ -125,7 +125,10 @@ describe('calculations', () => {
     }
   });
   it('adds piles under the edge and corner columns for earthquakes, from 4 floors, unless turned off', () => {
-    const i: Inputs = { ...old, units: 4, unitArea: 1200, floors: 10 };
+    // 2026-12-18: with no soil layers known the piles are now taken as in clay (group efficiency on all friction), and
+    // the edge column's 4 piles then carry the sway too. This test checks the extra piles on sand-like friction, so
+    // its soil is set to sand (pileClayShare 0); the clay case is the next test.
+    const i: Inputs = { ...old, units: 4, unitArea: 1200, floors: 10, pileClayShare: 0 };
     const r = calculateEstimate(i);
     const off = preliminaryDesign({ ...i, withQuakePiles: false }, r, 400, i.pileDia).piles!;
     const on = preliminaryDesign(i, r, 400, i.pileDia).piles!;
@@ -146,6 +149,22 @@ describe('calculations', () => {
     // A low building is left as it was.
     const low: Inputs = { ...i, floors: 3 };
     expect(preliminaryDesign(low, calculateEstimate(low), 400, i.pileDia).piles!.quake).toBe(0);
+  });
+  it('with no soil layers known (taken as clay), the 4 piles of an edge column already carry the earthquake push (2026-12-18)', () => {
+    const i: Inputs = { ...old, units: 4, unitArea: 1200, floors: 10 };
+    expect(i.pileClayShare ?? '').toBe('');
+    const r = calculateEstimate(i);
+    const off = preliminaryDesign({ ...i, withQuakePiles: false }, r, 400, i.pileDia).piles!;
+    const on = preliminaryDesign(i, r, 400, i.pileDia).piles!;
+    // The group of 4 loses a fifth on clay, so the edge needs 4 piles for its gravity load alone, and the push fits too.
+    expect(off.perColumn.edge).toBe(4);
+    expect(on.perColumn.edge).toBe(4);
+    expect(on.perColumn.corner).toBe(off.perColumn.corner);
+    expect(on.quake).toBe(0);
+    expect(on.total).toBe(off.total);
+    // The same building on sand needs earthquake piles: clay asks for more piles before the push.
+    const sand = preliminaryDesign({ ...i, pileClayShare: 0, withQuakePiles: false }, r, 400, i.pileDia).piles!;
+    expect(off.total).toBeGreaterThan(sand.total);
   });
 
   it('a square pile has its full area', () => {
@@ -813,12 +832,18 @@ describe('the automatic plan from the land', () => {
 });
 
 describe('the ground floor', () => {
-  it('with one floor, the ground floor is the only floor, so it has the flats per floor', () => {
+  // Changed 2026-12-17 (the owner's decision): until then a 1-floor building always had the flats per floor and the
+  // ground floor's own number was ignored, which let a second floor make the building cheaper (estimate-random, see
+  // one-floor-ground-flats.test.ts). Now one floor uses the ground floor's number too; left empty, the flats per floor.
+  it('with one floor, the ground floor is the only floor, and it has the ground floor\'s own number of flats', () => {
     const one = { ...base, floors: 1, units: 2, unitArea: 1800, groundUse: 'flats', groundUnits: 5, plotKatha: 10, landUnit: 'katha' };
-    expect(groundFlat(one)).toBeNull();
-    expect(checkInputs(one, limits)).toEqual({});
-    expect(calculateEstimate(one).volumes.homes).toBe(2);
-    expect(calculateEstimate(one).cost.total).toBe(calculateEstimate({ ...one, groundUnits: null }).cost.total);
+    // 5 flats share the 2 × 1800 sq ft floor: 720 sq ft each, too small for 3 bedrooms and 3 washrooms.
+    expect(groundFlat(one)!.unitArea).toBe(720);
+    expect(checkInputs(one, limits).groundUnits?.en).toMatch(/^Each ground-floor flat is about 720 sq ft\./);
+    expect(calculateEstimate(one).volumes.homes).toBe(5);
+    expect(calculateEstimate({ ...one, groundUnits: null }).volumes.homes).toBe(2);
+    expect(calculateEstimate(one).cost.total).not.toBe(calculateEstimate({ ...one, groundUnits: null }).cost.total);
+    expect(groundFlat({ ...one, groundUnits: null })).toBeNull();
   });
 
   it('more flats on the ground floor are smaller, and their rooms must fit', () => {

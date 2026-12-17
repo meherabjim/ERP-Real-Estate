@@ -13,7 +13,9 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculateEstimate, outerWall, STRIP, type Inputs } from '../src/estimator/calc';
-import { chooseFoundation, shallowSoil } from '../src/estimator/design';
+import { carriedWeight, chooseFoundation, frameOnly, preliminaryDesign, shallowSoil, TANK, tankLoad } from '../src/estimator/design';
+import { columnGrid, footingDetail, RAFT } from '../src/estimator/piling';
+import { floorLoad } from '../src/estimator/strict';
 import { checkInputs, type Limits } from '../src/estimator/inputs';
 import { perSqft, selfChecks, USUAL } from '../src/estimator/selfCheck';
 import { costName, NO_FOUNDATION, notIncluded } from '../src/estimator/tables';
@@ -63,10 +65,16 @@ describe('the estimate against published planning figures', () => {
           // so they are not compared with the ranges.
           // The same tower with parking below joined it in step 5 (owner's decision of 2026-12-15): with 250 mm outer
           // walls it is heavy enough that the assumed piles no longer fit (they still did with 127 mm walls).
+          // Changed 2026-12-18: both towers had no foundation. Now, when no usual pile fits, wider piles, longer piles
+          // and a pile raft are tried in turn (the owner's order); the 10% gone from the load and the group efficiency
+          // acting on the clay friction only help too. Both stand on 80 piles of 406 mm, 27.4 m long (the longer
+          // piles), 3 widths apart. They stay out of the pool, so the share still compares with the earlier steps.
           if (floors === 15 && units === 1 && area === 1200 && (ground === 'flats' || ground === 'parking')) {
-            expect([source, r.volumes.concrete.cap, r.volumes.concrete.pile]).toEqual(['none', 0, 0]);
-            expect(costName(r, 'en', source)).toBe('Incomplete – no foundation: subtotal');
-            expect(notIncluded(r, 'en', source).startsWith(NO_FOUNDATION.en)).toBe(true);
+            const p = r.quantities.foundation.pile!;
+            expect([source, p.count, p.width, p.length]).toEqual(['assumedPiles', 80, 0.406, 27.4]);
+            expect(r.volumes.concrete.cap).toBeGreaterThan(0);
+            expect(costName(r, 'en', source).startsWith('Incomplete')).toBe(false);
+            expect(notIncluded(r, 'en', source).startsWith(NO_FOUNDATION.en)).toBe(false);
             continue;
           }
           expect(source, `${floors} floors, ${units} × ${area} ${ground}`).not.toBe('none');
@@ -160,13 +168,88 @@ describe('cases added after step 9', () => {
     expect(['footing', 'raft']).toContain(source);
     expect(r.volumes.concrete.pile).toBe(0);
     expect(r.cost.works.rows.map((w) => w.id)).not.toContain('lift');
-    // Its figures against the published ranges, written down (not asserted): with the 250 mm outer walls of step 5
-    // its footings would cover 57% of the ground, so it is on a raft (over half, RAFT.share) and above the ranges:
-    // about ৳3,007 a sq ft, 6.6 kg of steel, 0.61 bag of cement, 15.3 bricks, 1.94 cft of chips. With 127 mm outer
-    // walls it stays on footings at about ৳2,620 a sq ft. [DECIDE with the engineer: the raft share or the wall.]
+    // Its figures against the published ranges, written down (not asserted): until 2026-12-17 its footings' own weight
+    // was counted in the load that sized them, so they covered 57% of the ground and it went on a raft at about
+    // ৳3,007 a sq ft. Without that double count (design.ts carriedWeight) it is on separate footings: see the next test.
     const per = perSqft(r);
     expect(per.cost).toBeGreaterThan(0);
     expect(outer).toBe(0.25);
+  });
+
+  it('the 2-floor house: about 30-40 kN/m² on its footprint, separate footings on 100 kN/m², combined footings before a raft', () => {
+    const { r, source, outer } = estimate(2, 1, 1000, 3, 3, 'house');
+    const raw: Inputs = { ...base, floors: 2, units: 1, unitArea: 1000, bedrooms: 3, washrooms: 3, groundUse: 'house', landUnit: 'katha',
+      plotKatha: 3, withLift: 'no', withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true };
+    const on = (extra: Inputs) => chooseFoundation(fitSpace({ ...raw, ...extra }, false), { plan: null, soil: null, report: false });
+    const c = on({});
+    expect(calculateEstimate(c.inputs).cost.total).toBeCloseTo(r.cost.total, 0);
+    const i = c.inputs;
+    const g = columnGrid(i);
+    // The load the columns bring down, without the footings' own weight: 30 to 40 kN/m² of footprint for 2 floors.
+    const kPa = (carriedWeight(i, r) + floorLoad(i, r)) / g.footprintM2;
+    expect(kPa).toBeGreaterThan(30);
+    expect(kPa).toBeLessThan(40);
+    // The outer walls are 250 mm, the inner ones 127 mm, and stop at the slab: the outer part where the beams are is
+    // taken off the load only (the bricks are still counted there in the cost, as the field says).
+    expect([outer, i.wallThickness]).toEqual([0.25, 0.127]);
+    expect(r.volumes.wallInBeams).toBeGreaterThan(0);
+    // Separate footings on the assumed 100 kN/m², covering under half the ground (RAFT.share unchanged).
+    expect([source, i.soilBearing]).toEqual(['footing', 100]);
+    const f = footingDetail(i)!;
+    expect([f.raft, f.combined]).toEqual([undefined, undefined]);
+    const share = f.groups.reduce((s, x) => s + x.caps * x.a * x.b, 0) / (g.lengthM * g.widthM);
+    expect(share).toBeLessThan(RAFT.share);
+    // Steel, cement and chips are in the published ranges.
+    const per = perSqft(r);
+    const range = RANGE(false, outer);
+    for (const k of ['steel', 'cement', 'chips'] as const) {
+      expect(per[k], k).toBeGreaterThanOrEqual(range[k][0]);
+      expect(per[k], k).toBeLessThanOrEqual(range[k][1]);
+    }
+    // KNOWN ISSUE (2026-12-17, not hidden, the ranges are not changed): bricks and cost are ABOVE the published ranges
+    // for this house, about 15.3 bricks a sq ft (range 6 to 14 with 250 mm outer walls) and about ৳2,644 a sq ft (range
+    // ৳1,800 to ৳2,400 on the ground). A small house has much wall for its floor, and the boundary wall, water and wiring
+    // are all counted. When either comes into its range, this test fails on purpose: then look again and update it.
+    expect(per.bricks).toBeGreaterThan(range.bricks[1]);
+    expect(per.cost).toBeGreaterThan(range.cost[1]);
+    // Cheaper than the raft it had before.
+    const raft = on({ foundationType: 'mat' });
+    expect(footingDetail(raft.inputs)?.raft).toBe(true);
+    expect(per.cost).toBeLessThan(perSqft(calculateEstimate(raft.inputs)).cost);
+    // On weaker soil: separate footings would not fit or would cover over half the ground, so one long footing under
+    // each line of columns comes first (95 to 50 kN/m²), then the raft when those would leave too little gap or cover
+    // over 75% (45 and 40), then piles.
+    const kindOn = (q: number) => { const d = footingDetail(on({ soilBearing: q }).inputs); return d?.raft ? 'raft' : d?.combined ? 'combined' : d ? 'footing' : 'none'; };
+    expect([100, 80, 50, 45].map(kindOn)).toEqual(['footing', 'combined', 'combined', 'raft']);
+    const combined = on({ soilBearing: 80 });
+    expect(combined.why.en).toMatch(/^Combined footings/);
+    expect(perSqft(calculateEstimate(combined.inputs)).cost).toBeLessThan(perSqft(calculateEstimate(on({ soilBearing: 45 }).inputs)).cost);
+  });
+
+  it('the foundation load (2026-12-17): pile caps stay in, footings drop out, no 10% on top, the water tank added', () => {
+    const raw: Inputs = { ...base, floors: 2, units: 1, unitArea: 1000, bedrooms: 3, washrooms: 3, groundUse: 'house', landUnit: 'katha',
+      plotKatha: 3, withLift: 'no', withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true };
+    const fitted = fitSpace(raw, false);
+    // frameOnly's passes size the columns only: the foundation is the same kind after 1 pass as after 3.
+    const kind = (i: Inputs) => { const d = footingDetail({ ...fitted, ...i }); return d?.raft ? 'raft' : d?.combined ? 'combined' : d ? 'footing' : 'none'; };
+    const one = frameOnly(fitted, true, true, 1);
+    const three = frameOnly(fitted, true, true, 3);
+    expect(kind(one)).toBe('footing');
+    expect(kind(three)).toBe(kind(one));
+    // The concrete under the columns does not change the load: with or without it, the same.
+    const i = { ...fitted, ...three };
+    const r = calculateEstimate(i);
+    expect(carriedWeight(i, r)).toBeCloseTo(carriedWeight({ ...i, capConcrete: 0 }, calculateEstimate({ ...i, capConcrete: 0 })), 6);
+    // With piles the caps are on the piles, so their weight stays in the load: 24 kN a m³.
+    const piled = { ...i, pileCount: 24, capConcrete: 20 };
+    const rp = calculateEstimate(piled);
+    expect(carriedWeight(piled, rp) - carriedWeight({ ...piled, capConcrete: 0 }, calculateEstimate({ ...piled, capConcrete: 0 }))).toBeCloseTo(20 * 24, 6);
+    // The load is the weight, the floors' people and finishes and the water tank, with no 10% on top. The tank is
+    // 10 kN a home unless the engineer enters it: this house has 2 homes (the house below and one flat).
+    const d = preliminaryDesign(i, r, null, i.pileDia);
+    expect(tankLoad(i)).toBe(TANK.perHome * 2);
+    expect(d.load).toBeCloseTo(carriedWeight(i, r) + floorLoad(i, r) + 20, 6);
+    expect(tankLoad({ ...i, waterTankLoad: 55 })).toBe(55);
   });
 
   it('the plan\'s example soil (15.1) drives the design: water, soft top, the pile tip and the report\'s own length', () => {

@@ -65,7 +65,7 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
       amounts: concrete(q.pileMix, q.pileSteel, true),
     },
     {
-      id: 'cap', name: f.caps?.raft ? (f.caps.footing ? t('র‍্যাফট ফাউন্ডেশন', 'Raft foundation') : t('পাইল র‍্যাফট', 'Pile raft')) : f.caps?.footing ? t('ফুটিং', 'Footings') : t('পাইল ক্যাপ', 'Pile caps'),
+      id: 'cap', name: f.caps?.raft ? (f.caps.footing ? t('র‍্যাফট ফাউন্ডেশন', 'Raft foundation') : t('পাইল র‍্যাফট', 'Pile raft')) : f.caps?.footing ? (f.caps.combined ? t('কম্বাইন্ড ফুটিং', 'Combined footings') : t('ফুটিং', 'Footings')) : t('পাইল ক্যাপ', 'Pile caps'),
       work: f.caps?.footing
         ? t(`${f.caps.caps}টি ফুটিং ও মাটির নিচের কলাম ${n(v.concrete.cap, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(f.capLeanM3, 2)} ঘনমিটার`,
           `${f.caps.caps} footings and the columns below ground, ${n(v.concrete.cap, 2)} m³, with ${n(f.capLeanM3, 2)} m³ of lean concrete under them`)

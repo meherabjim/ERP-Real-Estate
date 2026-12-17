@@ -11,13 +11,13 @@
  * - at least 2 piles under each column, 3 pile widths apart, and the cap 150 mm past the piles
  * - concrete 25 MPa, steel 420 MPa, 1.5% steel in columns, loads multiplied by 1.4 for the column size
  */
-import { calculateEstimate, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB, STRIP } from './calc';
-import { capDetail, capSize, columnGrid, pileRoom, FOOTING, footingDetail, footingSize, pilesPerColumn } from './piling';
+import { calculateEstimate, homeCount, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB, STRIP } from './calc';
+import { capDetail, capSize, columnGrid, DETAIL, pileRoom, FOOTING, footingDetail, footingSize, groupFactor, pilesFor, pilesPerColumn, clayShareOf } from './piling';
 import type { Text } from './fields';
 import { floorLoad, ownWeight, pileValueKn, type Capacity } from './strict';
 import { assumedCapacityKn, SAMPLE_PROFILES } from './assumedSoil';
 
-export const DESIGN = { extra: 0.1, fc: 25, fy: 420, steel: 0.015, factor: 1.4 };
+export const DESIGN = { fc: 25, fy: 420, steel: 0.015, factor: 1.4 };
 
 export interface Design {
   footprintM2: number; lengthM: number; widthM: number;
@@ -38,10 +38,42 @@ export interface Design {
     quake: number };
 }
 
+/** Brickwork's weight in kN/m³ for the load (the same as strict.ts) [VERIFY]. */
+const WALL_KN = 18;
+/** Concrete's weight in kN/m³ (the same as strict.ts). */
+const CONCRETE_KN = 24;
+
+/**
+ * The building's own weight that the columns bring down to the foundation, kN: ownWeight without two things that
+ * would be counted twice.
+ * - Footings or a raft on the ground (no piles) carry their own weight straight to the soil, and footingSize already
+ *   adds 10% for the footing and the soil on it. Counting their concrete here too made the footings bigger, which made
+ *   them heavier on the next pass: a 2-floor house went to a raft. Pile caps stay in, as the piles carry them.
+ * - The outer walls' part where the outer beams are (volumes.wallInBeams): the beams' concrete is already counted.
+ */
+export function carriedWeight(i: Inputs, r: Result): number {
+  const footings = !((Number(i.pileCount) || 0) > 0) ? r.volumes.concrete.cap : 0;
+  return ownWeight(r) - footings * CONCRETE_KN - (r.volumes.wallInBeams ?? 0) * WALL_KN;
+}
+
+/**
+ * The roof water tank, full, kN: the engineer's value, or TANK.perHome for each home. Where 10 kN comes from (assumed,
+ * [VERIFY with the engineer]): 5 people a home (as the estimate counts people for the lift), about 150 litres each a
+ * day, one day stored on the roof: 750 litres, about 7.5 kN, and with the tank and its stand rounded up to 1 tonne.
+ */
+export const TANK = { perHome: 10 };
+export function tankLoad(i: Inputs): number {
+  const set = i.waterTankLoad;
+  if (set !== null && set !== undefined && set !== '' && Number.isFinite(Number(set))) return Math.max(0, Number(set));
+  return isLoadBearing(i) ? 0 : TANK.perHome * homeCount(i);
+}
+
 /** `perPileKn` is the strict capacity of one pile from the soil report check; `pileDia` its width in metres. */
 export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null, pileDia: number): Design {
   const { footprintM2, lengthM, widthM, columnsX, columnsY, columns, corners, edges, inner } = columnGrid(i);
-  const load = Math.max((ownWeight(r) + floorLoad(i, r)) * (1 + DESIGN.extra), i.buildingLoad ?? 0);
+  // No 10% on top any more (2026-12-17): the stairs, lift walls and parapet are already in the own weight. The roof
+  // water tank is the one load the estimate did not count.
+  const load = Math.max(carriedWeight(i, r) + floorLoad(i, r) + tankLoad(i), i.buildingLoad ?? 0);
   // Parts of the floor: corners 1 each, edges 2, inner columns 4.
   const parts = corners + 2 * edges + 4 * inner;
   const onePart = load / parts;
@@ -54,13 +86,14 @@ export function preliminaryDesign(i: Inputs, r: Result, perPileKn: number | null
 
   let piles: Design['piles'] = null;
   if (perPileKn && perPileKn > 0) {
-    const gravity = pilesPerColumn(onePart / perPileKn);
+    const share = clayShareOf(i);
+    const gravity = pilesPerColumn(onePart / perPileKn, share);
     // With the earthquake on, a corner or edge column also carries the push of the sway (quakeForces). The worst
     // direction is used for all of them, as the earthquake can come from any side.
     const push = quakePilesOn(i) ? quakeForces(i, r).added : 0;
     const perColumn = push > 0 ? {
-      corner: Math.max(gravity.corner, Math.ceil((onePart + push) / perPileKn - 1e-9)),
-      edge: Math.max(gravity.edge, Math.ceil((2 * onePart + push) / perPileKn - 1e-9)),
+      corner: Math.max(gravity.corner, pilesFor((onePart + push) / perPileKn, share)),
+      edge: Math.max(gravity.edge, pilesFor((2 * onePart + push) / perPileKn, share)),
       inner: gravity.inner,
     } : gravity;
     const count = (c: typeof gravity) => corners * c.corner + edges * c.edge + inner * c.inner;
@@ -163,16 +196,20 @@ export const footingsWithoutReport = (i: Inputs) => (i.buildingFloors ?? i.floor
  * until there is a report. The columns are always worked out. Three passes, because the columns and footings add
  * a little weight.
  */
-export function frameOnly(i: Inputs, footings = true, always = false): Inputs {
-  let patch: Inputs = { pileCount: 0, capConcrete: 0, footingLoad: null };
-  for (let pass = 0; pass < 3; pass += 1) {
-    const next = { ...i, ...patch };
-    const d = preliminaryDesign(next, calculateEstimate(next), null, i.pileDia);
-    const columns = { columnCount: d.columns, columnWidth: Math.min(1, d.columnSide), columnDepth: Math.min(1, d.columnSide), pileCount: 0 };
-    const footing = footings && (always || footingsWithoutReport(i)) ? footingDetail({ ...next, ...columns, footingLoad: d.onePart }) : null;
-    patch = { ...columns, footingLoad: footing ? d.onePart : null, capConcrete: footing ? Math.ceil(footing.m3 * 10) / 10 : 0 };
+export function frameOnly(i: Inputs, footings = true, always = false, passes = 3): Inputs {
+  // The passes size the columns only (their weight changes the load a little). The foundation is worked out once, at
+  // the end: its concrete never goes back into the load that sizes it (2026-12-17; before, a footing made bigger by its
+  // own weight got heavier on the next pass, and a 2-floor house ended on a raft).
+  let columns: Inputs = { pileCount: 0, capConcrete: 0, footingLoad: null };
+  let d = preliminaryDesign({ ...i, ...columns }, calculateEstimate({ ...i, ...columns }), null, i.pileDia);
+  for (let pass = 0; pass < passes; pass += 1) {
+    columns = { columnCount: d.columns, columnWidth: Math.min(1, d.columnSide), columnDepth: Math.min(1, d.columnSide), pileCount: 0, capConcrete: 0, footingLoad: null };
+    const next = { ...i, ...columns };
+    d = preliminaryDesign(next, calculateEstimate(next), null, i.pileDia);
   }
-  return patch;
+  const { capConcrete: _c, footingLoad: _f, ...sized } = columns;
+  const footing = footings && (always || footingsWithoutReport(i)) ? footingDetail({ ...i, ...sized, footingLoad: d.onePart }) : null;
+  return { ...sized, footingLoad: footing ? d.onePart : null, capConcrete: footing ? Math.ceil(footing.m3 * 10) / 10 : 0 };
 }
 
 /**
@@ -298,6 +335,16 @@ const tx = (bn: string, en: string): Text => ({ bn, en });
 export const ASSUMED_MARK = tx('আনুমানিক, মাটির রিপোর্ট লাগবে', 'approximate, soil report needed');
 const join = (parts: Text[]): Text | null => (parts.length ? tx(parts.map((w) => w.bn).join(' '), parts.map((w) => w.en).join(' ')) : null);
 
+const mmOf = (m: number) => String(Math.round(m * 1000));
+const ftOf = (m: number) => String(Math.floor(m / 0.3048 + 1e-6));
+/** The piles wanted and the room for them, for the "no foundation" warning. */
+function missText(a: { plan: PilePlan | null }, lang: 'bn' | 'en'): string {
+  const p = a.plan?.patch;
+  if (!p) return '';
+  const n = String(p.pileCount);
+  return lang === 'bn' ? ` সবচেয়ে কাছের চেষ্টা: ${n}টি পাইল লাগে।` : ` The nearest try needs ${n} piles.`;
+}
+
 /** Piles on the assumed soil friction for the foundation's floors, if they fit under the building at the usual spacing. */
 export function assumedPiles(i: Inputs): { plan: PilePlan | null; fits: boolean } {
   const tall = forFoundation(i);
@@ -310,10 +357,12 @@ export function assumedPiles(i: Inputs): { plan: PilePlan | null; fits: boolean 
  * (foundationFloors), unless the user chose a type (foundationType 'footing', 'mat' or 'pile'; 'auto' by default):
  * 1. the design signed at step 6, when it is for these floors (`design`);
  * 2. footings, when the foundation is for at most 5 floors, the ground is not soft and they fit between the columns;
- * 3. a raft (mat), when footings would not fit or would cover more than half the ground, and the soil carries it;
- * 4. piles from the soil report (`plan`) otherwise;
- * 5. without a report (or one with no pile values), piles on the assumed soil friction (pileFriction);
- * 6. no foundation only when even those piles do not fit under the building. The total is then incomplete.
+ * 3. combined footings (one long footing under each line of columns), when separate ones would not fit or would cover
+ *    more than half the ground, but these leave a clear gap and cover at most 75% (piling.ts combinedDetail);
+ * 4. a raft (mat), when combined footings would not do either, and the soil carries it;
+ * 5. piles from the soil report (`plan`) otherwise;
+ * 6. without a report (or one with no pile values), piles on the assumed soil friction (pileFriction);
+ * 7. no foundation only when even those piles do not fit under the building. The total is then incomplete.
  * A foundation for 0 floors (foundationFloors) is always on the ground. `soilBearing` in the inputs is the bearing
  * capacity to use (from the report where it has one). The patch marks assumed piles with pileWithoutTest, so a saved
  * estimate still says so.
@@ -348,6 +397,9 @@ export function chooseFoundation(i: Inputs, o: {
   const groundKind: FoundationKind = Number(ground.capConcrete) > 0 ? (footingDetail(ground)?.raft ? 'mat' : 'footing') : 'none';
   const q = Number(i.soilBearing) || 0;
   const name = { footing: tx('আলাদা ফুটিং', 'separate footings'), mat: tx('র‍্যাফট (পুরো ভবনের নিচে এক স্ল্যাব)', 'a raft (one slab under the whole building)'), pile: tx('পাইল', 'piles'), none: tx('কোনো ফাউন্ডেশন নয়', 'no foundation') };
+  // Combined footings (piling.ts combinedDetail) are footings too, with their own name.
+  const combinedName = tx('কম্বাইন্ড ফুটিং (কলামের প্রতিটি সারির নিচে একটি লম্বা ফুটিং)', 'combined footings (one long footing under each line of columns)');
+  const groundName = groundKind === 'footing' && footingDetail(ground)?.combined ? combinedName : name[groundKind];
   // No foundation at all: only the columns, sized for the floors built now.
   const nothing = (why: Text, warn: Text): FoundationChoice => {
     const patch = { ...frameOnly(i, false), pileWithoutTest: false };
@@ -364,14 +416,15 @@ export function chooseFoundation(i: Inputs, o: {
     const friction = Number(i.pileFriction) || 0;
     if (!a.plan || !a.fits) {
       return nothing(why, tx(
-        `ধরে নেওয়া মাটিতে (অ্যাপের দুটি নমুনা মাটির রিপোর্টের SPT, যেটায় কম আসে) যত পাইল লাগে, তা ৮০ ফুট পর্যন্ত লম্বা পাইলেও ভবনের নিচে ধরে না। তাই কোনো ফাউন্ডেশন ধরা হয়নি; মোট খরচ অসম্পূর্ণ। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে।`,
-        `On the assumed soil (the SPT readings of the app's two sample soil reports, the lower of the two) the piles needed do not fit under the building, even 80 ft long. So no foundation is counted; the total is incomplete. A soil report and an engineer’s design are needed.`));
+        `ধরে নেওয়া মাটিতে (অ্যাপের দুটি নমুনা মাটির রিপোর্টের SPT, যেটায় কম আসে) যত পাইল লাগে, তা ব্যাসের ৩ গুণ দূরে দূরে ভবনের নিচে ধরে না: ${mmOf(WIDE_PILE)} মিমি চওড়া পাইলে, ${ftOf(ASSUMED_DEPTH)} ফুট পর্যন্ত লম্বা পাইলে, আর মাটির ওপর ভার রাখা পাইল র‍্যাফটেও নয়।${missText(a, 'bn')} তাই কোনো ফাউন্ডেশন ধরা হয়নি; মোট খরচ অসম্পূর্ণ। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে।`,
+        `On the assumed soil (the SPT readings of the app's two sample soil reports, the lower of the two) the piles needed do not fit under the building 3 widths apart: not with ${mmOf(WIDE_PILE)} mm piles, not ${ftOf(ASSUMED_DEPTH)} ft long, and not under a pile raft that rests on the soil too.${missText(a, 'en')} So no foundation is counted; the total is incomplete. A soil report and an engineer’s design are needed.`));
     }
     const patch = { ...a.plan.patch, pileWithoutTest: true };
+    const raftNote = a.plan.pileRaft ? tx(' আলাদা ক্যাপে পাইল ধরে না, তাই পুরো ভবনের নিচে একটি পাইল র‍্যাফট, যার নিচের মাটিও কিছু ভার নেয়; প্রকৌশলীর নকশা লাগবে।', ' The piles do not fit under separate caps, so there is one pile raft under the whole building, with the soil under it carrying part of the load; it needs an engineer’s design.') : tx('', '');
     return {
       kind: 'pile', source: 'assumedPiles', plan: a.plan, patch, inputs: withFoundation(i, patch), why,
-      warn: tx(`${o.report ? 'মাটির রিপোর্টে পাইলের মান নেই' : 'মাটির রিপোর্ট নেই'}, তাই পাইল ধরে নেওয়া মাটিতে হিসাব করা: অ্যাপের দুটি নমুনা মাটির রিপোর্টের SPT, যেটায় কম আসে, নরম স্তরে ঘর্ষণ কমপক্ষে ${friction} কিলোনিউটন/বর্গমিটার। ${ASSUMED_MARK.bn}; রিপোর্টের পরে পাইলের সংখ্যা ও দৈর্ঘ্য বদলাবে।`,
-        `${o.report ? 'The soil report has no pile values' : 'There is no soil report'}, so the piles are worked out on an assumed soil: the SPT readings of the app's two sample soil reports, the lower of the two, with at least ${friction} kN/m² of friction in soft layers. Approximate, soil report needed; the number and length of the piles will change after a soil test.`),
+      warn: tx(`${o.report ? 'মাটির রিপোর্টে পাইলের মান নেই' : 'মাটির রিপোর্ট নেই'}, তাই পাইল ধরে নেওয়া মাটিতে হিসাব করা: অ্যাপের দুটি নমুনা মাটির রিপোর্টের SPT, যেটায় কম আসে, নরম স্তরে ঘর্ষণ কমপক্ষে ${friction} কিলোনিউটন/বর্গমিটার। ${ASSUMED_MARK.bn}; রিপোর্টের পরে পাইলের সংখ্যা ও দৈর্ঘ্য বদলাবে।${raftNote.bn}`,
+        `${o.report ? 'The soil report has no pile values' : 'There is no soil report'}, so the piles are worked out on an assumed soil: the SPT readings of the app's two sample soil reports, the lower of the two, with at least ${friction} kN/m² of friction in soft layers. Approximate, soil report needed; the number and length of the piles will change after a soil test.${raftNote.en}`),
     };
   };
   const soft = o.soil?.soft;
@@ -387,7 +440,7 @@ export function chooseFoundation(i: Inputs, o: {
   if (asked === 'footing' || asked === 'mat') {
     const askedName = name[asked as 'footing' | 'mat'];
     const warns: Text[] = [];
-    if (groundKind !== 'none' && groundKind !== asked) warns.push(tx(`${askedName.bn} চাওয়া হয়েছিল, কিন্তু এই ভারে ${name[groundKind].bn} লাগে, তাই সেটাই ধরা হয়েছে।`, `${askedName.en} were asked for, but this load needs ${name[groundKind].en}, so that is counted.`));
+    if (groundKind !== 'none' && groundKind !== asked) warns.push(tx(`${askedName.bn} চাওয়া হয়েছিল, কিন্তু এই ভারে ${groundName.bn} লাগে, তাই সেটাই ধরা হয়েছে।`, `${askedName.en} were asked for, but this load needs ${groundName.en}, so that is counted.`));
     if (softText) warns.push(tx(`মাটির রিপোর্টে ${softText.bn}; প্রকৌশলী পাইল বলতে পারেন।`, `In the soil report ${softText.en}; the engineer may ask for piles.`));
     if (ff > FOOTING.maxFloors) warns.push(tx(`${ff} তলা ভবন সাধারণত মাটির ওপরের ফাউন্ডেশনে হয় না; প্রকৌশলীর সাথে মিলিয়ে নিন।`, `A ${ff}-floor building is not usually on a shallow foundation; check with the engineer.`));
     return onGround(tx(`আপনি ${askedName.bn} বেছে নিয়েছেন।`, `You chose ${askedName.en}.`), join(warns));
@@ -407,19 +460,21 @@ export function chooseFoundation(i: Inputs, o: {
       const deep = { ...i, soilBearing: d.bearing, footingDepth: d.depth };
       const patch = { ...frameOnly(ff === 0 ? deep : forFoundation(deep), true, true), soilBearing: d.bearing, footingDepth: d.depth, pileWithoutTest: false };
       const inputs = withFoundation(deep, patch);
-      if (!(Number(inputs.capConcrete) > 0) || footingDetail(inputs)?.raft) continue;
+      const detail = footingDetail(inputs);
+      if (!(Number(inputs.capConcrete) > 0) || detail?.raft) continue;
       const at = String(Number(d.depth.toFixed(2)));
+      const kindName = detail?.combined ? tx('কম্বাইন্ড ফুটিং', 'Combined footings') : tx('আলাদা ফুটিং', 'Separate footings');
       return {
         kind: 'footing', source: 'footing', plan: null, patch, inputs,
-        why: tx(`আলাদা ফুটিং, ${at} মিটার গভীরে: সেখানে ${d.borehole}-এ মাটি ${d.bearing} কিলোনিউটন/বর্গমিটার ভার নেয়${because ? `; ১.৫ মিটারে ${because.bn}` : ''}।`,
-          `Separate footings, ${at} m deep: the soil there carries ${d.bearing} kN/m² in ${d.borehole}${because ? `; at 1.5 m ${because.en}` : ''}.`),
+        why: tx(`${kindName.bn}, ${at} মিটার গভীরে: সেখানে ${d.borehole}-এ মাটি ${d.bearing} কিলোনিউটন/বর্গমিটার ভার নেয়${because ? `; ১.৫ মিটারে ${because.bn}` : ''}।`,
+          `${kindName.en}, ${at} m deep: the soil there carries ${d.bearing} kN/m² in ${d.borehole}${because ? `; at 1.5 m ${because.en}` : ''}.`),
         warn: tx('গভীর ফুটিং প্রকৌশলীর সাথে মিলিয়ে নিন; পানির স্তরের নিচে খুঁড়লে পানি সেচতে হবে।', 'Check the deeper footings with the engineer; digging below the water level needs pumping out.'),
       };
     }
   }
   if (!because) {
-    const en = name[groundKind].en;
-    return onGround(tx(`${name[groundKind].bn}: মাটি ${q} কিলোনিউটন/বর্গমিটার ভার নেয়, ${ff} তলার জন্য যথেষ্ট।`,
+    const en = groundName.en;
+    return onGround(tx(`${groundName.bn}: মাটি ${q} কিলোনিউটন/বর্গমিটার ভার নেয়, ${ff} তলার জন্য যথেষ্ট।`,
       `${en[0].toUpperCase()}${en.slice(1)}: the soil carries ${q} kN/m², enough for ${ff} floor${ff === 1 ? '' : 's'}.`));
   }
   const why = tx(`পাইল, কারণ ${because.bn}।`, `Piles, because ${because.en}.`);
@@ -457,7 +512,28 @@ export function sourceOf(i: Inputs, r: Result): FoundationSource {
 export const footingsTooTall = (i: Inputs) => foundationFloorsOf(i) === 0 && Number(i.floors) > FOOTING.maxFloors;
 
 /** One pile size, with the soil report's capacity for it. */
-export interface PileChoice { pileDia: number; pileLength: number; capacity: Capacity | null | undefined }
+export interface PileChoice {
+  pileDia: number; pileLength: number; capacity: Capacity | null | undefined;
+  /**
+   * The share of the pile's load from clay and silt friction, the part the group efficiency reduces (assumedSoil.ts).
+   * The assumed soil and a report's readings always give it (soil/design.ts reportPileChoices, 1 when a report's
+   * readings cannot give it). Empty means no soil layers are known: taken as all clay, the safer side (the owner's
+   * decision of 2026-12-18, as piling.ts clayShareOf).
+   */
+  clayShare?: number | null;
+  /** 0 the usual sizes; 1 the wider 762 mm piles; 2 the longer piles, down to the report's deepest reading. Tried in turn, only when the earlier ones do not fit. */
+  stage?: number;
+}
+
+/**
+ * A pile raft, tried when no pile size fits under the building at 3 widths apart: one raft over all the piles, the
+ * soil under it carrying part of the load, so fewer piles are needed. The soil carries PILE_RAFT.soil of its bearing
+ * capacity (soilBearing) over the raft's area, at most PILE_RAFT.most of the load; the piles carry the rest, as one
+ * group (groupFactor), at least one under each column. The owner's decisions of 2026-12-18: these two limits stay, and
+ * with the earthquake on (quakePilesOn) the outer columns get earthquake piles by the larger-of-the-two rule, as
+ * separate caps do (pileRaftQuake). [VERIFY with the engineer: a piled raft needs his design.]
+ */
+export const PILE_RAFT = { soil: 0.5, most: 0.4 };
 
 /**
  * The foundation taken from the soil report: for every bored pile size the report covers, the preliminary design gives
@@ -469,15 +545,17 @@ export interface PilePlan {
   patch: Inputs; total: number; perPileKn: number;
   /** The cheapest size of all, when it was passed over because its piles do not fit under the building at the usual spacing. */
   tooMany?: { pileDia: number; pileLength: number; piles: number; room: number };
+  /** True when no pile size fitted under separate caps and the piles are under one pile raft (PILE_RAFT). */
+  pileRaft?: boolean;
 }
 
 export function planFromReport(i: Inputs, choices: PileChoice[]): PilePlan | null {
-  let best: { patch: Inputs; total: number; perPileKn: number; rank: number } | null = null;
-  let cheapest: { patch: Inputs; total: number; room: number } | null = null;
+  interface Sized { patch: Inputs; total: number; perPileKn: number; rank: number; room: number; stage: number; c: PileChoice }
+  const sized: Sized[] = [];
   for (const c of choices) {
     const perPileKn = pileValueKn(c.capacity, i) ?? 0;
     if (perPileKn <= 0) continue;
-    const size = { pileType: 'bored', pileShape: 'round', pileDia: c.pileDia, pileLength: c.pileLength };
+    const size = { pileType: 'bored', pileShape: 'round', pileDia: c.pileDia, pileLength: c.pileLength, pileClayShare: c.clayShare ?? 1, pileRaft: false };
     let next: Inputs = { ...i, ...size };
     let patch: Inputs = size;
     let most = 0;
@@ -496,17 +574,83 @@ export function planFromReport(i: Inputs, choices: PileChoice[]): PilePlan | nul
     const total = calculateEstimate(next).cost.total;
     // Very large caps (more than MAX_PER_CAP piles) are used only when no size avoids them, and more piles than fit
     // under the building at the usual spacing only when no size fits.
-    const rank = (patch.pileCount as number) > pileRoom(next) ? 2 : most > MAX_PER_CAP ? 1 : 0;
-    if (!best || rank < best.rank || (rank === best.rank && total < best.total)) best = { patch, total, perPileKn, rank };
-    if (!cheapest || total < cheapest.total) cheapest = { patch, total, room: pileRoom(next) };
+    const room = pileRoom(next);
+    const rank = (patch.pileCount as number) > room ? 2 : most > MAX_PER_CAP ? 1 : 0;
+    sized.push({ patch, total, perPileKn, rank, room, stage: c.stage ?? 0, c });
   }
-  if (!best) return null;
-  const c = cheapest!;
-  const passed = c.patch !== best.patch && (c.patch.pileCount as number) > c.room;
-  return {
-    patch: best.patch, total: best.total, perPileKn: best.perPileKn,
-    ...(passed ? { tooMany: { pileDia: c.patch.pileDia as number, pileLength: c.patch.pileLength as number, piles: c.patch.pileCount as number, room: c.room } } : {}),
+  if (!sized.length) return null;
+  const pick = (pool: Sized[]) => pool.reduce<Sized | null>((b, x) => (!b || x.rank < b.rank || (x.rank === b.rank && x.total < b.total) ? x : b), null);
+  const planOf = (best: Sized, pool: Sized[]): PilePlan => {
+    const c = pool.reduce((a, x) => (x.total < a.total ? x : a));
+    const passed = c !== best && (c.patch.pileCount as number) > c.room;
+    return {
+      patch: best.patch, total: best.total, perPileKn: best.perPileKn,
+      ...(passed ? { tooMany: { pileDia: c.patch.pileDia as number, pileLength: c.patch.pileLength as number, piles: c.patch.pileCount as number, room: c.room } } : {}),
+    };
   };
+  // The usual sizes first; only when none fits under the building, wider piles, then longer ones (owner, 2026-12-17).
+  // Separate caps of any width or length that fit come before a pile raft.
+  for (const stage of [0, 1, 2]) {
+    const pool = sized.filter((x) => x.stage <= stage);
+    const best = pool.length ? pick(pool) : null;
+    if (best && best.rank < 2) return planOf(best, sized.filter((x) => x.stage === 0).length ? sized.filter((x) => x.stage === 0) : pool);
+  }
+  // Still none fits: a pile raft, the soil under it carrying part of the load (PILE_RAFT), the cheapest that fits of
+  // every size tried, of every stage (checked 2026-12-18). [DECIDE] separate caps that fit, even with more than
+  // MAX_PER_CAP piles, still come before a cheaper pile raft: the usual way, and a piled raft needs the engineer's design.
+  const rafts = sized.map((x) => pileRaftPlan(i, x.patch, x.perPileKn)).filter((x) => x.fits);
+  if (rafts.length) {
+    const r = rafts.reduce((a, x) => (x.total < a.total ? x : a));
+    return { patch: r.patch, total: r.total, perPileKn: r.perPileKn, pileRaft: true };
+  }
+  return planOf(pick(sized)!, sized);
+}
+
+/** The pile raft for one pile size (PILE_RAFT): its piles, and whether they fit under the building 3 widths apart. */
+function pileRaftPlan(i: Inputs, sizedPatch: Inputs, perPileKn: number) {
+  const next0: Inputs = { ...i, ...sizedPatch, pileRaft: true, quakePiles: 0 };
+  const D = Number(next0.pileDia) || 0;
+  const g = columnGrid(next0);
+  const area = (g.lengthM + D + 2 * DETAIL.cap.edge) * (g.widthM + D + 2 * DETAIL.cap.edge);
+  const share = clayShareOf(next0);
+  let patch: Inputs = { ...sizedPatch, pileRaft: true, quakePiles: 0 };
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = { ...i, ...patch };
+    const r = calculateEstimate(next);
+    const d = preliminaryDesign(next, r, null, D);
+    const carry = Math.min(PILE_RAFT.soil * area * (Number(i.soilBearing) || 0), PILE_RAFT.most * d.load);
+    const need = Math.max(0, d.load - carry) / perPileKn;
+    let n = Math.max(g.columns, Math.ceil(need - 1e-9));
+    while (n * groupFactor(n, share) < need - 1e-9) n += 1;
+    const quake = pileRaftQuake(next, r, d, n, d.load > 0 ? carry / d.load : 0, perPileKn, share);
+    patch = { ...patch, pileCount: n + quake, quakePiles: quake };
+    const caps = capDetail({ ...i, ...patch });
+    if (caps) patch.capConcrete = Math.ceil(caps.m3 * 10) / 10;
+  }
+  const next = { ...i, ...patch };
+  return { patch, perPileKn, total: calculateEstimate(next).cost.total, fits: (patch.pileCount as number) <= pileRoom(next) };
+}
+
+/**
+ * The earthquake piles of a pile raft (owner, 2026-12-18), by the larger-of-the-two rule of separate caps
+ * (preliminaryDesign): the raft's `n` piles are spread by each column's share of the floor (corner 1 part, edge 2,
+ * inner 4), and a corner or edge column needs enough piles for its share of the load the soil does not carry plus the
+ * whole push of the sway (quakeForces), at the raft's group factor. Only the piles missing under the outer columns
+ * are added. 0 when the earthquake is off.
+ */
+export function pileRaftQuake(i: Inputs, r: Result, d: Design, n: number, soilShare: number, perPileKn: number, share: number): number {
+  if (!quakePilesOn(i) || perPileKn <= 0 || d.onePart <= 0) return 0;
+  const push = quakeForces(i, r).added;
+  if (push <= 0) return 0;
+  const { corners, edges, inner } = columnGrid(i);
+  const parts = corners + 2 * edges + 4 * inner;
+  const f = groupFactor(n, share);
+  const missing = (p: number) => {
+    const has = (n * p) / parts;
+    const needs = (p * d.onePart * (1 - soilShare) + push) / perPileKn / f;
+    return Math.max(0, Math.ceil(needs - has - 1e-9));
+  };
+  return corners * missing(1) + edges * missing(2);
 }
 
 /**
@@ -529,11 +673,12 @@ export function loadTestSaving(i: Inputs, choices: PileChoice[]): { before: numb
  * (pileFriction) as the floor for soft layers. It counts as a value from SPT readings, so the safety factor setting and a
  * planned load test act on it as they do with a report.
  */
-export const assumedPileChoices = (i: Inputs): PileChoice[] => PILE_CHOICES.map((s) => {
+export const assumedPileChoices = (i: Inputs): PileChoice[] => [...PILE_CHOICES.map((x) => ({ ...x, stage: 0 })), ...extraPileChoices(ASSUMED_DEPTH)].map((s) => {
   const a = assumedCapacityKn(s.pileDia, s.pileLength, Number(i.pileFriction ?? 6));
   const holes = SAMPLE_PROFILES.reduce((n, r) => n + r.holes.length, 0);
   return {
     ...s,
+    clayShare: a?.clayShare ?? null,
     capacity: a ? {
       complete: true, boreholes: holes, missing: [], from_spt: true, fs_used: 3, fs_stated: 3, load_tested: false,
       design_kn: a.kn, strict_kn: a.kn, lowest_borehole: a.borehole,
@@ -549,3 +694,25 @@ export const MAX_PER_CAP = 9;
  * building then gets short, thin piles, and a tall one longer piles. A size the report does not cover is left out.
  */
 export const PILE_CHOICES = [0.406, 0.457, 0.508, 0.61].flatMap((pileDia) => [12.2, 15.2, 18.3, 19.8, 21.3, 24.4].map((pileLength) => ({ pileDia, pileLength })));
+
+/** The wider pile tried when no usual size fits (stage 1), and the step of the longer lengths (stage 2), m. */
+export const WIDE_PILE = 0.762;
+const LONGER_STEP = 3.048;
+/** The deepest reading of the assumed soil that every sample borehole reaches, m. */
+const ASSUMED_DEPTH = Math.min(...SAMPLE_PROFILES.flatMap((r) => r.holes.map((h) => h.spt[h.spt.length - 1][0])));
+
+/**
+ * The sizes tried after the usual ones when none fits under the building (the owner's order of 2026-12-17): first
+ * 762 mm piles at the usual lengths (stage 1), then every width at lengths past 24.4 m in 10 ft steps, down to
+ * `deepest`, the deepest reading every borehole reaches (stage 2).
+ */
+export function extraPileChoices(deepest: number): (PileChoice & { stage: number })[] {
+  const lengths = [...new Set(PILE_CHOICES.map((c) => c.pileLength))];
+  const dias = [...new Set(PILE_CHOICES.map((c) => c.pileDia)), WIDE_PILE];
+  const longer: number[] = [];
+  for (let l = Math.max(...lengths) + LONGER_STEP; l <= deepest + 0.05; l += LONGER_STEP) longer.push(Math.round(l * 10) / 10);
+  return [
+    ...lengths.map((pileLength) => ({ pileDia: WIDE_PILE, pileLength, capacity: null, stage: 1 })),
+    ...dias.flatMap((pileDia) => longer.map((pileLength) => ({ pileDia, pileLength, capacity: null, stage: 2 }))),
+  ];
+}

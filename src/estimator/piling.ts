@@ -119,7 +119,7 @@ export function capSize(piles: number, D: number) {
   return { a: (cols - 1) * s + pad, b: (rows - 1) * s + pad, h: Math.max(c.minDepth, 2 * D) };
 }
 
-export interface CapGroup { piles: number; caps: number; kind?: 'corner' | 'edge' | 'inner' | 'any' | 'raft' }
+export interface CapGroup { piles: number; caps: number; kind?: 'corner' | 'edge' | 'inner' | 'any' | 'raft' | 'outerLine' | 'innerLine' }
 
 /** When separate pile caps would cover more than this share of the ground under the building, one pile raft is used. */
 export const CAPS_CROWDED = 0.6;
@@ -169,11 +169,52 @@ export function columnGrid(i: Inputs) {
 }
 
 /**
- * Piles under each column when a column carries its share of the floor around it (corner 1 part, edge 2, inner 4)
- * and every column has at least 2. `r` is the piles needed for one part.
+ * Group efficiency of the piles under one cap (Converse-Labarre), added 2026-12-17: piles close together carry less
+ * than the sum of single piles. With m rows of n piles (as capSize lays them out) and centres DETAIL.cap.spacing
+ * widths apart, θ = atan(D / s) in degrees: E = 1 − θ × ((n − 1) m + (m − 1) n) / (90 m n). At 3 widths θ = 18.4°:
+ * 2 piles 0.90, 4 piles 0.80, 9 piles 0.73. [VERIFY with the engineer: some take 1 for piles in sand.]
  */
-export const pilesPerColumn = (r: number) => {
-  const n = (share: number) => Math.max(GRID.minPiles, Math.ceil(r * share - 1e-9));
+export function groupEfficiency(piles: number): number {
+  if (!(piles > 1)) return 1;
+  const n = Math.ceil(Math.sqrt(piles));
+  const m = Math.ceil(piles / n);
+  const theta = (Math.atan(1 / DETAIL.cap.spacing) * 180) / Math.PI;
+  return 1 - (theta * ((n - 1) * m + (m - 1) * n)) / (90 * m * n);
+}
+
+/**
+ * The efficiency of a group when only the skin friction in clay and silt is reduced (the owner's decision of
+ * 2026-12-17): `clayShare` is that friction's share of one pile's load (assumedSoil.ts claySharePart). Sand friction
+ * and end bearing keep their full value, so a pile in sand is 1.0. [VERIFY with the engineer.]
+ */
+export const groupFactor = (piles: number, clayShare: number) =>
+  1 - Math.min(1, Math.max(0, clayShare)) * (1 - groupEfficiency(piles));
+
+/**
+ * The share of a pile's load the group efficiency acts on, as the foundation was designed (pileClayShare, set with
+ * the piles by design.ts). Empty means no soil layers are known (an estimate saved before 2026-12-17, or piles typed
+ * in): all the friction is taken as clay, so the efficiency acts on all of it, the safer side (the owner's decision of
+ * 2026-12-18). Every pile design the app makes sets it.
+ */
+export const clayShareOf = (i: Inputs) => {
+  const v = Number(i.pileClayShare);
+  return i.pileClayShare === null || i.pileClayShare === undefined || i.pileClayShare === '' || !Number.isFinite(v) ? 1 : v;
+};
+
+/** The fewest piles in one cap that carry `need` single piles' load as a group: piles × groupFactor ≥ need. */
+export function pilesFor(need: number, clayShare = 1): number {
+  let n = Math.max(1, Math.ceil(need - 1e-9));
+  while (n * groupFactor(n, clayShare) < need - 1e-9) n += 1;
+  return n;
+}
+
+/**
+ * Piles under each column when a column carries its share of the floor around it (corner 1 part, edge 2, inner 4)
+ * and every column has at least 2. `r` is the piles needed for one part, as single piles; the group efficiency of
+ * the clay friction is taken into account (pilesFor).
+ */
+export const pilesPerColumn = (r: number, clayShare = 1) => {
+  const n = (share: number) => Math.max(GRID.minPiles, pilesFor(r * share, clayShare));
   return { corner: n(1), edge: n(2), inner: n(4) };
 };
 
@@ -190,10 +231,12 @@ export function pileGroups(i: Inputs): CapGroup[] | null {
   const quake = Math.max(0, Math.min(Math.round(Number(i.quakePiles) || 0), all - GRID.minPiles * g.columns));
   const total = all - quake;
   const sum = (c: ReturnType<typeof pilesPerColumn>) => g.corners * c.corner + g.edges * c.edge + g.inner * c.inner;
-  let best = pilesPerColumn(0);
-  const steps = [...new Set(Array.from({ length: total }, (_, m) => [m + 1, (m + 1) / 2, (m + 1) / 4]).flat())].sort((a, b) => a - b);
+  const share = clayShareOf(i);
+  let best = pilesPerColumn(0, share);
+  // The loads (in single piles for one part) where a column gets one more pile: k piles carry k × groupFactor(k).
+  const steps = [...new Set(Array.from({ length: total }, (_, m) => { const k = (m + 1) * groupFactor(m + 1, share); return [k, k / 2, k / 4]; }).flat())].sort((a, b) => a - b);
   for (const r of steps) {
-    const c = pilesPerColumn(r);
+    const c = pilesPerColumn(r, share);
     if (sum(c) > total) break;
     best = c;
   }
@@ -228,6 +271,8 @@ export interface CapDetail {
   neckM3?: number;
   /** One slab (raft) under the whole building, as separate footings would not fit between the columns. */
   raft?: boolean;
+  /** Combined footings: one long footing under each line of columns, as separate footings would not fit. */
+  combined?: boolean;
 }
 
 /**
@@ -259,8 +304,9 @@ export function capDetail(i: Inputs, groups?: CapGroup[]): CapDetail | null {
   });
   const area = lines.reduce((s, g) => s + g.caps * g.a * g.b, 0);
   const grid = columnGrid(i);
-  if (grid.footprintM2 > 0 && area > CAPS_CROWDED * grid.footprintM2) {
-    // Separate caps would almost touch: one pile raft under the whole building instead.
+  if (i.pileRaft === true || (grid.footprintM2 > 0 && area > CAPS_CROWDED * grid.footprintM2)) {
+    // Separate caps would almost touch, or the piles only fit with the raft carrying part of the load (design.ts
+    // PILE_RAFT): one pile raft under the whole building instead.
     const a = Math.round((grid.lengthM + D + 2 * c.edge) * 100) / 100;
     const b = Math.round((grid.widthM + D + 2 * c.edge) * 100) / 100;
     const h = Math.max(...lines.map((g) => g.h));
@@ -315,10 +361,12 @@ export function footingDetail(i: Inputs): CapDetail | null {
   const kinds: [CapGroup['kind'], number, number][] = [['corner', g.corners, 1], ['edge', g.edges, 2], ['inner', g.inner, 4]];
   const c = FOOTING;
   const lines: CapLine[] = [];
+  // The real distance between columns, the shorter way (until 2026-12-17 the largest span allowed, GRID.span, 5 m).
+  const spacing = Math.min(g.lengthM / Math.max(1, g.columnsX - 1), g.widthM / Math.max(1, g.columnsY - 1));
   for (const [kind, caps, parts] of kinds) {
     if (!caps) continue;
     const { b, h } = footingSize(part * parts, bearing);
-    if (b > GRID.span - c.gap) return raftDetail(i, g, part);
+    if (b > spacing - c.gap) return cheaper(combinedDetail(i, g, part, bearing), raftDetail(i, g, part));
     const mm = b >= 2.5 ? 16 : 12;
     const count = Math.floor((b - 2 * c.cover) / c.at + 1e-9) + 1;
     const length = b - 2 * c.cover + 0.2; // with short bends at the ends
@@ -327,7 +375,7 @@ export function footingDetail(i: Inputs): CapDetail | null {
   }
   // Footings covering most of the ground: one raft is simpler to dig and cast [VERIFY the share with the engineer].
   const ground = g.lengthM * g.widthM;
-  if (ground > 0 && lines.reduce((s, x) => s + x.caps * x.a * x.b, 0) / ground > RAFT.share) return raftDetail(i, g, part);
+  if (ground > 0 && lines.reduce((s, x) => s + x.caps * x.a * x.b, 0) / ground > RAFT.share) return cheaper(combinedDetail(i, g, part, bearing), raftDetail(i, g, part));
   const columns = lines.reduce((s, x) => s + x.caps, 0);
   const neckM3 = columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, footingDepthOf(i) - Math.max(...lines.map((x) => x.h)));
   const lean = DETAIL.cap.lean;
@@ -340,12 +388,90 @@ export function footingDetail(i: Inputs): CapDetail | null {
 }
 
 /**
+ * Combined footings, tried before a raft when separate footings would not fit (plan section 13): one long footing
+ * under each line of columns, both ways tried, the one with less concrete kept [VERIFY all sizes with the engineer].
+ * - a line's load is its columns' parts (corner 1, edge 2, inner 4) plus 10% for the footing and the soil on it,
+ *   spread over its length: the columns' line plus COMBINED.edge past the end columns at each end
+ * - width to carry that on the bearing capacity, rounded up to 50 mm, at least FOOTING.min
+ * - depth as a separate footing of that width, and at least an eighth of the span between the columns, as the
+ *   footing bends between them like an upside-down beam
+ * - bars 150 mm apart: across at the bottom, along at the bottom and along at the top
+ * - fails when two lines leave less than FOOTING.gap between them, or cover more than COMBINED.share of the ground
+ *   (plan section 13: combined footings up to about 75% of the footprint). [DECIDE] RAFT.share (half) still decides
+ *   when separate footings give way; these long footings are tried before the raft, with the plan's own limit, since
+ *   they always cover a little more ground than separate ones and could never pass the half.
+ */
+export const COMBINED = { edge: 0.5, spanDepth: 8, share: 0.75, steelPerM3: 100 };
+
+/**
+ * Combined footings or the raft, whichever costs less: a m³ of concrete is taken as about COMBINED.steelPerM3 kg of
+ * steel in price. Long footings under a line of columns are deep (an eighth of the span), so for a light building a
+ * thin raft can be cheaper. [DECIDE] by concrete and steel, not by the estimate's own rates.
+ */
+function cheaper(combined: CapDetail | null, raft: CapDetail | null): CapDetail | null {
+  if (!combined || !raft) return combined ?? raft;
+  const price = (d: CapDetail) => d.m3 + d.steelKg / COMBINED.steelPerM3;
+  return price(combined) <= price(raft) ? combined : raft;
+}
+
+function combinedDetail(i: Inputs, g: ReturnType<typeof columnGrid>, part: number, bearing: number): CapDetail | null {
+  const c = FOOTING;
+  // Not for footings set deeper than the usual 1.5 m (the owner's decision of 2026-12-17): long footings in a deep pit
+  // are not what a small building gets; there it is separate footings, or a raft or piles.
+  if (footingDepthOf(i) > c.depth) return null;
+  const ground = g.lengthM * g.widthM;
+  const tries = [
+    { along: g.lengthM, across: g.widthM, inLine: g.columnsX, lines: g.columnsY },
+    { along: g.widthM, across: g.lengthM, inLine: g.columnsY, lines: g.columnsX },
+  ].map(({ along, across, inLine, lines: count }) => {
+    const length = Math.round((along + 2 * COMBINED.edge) * 100) / 100;
+    const span = along / Math.max(1, inLine - 1);
+    const spacing = across / Math.max(1, count - 1);
+    // An outer line: 2 corners and edge columns between them; an inner line: 2 edge columns and inner ones between.
+    const kinds: [CapGroup['kind'], number, number][] = [['outerLine', Math.min(2, count), 2 + 2 * (inLine - 2)], ['innerLine', Math.max(0, count - 2), 4 + 4 * (inLine - 2)]];
+    const groups: CapLine[] = [];
+    for (const [kind, caps, parts] of kinds) {
+      if (!caps) continue;
+      const width = Math.round(Math.max(c.min, Math.ceil((part * parts * (1 + c.extra)) / (bearing * length) / 0.05 - 1e-9) * 0.05) * 100) / 100;
+      const h = Math.round(Math.max(0.3, Math.ceil((0.15 + width / 5) / 0.05 - 1e-9) * 0.05, Math.ceil(span / COMBINED.spanDepth / 0.05 - 1e-9) * 0.05) * 100) / 100;
+      const mm = width >= 2.5 ? 16 : 12;
+      const bars = [
+        line('bottom', mm, Math.floor((length - 2 * c.cover) / c.at + 1e-9) + 1, width - 2 * c.cover + 0.2, c.at),
+        line('bottom', mm, Math.floor((width - 2 * c.cover) / c.at + 1e-9) + 1, length - 2 * c.cover + 0.2, c.at),
+        line('top', RAFT.top, Math.floor((width - 2 * c.cover) / c.at + 1e-9) + 1, length - 2 * c.cover + 0.2, c.at),
+      ];
+      groups.push({ piles: 0, caps, kind, a: length, b: width, h, m3: length * width * h, bars, steelKg: bars.reduce((x, y) => x + y.kg, 0) });
+    }
+    const outer = groups[0].b; const inner = groups[1]?.b ?? outer;
+    // The narrowest clear gap between two lines next to each other.
+    const gap = count < 2 ? Infinity : spacing - (count > 2 ? Math.max((outer + inner) / 2, inner) : outer);
+    const area = groups.reduce((s, x) => s + x.caps * x.a * x.b, 0);
+    const ok = gap >= c.gap && !(ground > 0 && area / ground > COMBINED.share);
+    return { groups, ok, m3: groups.reduce((s, x) => s + x.caps * x.m3, 0) };
+  }).filter((x) => x.ok).sort((x, y) => x.m3 - y.m3);
+  const best = tries[0];
+  if (!best) return null;
+  const lines = best.groups.reduce((s, x) => s + x.caps, 0);
+  const neckM3 = g.columns * (i.columnWidth as number) * (i.columnDepth as number) * Math.max(0, footingDepthOf(i) - Math.max(...best.groups.map((x) => x.h)));
+  const lean = DETAIL.cap.lean;
+  return {
+    groups: best.groups, caps: lines, footing: true, combined: true, neckM3,
+    m3: best.m3 + neckM3,
+    steelKg: best.groups.reduce((s, x) => s + x.caps * x.steelKg, 0),
+    leanM3: best.groups.reduce((s, x) => s + x.caps * (x.a + 2 * lean) * (x.b + 2 * lean) * lean, 0),
+  };
+}
+
+/**
  * A raft: one slab under the whole building, used when separate footings would be too wide to fit between the columns,
  * or would cover more than half (RAFT.share) of the ground under the columns.
  * It reaches RAFT.edge past the outer columns, is RAFT.base + RAFT.perFloor per floor thick (0.3 to 1 m), with a mesh of
  * bars both ways at the bottom and at the top, on lean concrete. Null when even the raft presses the soil harder than
  * its bearing capacity: then the building needs piles [VERIFY all sizes with the engineer].
  */
+/** Concrete's weight in kN/m³ (as in strict.ts). */
+const RAFT_CONCRETE_KN = 24;
+
 export const RAFT = { edge: 0.5, base: 0.25, perFloor: 0.05, min: 0.3, max: 1, bottom: 16, top: 12, at: 0.15, share: 0.5 };
 
 function raftDetail(i: Inputs, g: ReturnType<typeof columnGrid>, part: number): CapDetail | null {
@@ -353,9 +479,12 @@ function raftDetail(i: Inputs, g: ReturnType<typeof columnGrid>, part: number): 
   const a = Math.round((g.lengthM + 2 * r.edge) * 100) / 100;
   const b = Math.round((g.widthM + 2 * r.edge) * 100) / 100;
   const load = part * (g.corners + 2 * g.edges + 4 * g.inner);
-  if ((load * (1 + FOOTING.extra)) / (a * b) > (Number(i.soilBearing) || 0)) return null;
   const floors = Number(i.buildingFloors ?? i.floors) || 1;
   const h = Math.min(r.max, Math.max(r.min, Math.ceil((r.base + r.perFloor * floors) / 0.05 - 1e-9) * 0.05));
+  // The raft's own weight on the soil, in place of the 10% a separate footing adds for itself: a raft is thick and
+  // covers all the ground, so the 10% is too little (the load from the columns leaves the foundation out, design.ts
+  // carriedWeight). [DECIDE] the gross pressure, the safer side; the soil dug out for it is not taken off.
+  if ((load + a * b * h * RAFT_CONCRETE_KN) / (a * b) > (Number(i.soilBearing) || 0)) return null;
   const c = FOOTING.cover;
   const mesh = (role: string, mm: number) => [
     line(role, mm, Math.floor((b - 2 * c) / r.at + 1e-9) + 1, a - 2 * c + 0.2, r.at),

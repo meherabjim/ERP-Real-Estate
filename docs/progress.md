@@ -1,7 +1,7 @@
 # Estimate improvement plan: progress
 
-Work on the local branch `estimate-improvements`. Nothing is pushed or deployed, and no migration is run on the live
-database. Each step ends with the full test suite and one local commit. Items waiting for the owner are marked [DECIDE].
+Work on the branch `estimate-improvements`, pushed to GitHub (no pull request). Nothing is deployed, and no migration
+is run on the live database. Each step ends with the full test suite and one local commit. Items waiting for the owner are marked [DECIDE].
 
 ## Before step 4 (commits be4f927 and 5dfbd0e)
 
@@ -389,3 +389,85 @@ database. Each step ends with the full test suite and one local commit. Items wa
   - the 3 benchmark cases.
 - **New migration:** `20260101005500_deeper_footings.sql`: footingDepth right after footingLoad; empty means 1.5 m.
 - **Test result:** 603 passed, 3 skipped. Benchmark 85.04%.
+
+## Foundation load and combined footings (2026-12-17, not committed: tests fail, see the end)
+
+- **The 2-floor house** (1,000 sq ft a floor, a house below, 250 mm outer walls), its load from the columns, kN:
+  slabs 557, beams and columns 470, grade beams and stair 236, outer walls 689 (786 less 97 where the outer beams
+  are), inner walls 516, parapet 89, finishes 186, live load 372: 3,115. Water tank 20 (2 homes).
+  - Before (commit 7fc68cc): 4,613 kN design load, 49.7 kN/m² of footprint, raft, ৳3,007 a sq ft.
+  - Now: 3,135 kN, 33.7 kN/m², separate footings on the assumed 100 kN/m², 37% of the ground, ৳2,644 a sq ft.
+  - The walls were right: 250 mm on the outer walls only, 127 mm inside, 2.875 m high (the floor less the slab),
+    openings taken off. Under the beams the bricks stay in the cost (the field's rule); the load leaves the outer
+    walls' part under the outer beams out (`volumes.wallInBeams`).
+- **Double count fixed:** footings and rafts no longer count their own concrete in the load that sizes them
+  (`design.ts carriedWeight`); pile caps stay in, as the piles carry them. `frameOnly`'s passes size the columns
+  only; the foundation is worked out once at the end.
+- **No 10% on top** of the load (`DESIGN.extra` removed): the stairs, lift walls and parapet were already counted.
+  The roof water tank is added instead: new field `waterTankLoad`, empty = 10 kN a home (`TANK`) [VERIFY].
+  New migration `20260101005600_water_tank_load.sql`, right after buildingLoad.
+- **The raft's pressure** counts the raft's own weight instead of 10% [DECIDE: the safer side].
+- **Combined footings** (one long footing under each line of columns), tried before the raft (plan section 13):
+  - at least 1.2 m clear between lines, at most 75% of the ground;
+  - the cheaper of combined footings and the raft (concrete, and steel at 100 kg a m³) [DECIDE];
+  - not for footings deeper than 1.5 m (owner's decision);
+  - the 50% rule for separate footings is unchanged.
+  The house: separate footings at 100, combined at 95 to 50, raft at 45 and 40, piles below.
+- **Footing gap** uses the real column spacing (shorter way) instead of the 5 m GRID.span.
+- **10 floors** (assumed piles, no report): 2 flats of 1,500: 110 piles of 406 mm, 24.4 m long → 110 of 406 mm,
+  21.3 m long, piles ৳1.25 crore → ৳1.09 crore. 4 flats of 1,100 over parking: 152 piles of 406 mm → 110 of 457 mm,
+  ৳1.73 crore → ৳1.44 crore.
+- **Known issue, written in the house test:** its bricks (15.3 a sq ft) and cost (৳2,644) are above the published
+  ranges; the ranges are not changed.
+- **Tests changed by the owner's leave:** site-costs (the 4-floor check split: separate ≤ 50%, combined ≤ 75%; the
+  3-floor building is on footings; a raft is named with the user's choice), soil.test (1 floor on 24 kN/m²: combined
+  footings, 109.7 m³). The separate model in estimate-random knows combined footings, the raft weight and the spacing.
+- **Real soil PDFs:** not run. The folder F:\erp-test-temp\soil-pdfs was empty, so both tests skipped.
+- **Still failing (5), not changed, waiting for the owner:**
+  - estimate-benchmark: the slim tower of 15 floors over parking now gets 80 assumed piles (the test says no
+    foundation);
+  - site-costs: 8 floors with 0 foundation floors now fit on a raft (the test says none);
+  - site-costs: the slim 12-floor tower's assumed piles now fit (the test says they do not);
+  - estimate-choices: 5 floors of 2 × 1,200 on 100 kN/m² is on combined footings, not a raft;
+  - estimate-random "never cheaper": an old edge case, the same at 7fc68cc. A 1-floor building ignores the ground
+    floor's own number of flats, so with 7 below and 20 a floor, going to 2 floors shrinks the brick footing. The
+    new field shifted the random draws so this input is now tried.
+- **Results:** 600 passed, 5 failed, 3 skipped (before: 603 passed, 3 skipped). Benchmark share 85.04% (523 of 615),
+  as before. `npm run build` passes.
+
+### Second round (2026-12-17, still not committed: the benchmark is below 85%)
+- A 1-floor building uses the ground floor's own number of flats (owner's decision); the field shows for 1 floor too.
+  The random input that found it is kept in `tests/one-floor-ground-flats.test.ts`. estimates.test's 1-floor test
+  is turned round with a comment; the separate model in estimate-random follows the rule.
+- Pile group efficiency (Converse-Labarre, 3 widths apart: 2 piles 0.90, 4 piles 0.80, 9 piles 0.73) [VERIFY].
+  Pile spacing was already 3 widths. With it, every 15-floor building in the pool needs more piles than fit under it
+  on the assumed soil: no foundation. **Benchmark 84.23% (518 of 615), below 85%.** Outside the ranges, before → now:
+  cement 10 → 21, chips 21 → 25, cost 42 → 27, steel 19 → 24, bricks 0 → 0.
+- Updated with comments (the 10% gone): site-costs 8 floors on a raft (9 floors none), estimate-choices 5 floors on
+  combined footings at 100 kN/m² (the raft checked at 90).
+- Still failing: the benchmark pool (12 floors 1 × 1200 has no foundation), a typical 10-floor building's steel 5.54
+  (over 5.5), 10 floors take longer than 15 (the 15 has no piles), estimates' earthquake piles (no extra piles now).
+- Real soil PDFs: not run, the folder was empty.
+
+
+## Third round: clay-only group efficiency and the pile fallbacks (2026-12-18, committed)
+
+- Group efficiency (Converse-Labarre, 3 widths apart) now cuts only the friction in clay and silt layers; sand
+  keeps 1.0. Each pile size carries its clay share of the friction. Needs an engineer's check.
+- Owner's decisions of 2026-12-18:
+  1. Soil not known (no clay share given): all the friction taken as clay, the safer side.
+  2. Pile raft: the mat carries at most half the soil's bearing over its area and at most 40% of the load.
+  3. A pile raft gets earthquake piles too, by the larger-of-the-two rule (design.ts pileRaftQuake).
+- When the usual piles do not fit: 762 mm piles, then longer piles down to the shallowest deepest reading of
+  the holes, then the cheapest pile raft that fits, of every size and stage. Only after all of them "no
+  foundation", with the reason and the nearest count.
+- [DECIDE] Separate caps that fit, even with more than 9 piles a cap, still come before a cheaper pile raft (the
+  usual way; a piled raft needs the engineer's design).
+- Two older tests had no soil information and now got the clay rule. By the owner's OK they are set to sand
+  (clay share 0) with a dated comment, expectations unchanged; their clay versions are new tests:
+  - estimates.test.ts: on clay the edge column's 4 piles carry the earthquake push too, nothing added.
+  - site-costs.test.ts: 10 floors, 4 x 1,120 sq ft, on clay: no width (406 to 762 mm, usual and longer) fits under
+    separate caps; the cheapest pile raft that fits is chosen (289 x 406 mm x 21.3 m, 36 of them for the quake).
+- New tests: tests/pile-fallbacks.test.ts (8) and the 2 clay tests above.
+- Results: 617 passed, 3 skipped; benchmark 86.67% (533/615); build passes.
+- Real soil PDFs: both read and passed (SOIL_PDFS=F:/erp-test-temp/soil-pdfs).

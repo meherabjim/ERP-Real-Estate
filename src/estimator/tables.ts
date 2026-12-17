@@ -121,7 +121,7 @@ export const notIncluded = (r: Result, lang: Lang, source: FoundationSource = so
 export function valueFields(fields: InputField[], i: Inputs, soil: boolean): InputField[] {
   return fields.filter((f) => !f.hidden && f.key !== 'landUnit'
     && !(soil && ['pileWithoutTest', 'pileFriction', 'soilBearing'].includes(f.key))
-    && !(f.key === 'groundUnits' && (groundUse(i) !== 'flats' || i.floors < 2)));
+    && !(f.key === 'groundUnits' && (groundUse(i) !== 'flats' || !(i.floors >= 1))));
 }
 
 /** One value in words, with the land as "5 katha (3,600 sq ft)". */

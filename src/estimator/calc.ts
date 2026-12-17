@@ -106,8 +106,10 @@ export const hasGroundStorey = (i: Inputs) => !i.noGround && i.floors >= 1;
 /** Homes on the ground floor: the flats entered (as many as above if left empty), one house, or none with parking. */
 export const groundHomes = (i: Inputs) => {
   const use = groundUse(i);
-  // With one floor the ground floor is the only floor, so its flats are the flats per floor.
-  if (use === 'flats' && (i.buildingFloors ?? i.floors) <= 1) return i.units;
+  // With one floor the ground floor is the only floor. Until 2026-12-17 its flats were then always the flats per floor,
+  // while 2 floors used the ground floor's own number: with fewer flats below, a second floor made the ground floor's
+  // walls (and a strip footing under them) smaller, so the building cheaper. Now one floor uses it too (the owner's
+  // decision); left empty it is the flats per floor, as before.
   return use === 'parking' ? 0 : use === 'house' ? 1 : Math.max(1, Math.round(Number(i.groundUnits ?? i.units) || i.units));
 };
 /** Homes in the building: the flats on the floors above the ground floor and the ground floor's homes. */
@@ -200,6 +202,11 @@ interface StoreyWalls {
   thickness: number;
   /** m³ of solid wall a metre high, and m³ of the doors and windows, each at the thickness of the wall it is in. */
   solid: number; openingM3: number;
+  /**
+   * m³ of the outer walls counted where the outer beams are: with no wall under beams entered, the bricks go up to the
+   * slab, but the outer walls are always under the outer beams, whose concrete is counted too. Used for the load only.
+   */
+  inBeams: number;
 }
 
 /**
@@ -273,8 +280,9 @@ function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number): S
   // A beam narrower than the wall fills only part of the wall's thickness.
   const beamShare = Math.min(1, i.beamWidth / thickness);
   const underBeams = Math.min(Math.min(i.wallUnderBeam ?? 0, length, i.beamLength) * beamOverlap * beamShare, gross - openings);
+  const inBeams = i.wallUnderBeam == null ? Math.min(outer, i.beamLength) * beamOverlap * Math.min(thickOut, i.beamWidth) : 0;
   return { length, gross, openings, net: gross - openings - underBeams, thickness,
-    solid: outer * thickOut + inner * i.wallThickness, openingM3: outerOpen * thickOut + innerOpen * i.wallThickness };
+    solid: outer * thickOut + inner * i.wallThickness, openingM3: outerOpen * thickOut + innerOpen * i.wallThickness, inBeams };
 }
 
 export function calculateVolumes(i: Inputs) {
@@ -365,6 +373,8 @@ export function calculateVolumes(i: Inputs) {
     + 2 * STRIP.band * bandLength
     // A raft has one edge all round; caps are squares of the same plan area: 4 sides × depth, for each column.
     + (ground && concrete.cap > 0 && caps?.raft ? 2 * (caps.groups[0].a + caps.groups[0].b) * caps.groups[0].h
+      // Combined footings: each long footing's own edge.
+      : ground && concrete.cap > 0 && caps?.combined ? caps.groups.reduce((a, g) => a + g.caps * 2 * (g.a + g.b) * g.h, 0)
       : ground && concrete.cap > 0 && capDepth > 0
       ? Math.max(1, i.columnCount) * 4 * Math.sqrt(concrete.cap / capDepth / Math.max(1, i.columnCount)) * capDepth : 0);
   return {
@@ -378,6 +388,8 @@ export function calculateVolumes(i: Inputs) {
     /** Wall length on a typical floor. */
     wallLength: typical.length,
     wall,
+    /** Of `wall`, the outer walls' part where the outer beams are (StoreyWalls.inBeams), for the load only. */
+    wallInBeams: Math.min(wall, storeys((w) => w.inBeams)),
     parapet,
     /** The strip footing under load-bearing walls (step 6), null otherwise; and the RCC band's length. */
     strip,

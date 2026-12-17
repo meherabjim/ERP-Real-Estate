@@ -9,7 +9,7 @@ import {
   bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, STRIP, syncDepths, wallFromRooms, type CostPart, type Inputs, type PartOptions,
 } from '../estimator/calc';
 import { FOOTING } from '../estimator/piling';
-import { bearingAt, footingDepths, pileChoicesFrom, soilFlags } from '../soil/design';
+import { bearingAt, footingDepths, reportPileChoices, soilFlags } from '../soil/design';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
 import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, shownField, unitName, type InputField } from '../estimator/fields';
 import { checkInputs, coverageText, farText, landText, parseInputs, plotMisfitText, same, type DefaultRow } from '../estimator/inputs';
@@ -138,7 +138,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // the usual sizes, without the lengths that stop above that layer. With no such layer, all the usual sizes.
   const plan = useData(soil ? `soil-plan-${soil}` : null, async (b) => {
     const doc = (await b.rpc<{ doc: SoilDoc }>('soil_report_data', { p_report: soil }))?.doc;
-    const sizes = doc ? pileChoicesFrom(doc).choices : PILE_CHOICES;
+    // With the report's readings: the usual sizes, then wider and longer ones, each with its clay share (soil/design.ts).
+    const sizes = doc ? reportPileChoices(doc) : PILE_CHOICES;
     const capacities = await loadCapacities(b, soil, 'bored', sizes);
     return sizes.map((s, n) => ({ ...s, capacity: capacities[n] }));
   });
@@ -157,7 +158,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The fields shown in a part. Each switch is followed by its price, so the price is easy to find and change.
   const shownFields = (fields: InputField[]): InputField[] => fields
     .filter((f) => !f.hidden && !auto.includes(f.key) && !(soil && f.key === 'pileWithoutTest') && !NEAR_SWITCH.has(f.key))
-    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || ((raw.groundUse ?? 'flats') === 'flats' && Number(parsed.floors) >= 2)) && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
+    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || ((raw.groundUse ?? 'flats') === 'flats' && Number(parsed.floors) >= 1)) && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
   const roomPlan = useMemo(() => (valid ? roomPlanText(fitRooms(entered), entered) : carpetWarning(parsed)), [valid, entered, parsed]);
   // How much of the land one floor covers, with a warning above the usual RAJUK limit.
   const coverage = useMemo(() => (valid ? coverageText(entered) : null), [valid, entered]);

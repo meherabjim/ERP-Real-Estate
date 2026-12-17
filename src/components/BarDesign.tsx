@@ -44,6 +44,12 @@ function rows(r: Result): Row[] {
       part: ['র‍্যাফট', 'Raft'], main: [`নিচে ${RAFT.bottom} মিমি, দুই দিকে`, `${RAFT.bottom} mm at the bottom, both ways`],
       rings: [`ওপরে ${RAFT.top} মিমি, দুই দিকে`, `${RAFT.top} mm at the top, both ways`], close: [`${mm(RAFT.at)} মিমি পরপর`, `${mm(RAFT.at)} mm apart`], middle: ['—', '—'], cover: FOOTING.cover,
     });
+  } else if (f.caps?.footing && f.caps.combined) {
+    const bars = [...new Set(f.caps.groups.map((x) => x.bars[0].mm))].join('/');
+    out.push({
+      part: ['কম্বাইন্ড ফুটিং', 'Combined footings'], main: [`নিচে ${bars} মিমি, দুই দিকে`, `${bars} mm at the bottom, both ways`],
+      rings: [`ওপরে ${RAFT.top} মিমি, লম্বালম্বি`, `${RAFT.top} mm at the top, along`], close: [`${mm(FOOTING.at)} মিমি পরপর`, `${mm(FOOTING.at)} mm apart`], middle: ['—', '—'], cover: FOOTING.cover,
+    });
   } else if (f.caps?.footing) {
     const g = f.caps.groups;
     const bars = [...new Set(g.map((x) => x.bars[0].mm))].join('/');

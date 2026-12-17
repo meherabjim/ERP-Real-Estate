@@ -17,7 +17,7 @@
  */
 import { STRIP, type Inputs, type Result } from './calc';
 import { beamDetail, slabDetail, spanOf } from './bars';
-import { DETAIL, FOOTING, footingDepthOf } from './piling';
+import { DETAIL, FOOTING, footingDepthOf, RAFT } from './piling';
 
 export type Line = [string, string];
 export interface GuidePart { id: string; title: Line; lines: Line[] }
@@ -213,21 +213,24 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
 
   if (f.caps?.footing) {
     const c = FOOTING;
-    const sizes = new Map<string, { caps: number; a: number; h: number; mm: number }>();
+    const sizes = new Map<string, { caps: number; a: number; b: number; h: number; mm: number }>();
     for (const g of f.caps.groups) {
-      const key = `${g.a}-${g.h}`;
+      const key = `${g.a}-${g.b}-${g.h}`;
       const s = sizes.get(key);
-      if (s) s.caps += g.caps; else sizes.set(key, { caps: g.caps, a: g.a, h: g.h, mm: g.bars[0].mm });
+      if (s) s.caps += g.caps; else sizes.set(key, { caps: g.caps, a: g.a, b: g.b, h: g.h, mm: g.bars[0].mm });
     }
-    const lines: Line[] = [...sizes.values()].map((g) => [
-      `${g.caps}টি ফুটিং: ${num(g.a, 2)} × ${num(g.a, 2)} মিটার, ${num(g.h, 2)} মিটার পুরু; নিচে ${g.mm} মিমি রড দুই দিকেই ${mm(c.at)} মিমি পরপর।`,
-      `${g.caps} ${g.caps === 1 ? 'footing' : 'footings'} of ${num(g.a, 2)} × ${num(g.a, 2)} m, ${num(g.h, 2)} m thick; ${g.mm} mm bars ${mm(c.at)} mm apart both ways at the bottom.`,
-    ] as Line);
+    const lines: Line[] = [...sizes.values()].map((g) => (f.caps!.combined ? [
+      `${g.caps}টি লম্বা ফুটিং, প্রতিটি কলামের এক সারির নিচে: ${num(g.a, 2)} × ${num(g.b, 2)} মিটার, ${num(g.h, 2)} মিটার পুরু; নিচে ${g.mm} মিমি রড দুই দিকেই, ওপরে ${RAFT.top} মিমি রড লম্বালম্বি, ${mm(c.at)} মিমি পরপর।`,
+      `${g.caps} long ${g.caps === 1 ? 'footing' : 'footings'}, each under a line of columns: ${num(g.a, 2)} × ${num(g.b, 2)} m, ${num(g.h, 2)} m thick; ${g.mm} mm bars both ways at the bottom and ${RAFT.top} mm bars along the top, ${mm(c.at)} mm apart.`,
+    ] : [
+      `${g.caps}টি ফুটিং: ${num(g.a, 2)} × ${num(g.b, 2)} মিটার, ${num(g.h, 2)} মিটার পুরু; নিচে ${g.mm} মিমি রড দুই দিকেই ${mm(c.at)} মিমি পরপর।`,
+      `${g.caps} ${g.caps === 1 ? 'footing' : 'footings'} of ${num(g.a, 2)} × ${num(g.b, 2)} m, ${num(g.h, 2)} m thick; ${g.mm} mm bars ${mm(c.at)} mm apart both ways at the bottom.`,
+    ]) as Line);
     lines.push(
       [`ফুটিংয়ের তলা মাটির ${num(footingDepthOf(i), 1)} মিটার নিচে; নিচে আগে ${mm(DETAIL.cap.lean)} মিমি লিন কংক্রিট, রডের বাইরে ${mm(c.cover)} মিমি কংক্রিট।`, `The bottom of each footing is ${num(footingDepthOf(i), 1)} m below the ground; first ${mm(DETAIL.cap.lean)} mm of lean concrete, and ${mm(c.cover)} mm of concrete outside the bars.`],
       ['কলামের রড ফুটিংয়ের নিচের জাল পর্যন্ত নেমে বাঁকানো থাকবে; মাটির নিচের কলাম গ্রেড বিম পর্যন্ত একই মাপে উঠবে।', 'Column bars go down to the footing mesh and are bent there; the column continues at the same size up to the grade beams.'],
     );
-    parts.push({ id: 'caps', title: ['ফুটিং', 'Footings'], lines });
+    parts.push({ id: 'caps', title: f.caps.combined ? ['কম্বাইন্ড ফুটিং', 'Combined footings'] : ['ফুটিং', 'Footings'], lines });
   } else if (f.caps) {
     const c = DETAIL.cap;
     // Caps of the same size are one line, wherever their columns are.

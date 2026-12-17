@@ -38,6 +38,8 @@ export default function PreliminaryDesign({ inputs, result, perPileKn, source, r
     ] as [string, string][] : footing ? [
       footing.raft ? [tr('র‍্যাফট ফাউন্ডেশন', 'Raft foundation'), tr(`আলাদা ফুটিং কলামের মাঝে আঁটে না, তাই পুরো ভবনের নিচে একটি ঢালাই: ${n(footing.groups[0].a, 1)} × ${n(footing.groups[0].b, 1)} মিটার, ${n(footing.groups[0].h * 1000)} মিমি পুরু`,
         `Separate footings would not fit between the columns, so one slab under the whole building: ${n(footing.groups[0].a, 1)} × ${n(footing.groups[0].b, 1)} m, ${n(footing.groups[0].h * 1000)} mm thick`)] :
+      footing.combined ? [tr('কম্বাইন্ড ফুটিং', 'Combined footings'), tr(`আলাদা ফুটিং কলামের মাঝে আঁটে না বা অর্ধেকের বেশি জমি ঢাকে, তাই কলামের প্রতিটি সারির নিচে একটি লম্বা ফুটিং, মোট ${footing.caps}টি: ${footing.groups.map((g) => `${n(g.a, 1)} × ${n(g.b, 2)} মি, ${n(g.h * 1000)} মিমি পুরু`).join('; ')}`,
+        `Separate footings would not fit or would cover over half the ground, so one long footing under each line of columns, ${footing.caps} in all: ${footing.groups.map((g) => `${n(g.a, 1)} × ${n(g.b, 2)} m, ${n(g.h * 1000)} mm thick`).join('; ')}`)] :
       [tr('ফুটিং', 'Footings'), tr(`প্রতি কলামের নিচে একটি, মোট ${footing.caps}টি; ${footing.groups.map((g) => `${n(g.a, 2)} মি`).join(', ')} চওড়া`,
         `one under each column, ${footing.caps} in all; ${footing.groups.map((g) => `${n(g.a, 2)} m`).join(', ')} wide`)],
       report

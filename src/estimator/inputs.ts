@@ -106,10 +106,11 @@ const LAND_RANGE: Record<string, [number, number]> = { katha: [0.5, 100], sqft: 
 
 /**
  * A ground-floor flat when the ground floor has another number of flats than the floors above: the whole floor is
- * shared between them. Null when its flats are like the ones above (or there is only one floor).
+ * shared between them. Null when its flats are like the ones above. With one floor it is that floor's own number
+ * (since 2026-12-17).
  */
 export function groundFlat(i: Inputs): Inputs | null {
-  if (groundUse(i) !== 'flats' || i.floors < 2 || i.groundUnits === null || i.groundUnits === undefined || i.groundUnits === i.units) return null;
+  if (groundUse(i) !== 'flats' || !(i.floors >= 1) || i.groundUnits === null || i.groundUnits === undefined || i.groundUnits === i.units) return null;
   const share = i.units / i.groundUnits;
   return { ...i, unitArea: i.unitArea * share, carpetArea: i.carpetArea === null || i.carpetArea === undefined ? null : i.carpetArea * share };
 }

@@ -101,7 +101,12 @@ describe('footings without a soil report', () => {
   });
 
   it('uses one raft under the building when separate footings would not fit between the columns', () => {
-    const i = noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 100 });
+    // Changed 2026-12-17: on 100 kN/m² this building was on a raft. The 10% added on top of the load is gone (the
+    // stairs, lift walls and parapet were already counted), and combined footings are tried before the raft: on
+    // 100 kN/m² it is on combined footings now, and the raft below is checked on 90 kN/m².
+    const combined = footingDetail(noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 100 }))!;
+    expect([combined.combined, combined.raft]).toEqual([true, undefined]);
+    const i = noReport({ floors: 5, units: 2, unitArea: 1200, soilBearing: 90 });
     const r = calculateEstimate(i);
     const f = r.quantities.foundation.caps!;
     expect(f.raft).toBe(true);

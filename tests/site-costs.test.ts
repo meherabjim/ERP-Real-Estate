@@ -8,9 +8,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase, setUpDatabase } from '../src/backend/localDb';
 import { materialsByPart, shareOut } from '../src/estimator/boq';
 import { calculateEstimate, partEstimate, type Inputs } from '../src/estimator/calc';
-import { assumedPiles, chooseFoundation, designFits, earthquakeCheck, footingShare, footingsTooTall, forFoundation, foundationFloorsOf, foundationTooLow, loadTestSaving, MAX_PER_CAP, PILE_CHOICES, planFromReport, preliminaryDesign, shallowSoil, sourceOf } from '../src/estimator/design';
+import { assumedPiles, chooseFoundation, designFits, earthquakeCheck, extraPileChoices, footingShare, footingsTooTall, forFoundation, foundationFloorsOf, foundationTooLow, loadTestSaving, MAX_PER_CAP, PILE_CHOICES, planFromReport, preliminaryDesign, shallowSoil, sourceOf, type PileChoice } from '../src/estimator/design';
 import { FIELDS } from '../src/estimator/fields';
-import { capDetail, columnGrid, columnStages, foundation, foundationCost, pileRoom, RAFT } from '../src/estimator/piling';
+import { capDetail, columnGrid, columnStages, COMBINED, footingDetail, foundation, foundationCost, pileRoom, RAFT } from '../src/estimator/piling';
 import { selfChecks } from '../src/estimator/selfCheck';
 import { pileCheck, pileValueKn, type Capacity } from '../src/estimator/strict';
 import { amountStep, boughtAmount, costName, flatShareText, NO_FOUNDATION, NOT_INCLUDED, notIncluded, valueText } from '../src/estimator/tables';
@@ -177,9 +177,13 @@ describe('floors built now and the floors the foundation is for', () => {
     // Without a report and without the setting, a 6-floor building is on piles on the assumed soil friction.
     const piled = chosenFoundation({ ...tall, foundationFloors: null }, null);
     expect([piled.pileCount as number > 0, piled.pileWithoutTest]).toEqual([true, true]);
-    // On 100 kN/m² even a raft cannot carry 8 floors: no foundation is counted, and the warning stays.
+    // Changed 2026-12-17: 8 floors had no foundation here. The 10% added on top of the load is gone (the stairs, lift
+    // walls and parapet were already counted), so on 100 kN/m² a raft now carries 8 floors, with the warning. From 9
+    // floors even a raft cannot: no foundation is counted, and the warning stays.
     const eight = chosenFoundation({ ...tall, floors: 8 }, null);
-    expect([eight.pileCount, eight.capConcrete, footingsTooTall(eight)]).toEqual([0, 0, true]);
+    expect([eight.pileCount, eight.capConcrete, footingsTooTall(eight)]).toEqual([0, 207.9, true]);
+    const nine = chosenFoundation({ ...tall, floors: 9 }, null);
+    expect([nine.pileCount, nine.capConcrete, footingsTooTall(nine)]).toEqual([0, 0, true]);
   });
 
   it('uses a signed pile design only for the floors it was signed for', () => {
@@ -247,7 +251,15 @@ describe('choosing the foundation', () => {
       const g = ground(q);
       kinds.add(g.kind);
       // Separate footings only while they cover at most half the ground; a raft above that is not a reason for piles.
-      if (g.kind === 'footing') expect(footingShare(g.inputs), String(q)).toBeLessThanOrEqual(RAFT.share);
+      // Since 2026-12-17 combined footings (one long footing under each line of columns) come before the raft: they
+      // are 'footing' too, so the check is split by kind (the owner's decision): separate ones at most half the
+      // ground, combined ones at most 75% (COMBINED.share).
+      const f = g.kind === 'footing' ? footingDetail(g.inputs)! : null;
+      if (f && !f.combined) expect(footingShare(g.inputs), String(q)).toBeLessThanOrEqual(RAFT.share);
+      if (f?.combined) {
+        const grid = columnGrid(g.inputs);
+        expect(f.groups.reduce((a, x) => a + x.caps * x.a * x.b, 0) / (grid.lengthM * grid.widthM), String(q)).toBeLessThanOrEqual(COMBINED.share);
+      }
       expect(auto(q).kind, String(q)).toBe(g.kind === 'none' ? 'pile' : g.kind);
     }
     expect([...kinds].sort()).toEqual(['footing', 'mat', 'none']);
@@ -270,7 +282,9 @@ describe('choosing the foundation', () => {
     const none = (i: Inputs) => chooseFoundation(i, { plan: null, soil: null, report: false });
     // 1 floor, no report: footings.
     expect(none(building(1))).toMatchObject({ kind: 'footing', source: 'footing', plan: null });
-    expect(none(building(3)).source).toBe('raft'); // on the assumed 100 kN/m², footings would cover more than half the ground
+    // Changed 2026-12-17: it was a raft. The footings' own weight was counted twice (in the load that sized them, and in
+    // the 10% they add for themselves); without that they cover about 43% of the ground on the assumed 100 kN/m².
+    expect(none(building(3)).source).toBe('footing');
     // 8 floors, no report, 100 kN/m²: not footings, so piles on the assumed 6 kN/m², never no foundation.
     const eight = none({ ...base, floors: 8, units: 4, unitArea: 1200, plotKatha: 10, soilBearing: 100 });
     expect([eight.kind, eight.source, eight.inputs.pileWithoutTest]).toEqual(['pile', 'assumedPiles', true]);
@@ -289,8 +303,12 @@ describe('choosing the foundation', () => {
   });
 
   it('counts no foundation only when even the assumed piles do not fit under the building, and marks the total incomplete', () => {
-    // A slim tower: 12 floors of one 1200 sq ft flat.
-    const i = building(12, { units: 1, unitArea: 1200, soilBearing: 100 });
+    // Changed 2026-12-18: this was 12 floors of one 1200 sq ft flat. With the 10% gone from the load (2026-12-17) and,
+    // when no usual pile fits, wider piles, longer piles and a pile raft tried in turn (the owner's order), 12 floors
+    // now stand on 80 piles 3 widths apart. 18 floors of the same flat still find nothing that fits.
+    const twelve = chooseFoundation(building(12, { units: 1, unitArea: 1200, soilBearing: 100 }), { plan: null, soil: null, report: false });
+    expect([twelve.source, twelve.inputs.pileCount]).toEqual(['assumedPiles', 80]);
+    const i = building(18, { units: 1, unitArea: 1200, soilBearing: 100 });
     const c = chooseFoundation(i, { plan: null, soil: null, report: false });
     // The cheapest assumed piles need more room than the building has at the usual spacing.
     const a = assumedPiles(i);
@@ -314,7 +332,10 @@ describe('choosing the foundation', () => {
     const none = (i: Inputs) => chooseFoundation(i, { plan: null, soil: null, report: false });
     for (const [i, source, name] of [
       [building(1), 'footing', 'Estimated building cost, on footings'],
-      [building(3), 'raft', 'Estimated building cost, on a raft'],
+      // Changed 2026-12-17: building(3) was on a raft until the footings' own weight stopped being counted twice; it is
+      // on separate footings now, so a raft is named with the user's choice of one.
+      [building(3), 'footing', 'Estimated building cost, on footings'],
+      [building(3, { foundationType: 'mat' }), 'raft', 'Estimated building cost, on a raft'],
       [building(6), 'assumedPiles', 'Building cost on assumed piles: approximate, soil report needed'],
     ] as [Inputs, string, string][]) {
       const c = none(i);
@@ -343,8 +364,11 @@ describe('choosing the foundation', () => {
 describe('a pile raft', () => {
   it('replaces caps that would cover most of the ground under the building', () => {
     // Like the 10-floor estimate on 10 katha: 4 flats of 1,120 sq ft, about 190 piles of 610 mm.
-    const i = { ...base, floors: 10, units: 4, unitArea: 1120 };
-    const choices = PILE_CHOICES.map((c) => ({ ...c, capacity: cap(c.pileDia * c.pileLength * 22) }));
+    // 2026-12-18: with no soil layers known the piles are now taken as in clay, and this building then goes on a pile
+    // raft. This test checks caps that merge into one raft, so its soil is set to sand (clay share 0); the clay case is
+    // the next test.
+    const i = { ...base, floors: 10, units: 4, unitArea: 1120, pileClayShare: 0 };
+    const choices = PILE_CHOICES.map((c) => ({ ...c, capacity: cap(c.pileDia * c.pileLength * 22), clayShare: 0 }));
     const plan = planFromReport(i, choices)!;
     const next: Inputs = { ...i, ...plan.patch };
     const caps = capDetail(next)!;
@@ -364,6 +388,29 @@ describe('a pile raft', () => {
     expect(raftPit).toBeGreaterThan(v.footprint);
     expect(v.excavation).toBeGreaterThan(v.footprint * 1);
     expect(v.excavation / raftPit).toBeGreaterThanOrEqual(1);
+  });
+
+  it('with no soil layers known (taken as clay), 4 flats of 1,120 sq ft on 10 floors go on the cheapest pile raft, after every width (2026-12-18)', () => {
+    const i: Inputs = { ...base, floors: 10, units: 4, unitArea: 1120 };
+    const all: PileChoice[] = [...PILE_CHOICES.map((c) => ({ ...c, stage: 0 })), ...extraPileChoices(27.4)]
+      .map((c) => ({ ...c, capacity: cap(c.pileDia * c.pileLength * 22) }));
+    const plan = planFromReport(i, all)!;
+    expect(plan.pileRaft).toBe(true);
+    const next: Inputs = { ...i, ...plan.patch };
+    expect(next.pileCount as number).toBeLessThanOrEqual(pileRoom(next));
+    expect(capDetail(next)!.raft).toBe(true);
+    // Every width was tried: no size of 508, 610 or 762 mm fits under separate caps either.
+    for (const c of all.filter((x) => x.pileDia >= 0.5)) {
+      const one = planFromReport(i, [c])!;
+      if (!one.pileRaft) expect(one.patch.pileCount as number, `${c.pileDia} x ${c.pileLength}`).toBeGreaterThan(pileRoom({ ...i, ...one.patch }));
+    }
+    // The raft chosen is the cheapest that fits of all the sizes.
+    for (const c of all) {
+      const one = planFromReport(i, [c])!;
+      if (one.pileRaft) expect(plan.total, `${c.pileDia} x ${c.pileLength}`).toBeLessThanOrEqual(one.total);
+    }
+    // With the earthquake on, the raft has its earthquake piles.
+    expect(next.quakePiles as number).toBeGreaterThan(0);
   });
 
   it('counts how many piles fit under the building 3 widths apart, and says when there are too many', () => {
