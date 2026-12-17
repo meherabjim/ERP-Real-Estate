@@ -281,3 +281,55 @@ database. Each step ends with the full test suite and one local commit. Items wa
   - The lengths tried are the app's usual ones that reach the tip, not the lengths in the report's tables.
   - When there is no layer, or it is deeper than every length, all the usual sizes are kept, with a warning.
   - The strip check uses the report only, not a bearing typed in by hand.
+
+## Step 9: reader fixes in readPdf.ts (section 15.6)
+
+- **What changed:**
+  - **Lab profiles** (new `src/soil/profiles.ts`):
+    - `tables` is the known layout, unchanged.
+    - `generic` reads other labs by alias words: SPT / N-value / blows, borehole / boring / BH, boring log, pile
+      capacity / safe load, bored / cast-in-situ, precast / driven.
+    - The profiles are tried in order, and the first that finds any of its pages is kept.
+  - **Wider table reading (generic only):**
+    - depths in metres or feet, with decimals; the unit comes from the page;
+    - two depth columns (ft and m) are found by their numbers;
+    - N, N60 and corrected N are taken under their headers;
+    - soil from USCS codes (CL, ML, SM …) or the main word of a description;
+    - pile sizes in mm, and the pile unit (kN, tonne, ton) from the page;
+    - total depth and water level written in m or ft;
+    - a precast conclusion.
+  - **Row flags:** a row that cannot be read is left out and flagged with its depth and page. The table is still
+    skipped when fewer than half its rows (or fewer than 3) can be read.
+  - **Continued tables:** a second SPT page of the same borehole whose depths carry on is joined. The same depths
+    again replace the table, as before.
+  - **Statuses** (new `src/soil/validate.ts`): every value gets ok / flagged / missing, with its page. The checks:
+    - SPT depths go down;
+    - N from 0 to 50;
+    - water within the borehole;
+    - layers add up within 0.3 m;
+    - a pile value rises with length;
+    - a reading far from the other boreholes at the same depth;
+    - one pile unit.
+    `ReadResult` now has `profile`, `values` and `flags`.
+- **Files:** `src/soil/readPdf.ts`; new `src/soil/profiles.ts`, `src/soil/validate.ts`.
+- **New migration:** none.
+- **Tests:**
+  - New `tests/soil-read.test.ts` (10 tests) with made-up pages in `tests/soil-read-pages.ts`.
+  - The first test was written against the old reader before the change, and still passes: the known layout reads
+    the same.
+  - The real-PDF test (`soil-pdf.test.ts`) stays skipped. The two PDFs are not on this machine.
+- **Test result:** 594 passed, 3 skipped. No cost code changed, so the benchmark is as before (85.04%).
+- **[DECIDE]:**
+  - The first profile that finds pages is kept, not "the one that passes most checks". This keeps the known layout
+    exactly as it was.
+  - The known layout keeps its strict soil words and short tons. The wider reading is for other labs only.
+  - A row without a soil word is left out and flagged; the soil of the row above is not carried down.
+  - A page that does not state its depth unit is read in metres, with a flag. A pile page that does not state its
+    unit is read in short tons, with a flag.
+  - The outlier limit (more than the larger of 10 and the other holes' middle value) and N above 50. [VERIFY]
+  - No screen change yet. The flags are in the read result; showing them with "Accept / Change" is for the later
+    steps (the server reader and the flag screen).
+  - **Not done in step 9:** OCR, the server worker and allowable bearing by depth from the report's text. These
+    belong to steps 10–12.
+- **Please run** `SOIL_PDFS=<folder> npx vitest run tests/soil-pdf.test.ts` on the machine that has the two PDFs,
+  to confirm the real reports still read the same.

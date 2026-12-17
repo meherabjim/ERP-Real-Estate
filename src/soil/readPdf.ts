@@ -16,9 +16,17 @@
  *   summary of work, which says how many of each lab test were done
  * Lab test sheets are drawings and are not read. The report date, engineer, licence and boring dates are read
  * only when the PDF has them as text (signatures and stamps are pictures).
+ *
+ * Other labs (step 9 of the estimate plan, section 15.6): the page names, units and soil words come from a lab
+ * profile (profiles.ts). The known layout is tried first and kept when it finds any table, so it reads as before;
+ * otherwise a generic profile reads depths in metres or feet with decimals, soil codes and descriptions, and the pile
+ * unit from the page. A table row that cannot be read is left out and flagged, instead of the whole table, when most
+ * of the table reads. A table that goes on over the next page is joined. Every value gets a status (validate.ts).
  */
-import { feet, INCH, type Borehole, type Layer, type PileRow, type PileValue, type SoilType } from './model';
+import { feet, INCH, type Borehole, type Layer, type PileRow, type PileValue } from './model';
+import { PROFILES, type DepthUnit, type ReadProfile } from './profiles';
 import type { SoilFile } from './transfer';
+import { validateRead, type ReadFlag, type ReadValue } from './validate';
 
 export interface TextItem { x: number; y: number; w: number; s: string }
 export type PdfPages = TextItem[][];
@@ -32,6 +40,11 @@ export interface ReadResult {
   skipped: [number, string][];
   /** The consultant, the site address and which lab tests the summary of work says were done. */
   facts: ReadFacts;
+  /** The lab profile that read the report (profiles.ts). */
+  profile: ReadProfile['name'];
+  /** Every value looked for, with its page and status, and the flags that explain the ones not ok (validate.ts). */
+  values: ReadValue[];
+  flags: ReadFlag[];
 }
 
 export type LabStatus = 'done' | 'not_done';
@@ -63,18 +76,19 @@ function lines(items: TextItem[], tolerance = 2.5): TextItem[][] {
   return out.map((l) => l.sort((a, b) => a.x - b.x));
 }
 
-interface Grid { rows: { y: number; cells: (number | null)[] ; items: TextItem[] }[]; columns: number }
+interface Grid { rows: { y: number; cells: (number | null)[] ; items: TextItem[] }[]; columns: number; cols: number[]; top: number }
 
 /**
  * Finds the rows of a numeric table: each row starts with a whole number of feet in the leftmost column. Values
  * are given to the column whose right edge they line up with, and to the row nearest in height.
  */
-function grid(items: TextItem[]): Grid | null {
+function grid(items: TextItem[], decimals = false): Grid | null {
   const numbers = items.filter((i) => NUM.test(i.s));
   if (numbers.length < 20) return null;
-  // The depth column: the leftmost right edge shared by at least five whole numbers.
+  // The depth column: the leftmost right edge shared by at least five whole numbers (or, for other labs, five
+  // numbers that are not below zero, such as 1.5, 3.0, 4.5 m).
   const edges = new Map<number, TextItem[]>();
-  for (const i of numbers.filter((n) => /^\d+$/.test(n.s))) {
+  for (const i of numbers.filter((n) => (decimals ? /^\d+(?:\.\d+)?$/ : /^\d+$/).test(n.s))) {
     const key = Math.round(right(i) / 8);
     edges.set(key, [...(edges.get(key) ?? []), i]);
   }
@@ -104,46 +118,86 @@ function grid(items: TextItem[]): Grid | null {
   });
   // A row out of order is a leftover row of the table (both reports have a row of zeros at "105 ft" mid-table).
   const kept = rows.filter((r, k) => k === rows.length - 1 || (r.cells[0] ?? 0) < (rows[k + 1].cells[0] ?? 0));
-  return { rows: kept, columns: cols.length };
+  return { rows: kept, columns: cols.length, cols, top: anchors[0].y + gap * 0.4 };
 }
 
-const holeCode = (s: string) => {
-  const m = /Bore\s*Hole\s*(?:No\.?)?\s*-?\s*0*(\d+)/i.exec(s);
-  return m ? `BH-${Number(m[1])}` : null;
-};
+type SptRow = Borehole['spt'][number];
+/** A table's rows, null where a row could not be read, with the depth of each row in metres where it is known. */
+interface Rows<T> { rows: (T | null)[]; depths: (number | null)[] }
 
-function sptTable(items: TextItem[]) {
-  const g = grid(items);
-  // ft, m, field N, N60, corrected N, and cu for clay rows.
-  if (!g || g.columns < 5 || g.columns > 6) return null;
-  return g.rows.map((r) => {
-    const [ft, , nField, n60, nCorr] = r.cells;
-    const word = r.items.filter((i) => /^(clay|silt|sand)$/i.test(i.s)).sort((p, q) => Math.abs(p.y - r.y) - Math.abs(q.y - r.y))[0];
-    if (ft === null || nField === null || !word) return null;
-    return {
-      depth_m: feet(ft), soil: word.s.toLowerCase() as SoilType, n_field: nField,
-      n60: n60 ?? null, n_corrected: nCorr ?? null,
-    };
+const words = (r: Grid['rows'][number]) => r.items.filter((i) => !NUM.test(i.s)).map((i) => ({ s: i.s, x: i.x, dy: i.y - r.y }));
+const toM = (x: number, unit: DepthUnit) => (unit === 'ft' ? feet(x) : Math.round(x * 1000) / 1000);
+/** Two depth columns, feet then metres, as most rows show (the known layout prints both). */
+const feetAndMetres = (g: Grid) => g.columns >= 3
+  && g.rows.filter((r) => r.cells[0] !== null && r.cells[1] !== null && Math.abs((r.cells[0] as number) * 0.3048 - (r.cells[1] as number)) <= 0.02).length >= g.rows.length * 0.8;
+
+/** The column under a header word, if the page has one above the table. */
+function headerColumn(items: TextItem[], g: Grid, rx: RegExp): number | null {
+  const head = items.filter((i) => i.y > g.top && !NUM.test(i.s) && rx.test(i.s.trim()));
+  if (!head.length) return null;
+  const h = head.sort((a, b) => a.y - b.y)[0];
+  const k = g.cols.map((c, j) => [j, Math.abs(c - right(h))]).filter(([j]) => j > 0).sort((a, b) => a[1] - b[1])[0];
+  return k && k[1] <= 40 ? k[0] : null;
+}
+
+function sptTable(items: TextItem[], profile: ReadProfile, unit: DepthUnit): Rows<SptRow> | null {
+  const g = grid(items, profile.decimals);
+  if (profile.name === 'tables') {
+    // ft, m, field N, N60, corrected N, and cu for clay rows.
+    if (!g || g.columns < 5 || g.columns > 6) return null;
+    const rows = g.rows.map((r) => {
+      const [ft, , nField, n60, nCorr] = r.cells;
+      const soil = profile.soil(words(r));
+      if (ft === null || nField === null || !soil) return null;
+      return { depth_m: feet(ft), soil, n_field: nField, n60: n60 ?? null, n_corrected: nCorr ?? null };
+    });
+    return { rows, depths: g.rows.map((r) => (r.cells[0] === null ? null : feet(r.cells[0]))) };
+  }
+  // Other labs: the depth, then N; N60 and corrected N only where a header names them.
+  if (!g || g.columns < 2) return null;
+  const both = feetAndMetres(g);
+  const depthOf = (c: (number | null)[]) => (both ? (c[1] === null ? null : Math.round(c[1] * 1000) / 1000) : c[0] === null ? null : toM(c[0], unit));
+  const nCol = headerColumn(items, g, /^(N|SPT\s*-?\s*N|N\s*-?\s*values?|Field\s*N|N\s*\(?field\)?|Observed\s*N|Blows?|SPT)$/i) ?? (both ? 2 : 1);
+  const n60Col = headerColumn(items, g, /^N\s*-?\s*60$/i);
+  const corrCol = headerColumn(items, g, /^(N\s*\(?corr\w*\)?|Corrected\s*N|N1\s*\(?60\)?|N')$/i);
+  const rows = g.rows.map((r) => {
+    const depth = depthOf(r.cells);
+    const n = r.cells[nCol] ?? null;
+    const soil = profile.soil(words(r));
+    if (depth === null || n === null || !soil) return null;
+    return { depth_m: depth, soil, n_field: n, n60: n60Col === null ? null : r.cells[n60Col] ?? null, n_corrected: corrCol === null ? null : r.cells[corrCol] ?? null };
   });
+  return { rows, depths: g.rows.map((r) => depthOf(r.cells)) };
 }
 
-function pileTable(items: TextItem[], type: 'bored' | 'precast'): PileRow[] | null {
+function pileTable(items: TextItem[], type: 'bored' | 'precast', profile: ReadProfile, unit: DepthUnit): PileRow[] | null {
   const page = text(items);
-  const sizes = type === 'bored'
-    ? [...page.matchAll(/(\d+)\s*inch\s*Dia/gi)].map((m) => num(m[1]))
-    : [...page.matchAll(/(\d+)\s*"\s*x\s*\d+\s*"/gi)].map((m) => num(m[1]));
-  const g = grid(items);
-  if (!g || sizes.length < 1 || g.columns !== 2 + 5 * sizes.length) return null;
+  // Sizes in inches; other labs may give millimetres ("600 mm dia").
+  const inches = type === 'bored'
+    ? [...page.matchAll(/(\d+)\s*inch\s*Dia/gi)].map((m) => num(m[1]) * INCH)
+    : [...page.matchAll(/(\d+)\s*"\s*x\s*\d+\s*"/gi)].map((m) => num(m[1]) * INCH);
+  const mm = profile.name === 'generic' && !inches.length
+    ? [...page.matchAll(type === 'bored' ? /(\d{3,4})\s*mm\s*(?:dia\w*|Ø)/gi : /(\d{3})\s*(?:mm)?\s*x\s*\d{3}\s*mm/gi)].map((m) => num(m[1]) / 1000)
+    : [];
+  const sizes = inches.length ? inches : mm;
+  const force = profile.capacityUnit(page).unit;
+  const g = grid(items, profile.decimals);
+  if (!g || sizes.length < 1) return null;
+  // ft and m, then five columns a size; other labs may have one depth column.
+  const lead = g.columns === 2 + 5 * sizes.length ? 2 : profile.name === 'generic' && g.columns === 1 + 5 * sizes.length ? 1 : 0;
+  if (!lead) return null;
+  const both = lead === 2 && profile.name === 'generic' && feetAndMetres(g);
   const out: PileRow[] = [];
   for (const r of g.rows) {
     const ft = r.cells[0];
     if (ft === null) continue;
+    const depth = profile.name === 'tables' ? feet(ft) : both && r.cells[1] !== null ? Math.round(r.cells[1] * 1000) / 1000 : toM(ft, unit);
     sizes.forEach((size, k) => {
-      const [, cum, base, weight, value] = r.cells.slice(2 + 5 * k, 7 + 5 * k);
+      const [, cum, base, weight, value] = r.cells.slice(lead + 5 * k, lead + 5 + 5 * k);
       if (cum === null || base === null || value === null) return;
       out.push({
-        pile_type: type, diameter_m: Math.round(size * INCH * 10000) / 10000, depth_m: feet(ft),
-        skin: cum, base, weight: weight ?? null, value, unit: 'short_ton',
+        pile_type: type, diameter_m: Math.round(size * 10000) / 10000, depth_m: depth,
+        skin: cum, base, weight: weight ?? null, value, unit: force,
       });
     });
   }
@@ -161,6 +215,29 @@ function soilBangla(en: string): string {
   const main = /clayey\s+silt/.test(s) ? 'কাদাযুক্ত পলি' : /silty\s+clay/.test(s) ? 'পলিযুক্ত কাদা'
     : /sand/.test(s.split(',')[0]) ? 'বালি' : /silt/.test(s.split(',')[0]) ? 'পলি' : /clay/.test(s.split(',')[0]) ? 'কাদা' : 'মাটি';
   return [strength, main].filter(Boolean).join(' ');
+}
+
+/** A depth with its unit as written ("20 m", "65 ft", "4'-6\""), in metres. */
+function lengthOf(value: string, written: string | undefined, unit: DepthUnit): number | null {
+  if (/'/.test(value)) return feetInches(value);
+  const x = Number(value);
+  if (!Number.isFinite(x)) return null;
+  const u = written ? (/^f/i.test(written) ? 'ft' : 'm') : unit;
+  return toM(x, u);
+}
+
+/** A boring log of another lab: the total depth and the water level, in the unit written or the page's. */
+function genericLog(items: TextItem[], unit: DepthUnit) {
+  const page = text(items);
+  const total = /\b(?:total|boring|termination|final)\s*depth\s*[=:]\s*(\d+(?:\.\d+)?)\s*(m\b|ft\b|feet|metres?|meters?)?/i.exec(page);
+  const dry = /\b(?:water|GWL|GWT)\b[^.]{0,40}\bnot\s*(?:encountered|found|met)\b/i.test(page);
+  const gwl = /\b(?:GWL|GWT|W\.\s*T\.|water\s*table(?:\s*level)?|water\s*level|ground\s*water(?:\s*level)?)\s*(?:\(\s*-?\s*\))?\s*(?:at|below|depth)?\s*[=:]?\s*(\d+(?:\.\d+)?\s*'\s*-?\s*\d*\s*"?|\d+(?:\.\d+)?)\s*(m\b|ft\b|feet|metres?|meters?)?/i.exec(page);
+  return {
+    spt: [] as { depth_m: number; n_field: number }[],
+    total: total ? lengthOf(total[1], total[2], unit) : null,
+    water: !dry && gwl ? lengthOf(gwl[1].trim(), gwl[2], unit) : null,
+    layers: [] as Layer[],
+  };
 }
 
 /** A boring log page: the total depth, the water level and the layers with their thicknesses. */
@@ -233,38 +310,69 @@ function readFacts(pages: PdfPages): ReadFacts {
   return { consultant, site: location.slice(0, 200), lab_status };
 }
 
-/** Reads every page. `pages` holds each page's text items, with y counted up from the bottom of the page. */
-export function readSoilPages(pages: PdfPages): ReadResult {
+/** What one profile read: the report, the pages it matched, and its own flags. */
+function readWith(profile: ReadProfile, pages: PdfPages) {
   const holes = new Map<string, Borehole>();
   const hole = (code: string) => {
     if (!holes.has(code)) holes.set(code, { code, total_depth_m: 0, groundwater_m: null, layers: [], spt: [], labs: [], capacities: [] });
     return holes.get(code)!;
   };
   const skipped: [number, string][] = [];
+  const extra: ReadFlag[] = [];
+  const pageOf: Record<string, number> = {};
+  const first = (key: string, n: number) => { pageOf[key] ??= n; };
   const logSpt = new Map<string, { depth_m: number; n_field: number }[]>();
   const all: string[] = [];
+  let matched = 0;
   pages.forEach((items, index) => {
     const n = index + 1;
     const page = text(items);
     all.push(page);
-    const code = holeCode(page);
-    if (/TABLE\s*[-–]\s*2\.\d/i.test(page) && code) {
-      const rows = sptTable(items);
-      if (rows && rows.every(Boolean)) hole(code).spt = rows as Borehole['spt'];
-      else skipped.push([n, `SPT ${code}`]);
-    } else if (/TABLE\s*[-–]\s*3\.\d/i.test(page) && /Bored Pile/i.test(page) && code) {
-      const rows = pileTable(items, 'bored');
-      if (rows) hole(code).capacities.push(...rows); else skipped.push([n, `bored ${code}`]);
-    } else if (/TABLE\s*[-–]\s*4\.\d/i.test(page) && /Precast Pile/i.test(page) && code) {
-      const rows = pileTable(items, 'precast');
-      if (rows) hole(code).capacities.push(...rows); else skipped.push([n, `precast ${code}`]);
-    } else if (/Total\s*Depth\s*=/i.test(page) && code) {
-      const log = boringLog(items);
+    const code = profile.holeCode(page);
+    const kind = code ? profile.kind(page) : null;
+    if (!kind || !code) return;
+    matched += 1;
+    const depth = profile.depthUnit(page);
+    if (!depth.stated && kind !== 'log') {
+      extra.push({ key: `${kind === 'spt' ? 'spt' : 'piles'}:${code}`, page: n, status: 'flagged', text: [`${n} নম্বর পাতায় গভীরতার একক লেখা নেই, মিটার ধরা হয়েছে।`, `Page ${n} does not say the depth unit; metres are assumed.`] });
+    }
+    if (kind === 'spt') {
+      const read = sptTable(items, profile, depth.unit);
+      const good = (read?.rows ?? []).filter((r): r is SptRow => r !== null);
+      // A few rows that cannot be read are left out and flagged; a table that mostly cannot be read is skipped.
+      if (!read || good.length < Math.max(3, Math.ceil(read.rows.length / 2))) {
+        skipped.push([n, `SPT ${code}`]);
+        return;
+      }
+      read.rows.forEach((r, k) => {
+        if (r) return;
+        const d = read.depths[k];
+        extra.push({ key: `spt:${code}`, page: n, status: 'flagged', text: d === null
+          ? [`${n} নম্বর পাতায় ${code}-এর একটি সারি পড়া যায়নি, বাদ রাখা হয়েছে।`, `A row of ${code} on page ${n} could not be read and is left out.`]
+          : [`${n} নম্বর পাতায় ${code}-এর ${Number(d.toFixed(2))} মিটারের সারি পড়া যায়নি, বাদ রাখা হয়েছে।`, `The row of ${code} at ${Number(d.toFixed(2))} m on page ${n} could not be read and is left out.`] });
+      });
+      const h = hole(code);
+      // A table that goes on over the next page: the same borehole, the depths carry on.
+      const deepest = h.spt.length ? Math.max(...h.spt.map((s) => s.depth_m)) : -Infinity;
+      h.spt = h.spt.length && good[0].depth_m > deepest + 0.01 ? [...h.spt, ...good] : good;
+      first(`spt:${code}`, n);
+    } else if (kind === 'bored' || kind === 'precast') {
+      const rows = pileTable(items, kind, profile, depth.unit);
+      if (!rows) { skipped.push([n, `${kind} ${code}`]); return; }
+      if (!profile.capacityUnit(page).stated) {
+        extra.push({ key: `piles:${code}`, page: n, status: 'flagged', text: [`${n} নম্বর পাতায় পাইলের মানের একক লেখা নেই, শর্ট টন ধরা হয়েছে।`, `Page ${n} does not say the unit of the pile values; short tons are assumed.`] });
+      }
+      hole(code).capacities.push(...rows);
+      first(`piles:${code}`, n);
+    } else {
+      const log = profile.name === 'tables' ? boringLog(items) : genericLog(items, depth.unit);
       const h = hole(code);
       if (log.total) h.total_depth_m = log.total;
       h.groundwater_m = log.water;
       h.layers = log.layers;
       logSpt.set(code, log.spt);
+      first(`water:${code}`, n);
+      first(`layers:${code}`, n);
     }
   });
   const whole = all.join(' ');
@@ -281,13 +389,21 @@ export function readSoilPages(pages: PdfPages): ReadResult {
   }
 
   // The conclusion: "The average bearing capacities (F.S.= 2.5) ... embedment length up to 65 ft ... 65 Ton for 20 inch dia pile."
-  const conclusionPage = all.find((p) => /CONCLUSION/i.test(p) && /Ton\s*for\s*\d+\s*inch/i.test(p)) ?? '';
+  const conclusionIndex = all.findIndex((p) => /CONCLUSION/i.test(p) && /Ton\s*for\s*\d+\s*inch/i.test(p));
+  const conclusionPage = all[conclusionIndex] ?? '';
   const embed = /embedment\s*length\s*up\s*to\s*(\d+(?:\.\d+)?)\s*ft/i.exec(conclusionPage);
   const conclusions: PileValue[] = embed
     ? [...conclusionPage.matchAll(/(\d+(?:\.\d+)?)\s*Ton\s*for\s*(\d+)\s*inch/gi)].map((m) => ({
       pile_type: 'bored', diameter_m: Math.round(num(m[2]) * INCH * 10000) / 10000, depth_m: feet(num(embed[1])), value: num(m[1]), unit: 'short_ton',
     }))
     : [];
+  // Other labs: a precast conclusion too ("40 Ton for 12 inch x 12 inch precast pile").
+  if (profile.name === 'generic' && embed) {
+    for (const m of conclusionPage.matchAll(/(\d+(?:\.\d+)?)\s*Ton\s*for\s*(\d+)\s*(?:inch|")\s*x\s*\d+\s*(?:inch|")\s*(?:square\s*)?precast/gi)) {
+      conclusions.push({ pile_type: 'precast', diameter_m: Math.round(num(m[2]) * INCH * 10000) / 10000, depth_m: feet(num(embed[1])), value: num(m[1]), unit: 'short_ton' });
+    }
+  }
+  if (conclusionIndex >= 0) { pageOf.conclusion = conclusionIndex + 1; pageOf.fs = conclusionIndex + 1; }
   const fsUsed = /F\.?\s*S\.?\s*=\s*(\d+(?:\.\d+)?)/i.exec(conclusionPage);
   const fsClay = /=\s*(\d+(?:\.\d+)?)\s*for\s*cohesive\s*soil/i.exec(whole);
   const fsSand = /=\s*(\d+(?:\.\d+)?)\s*for\s*cohesion\s*-?\s*less\s*soil/i.exec(whole);
@@ -321,5 +437,22 @@ export function readSoilPages(pages: PdfPages): ReadResult {
     },
     questions,
   };
-  return { file, pages: pages.length, textPages: pages.filter((p) => p.some((i) => i.s.trim())).length, skipped, facts };
+  const { values, flags } = validateRead(file.report, pageOf, extra);
+  return {
+    matched,
+    result: { file, pages: pages.length, textPages: pages.filter((p) => p.some((i) => i.s.trim())).length, skipped, facts, profile: profile.name, values, flags } as ReadResult,
+  };
+}
+
+/**
+ * Reads every page. `pages` holds each page's text items, with y counted up from the bottom of the page. The lab
+ * profiles are tried in order (profiles.ts); the first that finds any of its pages is kept, so a report in the known
+ * layout reads exactly as before [DECIDE: the first that finds pages, not the one that reads the most].
+ */
+export function readSoilPages(pages: PdfPages): ReadResult {
+  for (const profile of PROFILES) {
+    const read = readWith(profile, pages);
+    if (read.matched > 0) return read.result;
+  }
+  return readWith(PROFILES[0], pages).result;
 }
