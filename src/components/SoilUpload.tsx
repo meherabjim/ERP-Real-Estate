@@ -9,7 +9,7 @@ import { BackendError } from '../backend/types';
 import { useApp } from '../context/App';
 import { checkUpload, uploadFile } from '../lib/files';
 import type { Project } from '../lib/models';
-import { pdfPages } from '../soil/pdfText';
+import { pdfPages, pdfSketch } from '../soil/pdfText';
 import { readSoilPages, type LabKey, type ReadFacts, type ReadResult } from '../soil/readPdf';
 import { readSoilFile, type SoilFile } from '../soil/transfer';
 import { formatNumber } from '../lib/format';
@@ -114,6 +114,14 @@ export default function SoilUpload({ project, projects = [], needProject = false
         }
       }
       if (chosen.file) await uploadFile(backend, chosen.file, 'soil_report', created.current);
+      // The plot from the report's location sketch, for the building model (full round, phase 3). Not reading it never
+      // stops the report being added.
+      if (chosen.file && chosen.file.type === 'application/pdf') {
+        try {
+          const plot = await pdfSketch(await chosen.file.arrayBuffer());
+          if (plot) await backend.rpc('set_soil_plot', { p_id: created.current, p_plot: plot });
+        } catch (e) { console.warn('The plot could not be read from the sketch.', e); }
+      }
       notify(tr('মাটির রিপোর্ট যোগ হয়েছে।', 'The soil report was added.'));
       refresh();
       onDone(created.current);

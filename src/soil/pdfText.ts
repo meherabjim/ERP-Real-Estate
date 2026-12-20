@@ -1,5 +1,6 @@
 /** Takes the text of every page of a PDF in the browser, with each piece's place on the page. */
 import type { PdfPages, TextItem } from './readPdf';
+import { looksLikeSketch, readPlot, sketchOfPage, type Ops, type PlotReading } from './soilSketch';
 
 interface Content { items: unknown[] }
 
@@ -27,4 +28,27 @@ export async function pdfPages(data: ArrayBuffer, onPage?: (done: number, total:
     await doc.destroy();
   }
   return pages;
+}
+
+/**
+ * The plot from the report's location sketch (soilSketch.ts), or null when no page has one that can be read. Read in
+ * the browser when the report is added; failing here never stops the report being added.
+ */
+export async function pdfSketch(data: ArrayBuffer): Promise<PlotReading | null> {
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(data), isEvalSupported: false }).promise;
+  try {
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const words = (await page.getTextContent()).items.filter((i): i is typeof i & { str: string; transform: number[]; width: number; height: number } => 'str' in i);
+      if (!looksLikeSketch(words)) { page.cleanup(); continue; }
+      const plot = readPlot(sketchOfPage(await page.getOperatorList(), pdfjs.OPS as unknown as Ops, words));
+      page.cleanup();
+      if (plot) return plot;
+    }
+    return null;
+  } finally {
+    await doc.destroy();
+  }
 }

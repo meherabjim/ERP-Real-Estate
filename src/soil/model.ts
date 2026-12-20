@@ -32,6 +32,8 @@ export interface SoilReport extends Omit<SoilDoc, 'boreholes' | 'conclusions'> {
   revision: number; archived: boolean; updated_at: string;
   /** False when the admin keeps a project's report private. Users see a report only when it is shown and its project is published. */
   shown?: boolean;
+  /** The plot read from the report's location sketch when it was added (soilSketch.ts); null if none. */
+  plot_sketch?: import('./soilSketch').PlotReading | null;
 }
 export interface LoadTest {
   id: string; report_id: string; pile_type: 'bored' | 'precast'; diameter_m: number; length_m: number; test_load_kn: number;

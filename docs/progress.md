@@ -928,3 +928,17 @@ Tests: tests/phase2-sources.test.ts.
   (works.ts basisOf); a high-rise's forced fire system keeps its own note.
 - Piles below the sample readings (27.4 m) carry the warning on the page, in the PDF and now in the exported rows
   (tables.ts resultRows); the capacity below is never extended without it.
+
+## Full round, phase 3: one building model (2026-12-21)
+
+Tests: tests/phase3-model.test.ts. Plan and method: docs/building-model-plan.md.
+
+- buildingModel.ts (zod): each value with its source (drawing > soil report > user > default) and the conflicts;
+  shown in the Building model card. The estimate's numbers do not change.
+- Optional plot length and width (feet), migration 20260101006300_plot_sides_and_sketch.sql; an assumed 1.3 : 1
+  rectangle from the area alone.
+- soilSketch.ts reads a soil report's location sketch (pdf.js getOperatorList) when a PDF is added; kept in
+  soil_reports.plot_sketch. The second sample report's page 30 reads its four written sides and is marked
+  "needs confirmation" because of the inner 110'-2" line.
+- dxf.ts reads a DXF plan: walls as parallel pairs 100 to 400 mm apart, rooms by polygonize, with reasons.
+- New libraries, all MIT: zod, dxf-parser, @turf/polygonize, @turf/helpers. No GPL package in node_modules.

@@ -80,6 +80,13 @@ export const SECTIONS: Section[] = [
         { type: 'select', noConfirm: true, options: {
           katha: { bn: 'কাঠা', en: 'Katha' }, sqft: { bn: 'বর্গফুট', en: 'Sq ft' }, decimal: { bn: 'শতাংশ (ডেসিমাল)', en: 'Decimal (shotok)' },
         } }),
+      // The plot's sides, optional (full round, phase 3): for the site plan and the building model, not the cost.
+      f('plotLength', null, 5, 2000, 'ft', 'admin', ['জমির দৈর্ঘ্য', 'Plot length'],
+        ['দলিল বা জরিপের নকশা থেকে, ফুটে। জানা না থাকলে খালি রাখুন: তখন জমির আয়তন থেকে একটি আয়তক্ষেত্র ধরে নেওয়া হয় (দৈর্ঘ্য প্রস্থের 1.3 গুণ)। খরচ এতে বদলায় না; এটি সাইট প্ল্যান আঁকতে লাগে।', 'From the deed or survey plan, in feet. Leave it empty if not known: a rectangle is then assumed from the land area (1.3 times as long as wide). It does not change the cost; it is used to draw the site plan.'],
+        { optional: true }),
+      f('plotWidth', null, 5, 2000, 'ft', 'admin', ['জমির প্রস্থ', 'Plot width'],
+        ['দলিল বা জরিপের নকশা থেকে, ফুটে, সামনের রাস্তার দিকে। খালি রাখলে জমির আয়তন থেকে ধরে নেওয়া হয়।', 'From the deed or survey plan, in feet, along the road in front. Left empty, it is taken from the land area.'],
+        { optional: true }),
       f('floors', 1, 1, 40, '', 'architect', ['এখন কত তলা হবে', 'Floors built now'],
         ['এখন যত তলা বানানো হবে, নিচতলাসহ। বিম, কলাম, স্ল্যাব, দেয়াল, প্লাস্টার ও টাইলস এই সংখ্যা দিয়ে গুণ হয়, কিন্তু পাইল ও পাইল ক্যাপ হয় না। ভুল হলে পুরো হিসাব ভুল হবে।', 'The floors built now, with the ground floor. Beams, columns, slabs, walls, plaster and tiles are multiplied by it, but piles and pile caps are not. If wrong, the whole estimate is wrong.'], INT),
       f('foundationFloors', null, 0, 40, '', 'engineer', ['ফাউন্ডেশন কত তলার জন্য', 'Foundation designed for (floors)'],
@@ -529,7 +536,7 @@ export const SOURCES: Record<Source, Text> = {
 };
 
 const UNITS_BN: Record<string, string> = {
-  m: 'মিটার', mm: 'মিলিমিটার', kN: 'কিলোনিউটন', 'kN/m²': 'কিলোনিউটন/বর্গমিটার', 'm³': 'ঘনমিটার', 'm²': 'বর্গমিটার', 'sq ft': 'বর্গফুট', katha: 'কাঠা', people: 'জন',
+  m: 'মিটার', mm: 'মিলিমিটার', ft: 'ফুট', kN: 'কিলোনিউটন', 'kN/m²': 'কিলোনিউটন/বর্গমিটার', 'm³': 'ঘনমিটার', 'm²': 'বর্গমিটার', 'sq ft': 'বর্গফুট', katha: 'কাঠা', people: 'জন',
   'piles/day': 'টি/দিন', 'm³/day': 'ঘনমিটার/দিন', 'm²/day': 'বর্গমিটার/দিন', 'bags/m³': 'ব্যাগ/ঘনমিটার',
   'bags/m²': 'ব্যাগ/বর্গমিটার', 'kg/m³': 'কেজি/ঘনমিটার', 'pcs/m³': 'টি/ঘনমিটার', 'm³/m³': 'ঘনমিটার/ঘনমিটার',
   'm³/m²': 'ঘনমিটার/বর্গমিটার', '৳/bag': '৳/ব্যাগ', '৳/kg': '৳/কেজি', '৳/pc': '৳/টি', '৳/m': '৳/মিটার',

@@ -30,6 +30,9 @@ import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AutoPlan } from './estimate/AutoPlan';
 import { startValues, totalChange, totalsSnapshot, valuesToSave, workOut } from '../estimator/workOut';
+import { buildingModel } from '../estimator/buildingModel';
+import type { DrawingReading } from '../estimator/dxf';
+import { ModelCard } from './estimate/ModelCard';
 import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
 import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
@@ -193,6 +196,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const capacity = check.data ?? null;
   const result = useMemo(() => calculateEstimate(inputs), [inputs]);
   const moved = totalChange(saved?.totals, result);
+  // The building model (phase 3): the drawing read here, the soil report's sketch, the values entered, the defaults.
+  const [drawing, setDrawing] = useState<DrawingReading | null>(null);
+  const plotSketch = soil ? reports.find((x) => x.id === soil)?.plot_sketch ?? null : null;
+  const model = useMemo(() => buildingModel({ entered, start: standard, inputs, result, bearingSource, plotSketch, drawing }),
+    [entered, standard, inputs, result, bearingSource, plotSketch, drawing]);
   // Borehole details come only from the selected report.
   const summary = useData(soil ? `soil-summary-${soil}` : null, async (b): Promise<ReportSummary> => ({
     boreholes: await b.select<ReportSummary['boreholes'][number]>('boreholes', { eq: { report_id: soil }, order: 'code' }),
@@ -595,6 +603,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
 
       {!blocked && (
       <>
+
+      <ModelCard model={model} drawing={drawing} onDrawing={setDrawing} />
 
       <PreliminaryDesign inputs={inputs} result={result} perPileKn={useDesign ? null : perPileKn} source={source} report={Boolean(soil)} />
 
