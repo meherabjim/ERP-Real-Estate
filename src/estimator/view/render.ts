@@ -52,6 +52,8 @@ export function shapes(view: View, f: Frame): Shape[] {
         if (textWidth(label) * size > room * 1.04) continue;
       }
       if (it.maxH !== undefined && it.dy && it.maxH * f.k < 30 * f.unit) continue;
+      // A one-line label in a gap lower than the text is left out.
+      if (it.maxH !== undefined && !it.dy && it.maxH * f.k < size * 1.1) continue;
       out.push({ t: 'text', at: { x: p.x, y: p.y + (it.dy ?? 0) * f.unit }, text: label, size, color: tone.fill === 'none' ? tone.stroke : tone.fill, anchor: it.anchor ?? 'start', bold: it.bold ?? false, rotate: it.rotate ?? 0, tone: it.tone });
     } else {
       // A dimension: offset to one side, extension lines, slashes at the ends, the text in the middle.

@@ -48,7 +48,8 @@ export function sectionView(i: Inputs, lang: Lang, waterTableM: number | null): 
   items.push({ kind: 'line', a: { x: -6, y: 0 }, b: { x: D + 6, y: 0 }, tone: 'ground', w: 2.5 });
   if (waterTableM !== null && waterTableM > 0 && waterTableM < deep) {
     items.push({ kind: 'line', a: { x: -6, y: waterTableM }, b: { x: D + 6, y: waterTableM }, tone: 'water', dash: true, w: 1.5 });
-    items.push({ kind: 'text', at: { x: -5.8, y: waterTableM }, dy: -4, px: 11, tone: 'text', text: lang === 'bn' ? `পানির স্তর, মাটির ${feetText(lang, waterTableM)} নিচে` : `Water table, ${feetText(lang, waterTableM)} down` });
+    // Beside the building with the floor names, just above its line.
+    items.push({ kind: 'text', at: { x: D + 1.2, y: waterTableM }, dy: -4, px: 11, tone: 'text', text: lang === 'bn' ? `পানির স্তর, ${feetText(lang, waterTableM)} নিচে` : `Water table, ${feetText(lang, waterTableM)} down` });
   }
   // The foundation: a pile cap (or a footing) under each column, the piles below it.
   for (const x of xs) {
@@ -88,7 +89,8 @@ export function sectionView(i: Inputs, lang: Lang, waterTableM: number | null): 
   items.push({ kind: 'dim', a: { x: -0.5, y: -top + h }, b: { x: -0.5, y: -top }, text: `${num(lang, h / FT, 1)} ${lang === 'bn' ? 'ফুট' : 'ft'} (${num(lang, h, 2)} ${m})`, offset: -18 });
   items.push({ kind: 'dim', a: { x: -0.5, y: 0 }, b: { x: -0.5, y: -top }, text: feetText(lang, top), offset: -70 });
   // Below the ground the sizes go on the left, where the floors' names are not.
-  items.push({ kind: 'dim', a: { x: -0.5, y: fd }, b: { x: -0.5, y: 0 }, text: feetText(lang, fd), offset: -18 });
+  // The foundation is short: its size in metres only, so the text stays near its span.
+  items.push({ kind: 'dim', a: { x: -0.5, y: fd }, b: { x: -0.5, y: 0 }, text: `${num(lang, fd, 1)} ${m}`, offset: -18 });
   if (piles) items.push({ kind: 'dim', a: { x: -0.5, y: fd + pileL }, b: { x: -0.5, y: fd }, text: lang === 'bn' ? `পাইল ${feetText(lang, pileL)}` : `Piles ${feetText(lang, pileL)}`, offset: -45 });
   items.push({ kind: 'dim', a: { x: 0, y: fd + pileL + 0.6 }, b: { x: D, y: fd + pileL + 0.6 }, text: feetText(lang, D), offset: 14 });
 

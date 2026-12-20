@@ -20,6 +20,8 @@ export interface Site {
   /** The plot in square feet and katha, its sides in feet (null when not known). */
   plotSqft: number | null;
   katha: number | null;
+  /** The sketch's own katha when it differs from the land entered by more than a tenth, else null. */
+  drawnKatha: number | null;
   sidesFt: [number, number] | null;
   shape: BuildingModel['plot']['shape'];
   /** One floor's footprint in square feet, the share of the plot it covers, FAR. */
@@ -74,7 +76,9 @@ const segDist = (p: P, a: P, b: P) => {
 export function siteView(i: Inputs, model: BuildingModel, rules: DesignRules, lang: Lang): Site {
   const T = (bn: string, en: string): Pair => [bn, en];
   const land = landSqft(i);
-  const plotSqft = model.plot.areaSqft?.value ?? land ?? null;
+  // The land entered is what the estimate counts with; the sketch's area is shown beside it when they differ.
+  const drawnSqft = model.plot.areaSqft?.value ?? null;
+  const plotSqft = land ?? drawnSqft ?? null;
   const katha = plotSqft !== null ? plotSqft / KATHA_SQFT : null;
   const roadWidthFt = Number(i.roadWidth) > 0 ? Number(i.roadWidth) : model.plot.roads?.find((r) => r.widthFt)?.widthFt ?? null;
   const roadM = (roadWidthFt ?? DEFAULT_ROAD_FT) * FT;
@@ -142,8 +146,10 @@ export function siteView(i: Inputs, model: BuildingModel, rules: DesignRules, la
     const lx = local.map((p) => p.x);
     const road = rect(Math.min(...lx) - 3, yFront, Math.max(...lx) - Math.min(...lx) + 6, roadM);
     const out = (p: P) => rot(p, turnBack);
+    // Text along the front (or across it, for the sides), turned the way the plot is and never upside down.
+    const along = (extra: number) => { let d = (turnBack * 180) / Math.PI + extra; while (d >= 90) d -= 180; while (d < -90) d += 180; return Math.abs(d) < 0.5 ? undefined : d; };
     items.push({ kind: 'poly', pts: road.map(out), tone: 'road', fill: true, closed: true });
-    items.push({ kind: 'text', at: out({ x: (Math.min(...lx) + Math.max(...lx)) / 2, y: yFront + roadM / 2 }), px: 13, tone: 'text', anchor: 'middle', bold: true,
+    items.push({ kind: 'text', at: out({ x: (Math.min(...lx) + Math.max(...lx)) / 2, y: yFront + roadM / 2 }), px: 13, tone: 'text', anchor: 'middle', bold: true, rotate: along(0), maxW: Math.max(...lx) - Math.min(...lx), maxH: roadM,
       text: roadWidthFt ? (lang === 'bn' ? `রাস্তা, ${feetText(lang, roadM)} চওড়া` : `Road, ${feetText(lang, roadM)} wide`) : (lang === 'bn' ? 'রাস্তা (চওড়া দেওয়া হয়নি)' : 'Road (width not given)') });
     // The plot, its sides, the setback line and the footprint.
     items.push({ kind: 'poly', pts: local.map(out), tone: 'plot', fill: true, closed: true });
@@ -161,14 +167,17 @@ export function siteView(i: Inputs, model: BuildingModel, rules: DesignRules, la
     const fw = footprint[1].x - footprint[0].x; const fd = footprint[3].y - footprint[0].y;
     const c = { x: (footprint[0].x + footprint[2].x) / 2, y: (footprint[0].y + footprint[2].y) / 2 };
     const floors = model.floors.value;
-    items.push({ kind: 'text', at: out(c), dy: -6, maxW: fw * 0.95, px: 13, tone: 'text', anchor: 'middle', bold: true,
+    const fpx = footprint.map(out).map((p) => p.x); const across = (Math.max(...fpx) - Math.min(...fpx)) * 0.95;
+    items.push({ kind: 'text', at: out(c), dy: -6, maxW: across, px: 13, tone: 'text', anchor: 'middle', bold: true,
       text: lang === 'bn' ? `ভবন, ${num(lang, floors)} তলা` : `Building, ${floors} ${floors === 1 ? 'floor' : 'floors'}` });
-    items.push({ kind: 'text', at: out(c), dy: 10, maxW: fw * 0.95, px: 12, tone: 'text', anchor: 'middle', text: sizeText(lang, fw, fd) });
+    items.push({ kind: 'text', at: out(c), dy: 10, maxW: across, px: 12, tone: 'text', anchor: 'middle', text: sizeText(lang, fw, fd) });
     // The setbacks written in their gaps.
     const gapText = (m: number, which: Pair) => `${lang === 'bn' ? which[0] : which[1]} ${num(lang, m, 2)} ${lang === 'bn' ? 'মি' : 'm'}`;
-    items.push({ kind: 'text', at: out({ x: c.x, y: yFront - sb.frontM / 2 }), px: 11, tone: 'note', anchor: 'middle', text: gapText(sb.frontM, T('সামনে ছাড়', 'Front setback')) });
-    items.push({ kind: 'text', at: out({ x: c.x, y: footprint[0].y - Math.max(0.5, (footprint[0].y - Math.min(...local.map((p) => p.y))) / 2) }), px: 11, tone: 'note', anchor: 'middle', text: gapText(sb.rearM, T('পেছনে ছাড়', 'Rear setback')) });
-    items.push({ kind: 'text', at: out({ x: footprint[0].x - Math.max(0.4, (footprint[0].x - Math.min(...lx)) / 2), y: c.y }), px: 11, tone: 'note', anchor: 'middle', text: gapText(sb.sideM, T('পাশে', 'Side')) });
+    const rearGap = footprint[0].y - Math.min(...local.map((p) => p.y));
+    const sideGap = footprint[0].x - Math.min(...lx);
+    items.push({ kind: 'text', at: out({ x: c.x, y: yFront - sb.frontM / 2 }), px: 11, tone: 'note', anchor: 'middle', rotate: along(0), maxW: fw, maxH: sb.frontM, text: gapText(sb.frontM, T('সামনে ছাড়', 'Front setback')) });
+    items.push({ kind: 'text', at: out({ x: c.x, y: footprint[0].y - Math.max(0.5, rearGap / 2) }), px: 11, tone: 'note', anchor: 'middle', rotate: along(0), maxW: fw, maxH: rearGap, text: gapText(sb.rearM, T('পেছনে ছাড়', 'Rear setback')) });
+    items.push({ kind: 'text', at: out({ x: footprint[0].x - Math.max(0.4, sideGap / 2), y: c.y }), px: 11, tone: 'note', anchor: 'middle', rotate: along(90), maxW: fd, maxH: sideGap, text: gapText(sb.sideM, T('পাশে', 'Side')) });
     // The sketch's boreholes, in the same frame as its outline.
     for (const h of model.plot.boreholes ?? []) {
       if (!sketch) break;
@@ -176,9 +185,12 @@ export function siteView(i: Inputs, model: BuildingModel, rules: DesignRules, la
       items.push({ kind: 'circle', c: p, r: 0.6, tone: 'borehole', fill: true });
       items.push({ kind: 'text', at: { x: p.x + 0.9, y: p.y - 0.6 }, px: 11, tone: 'text', text: h.code.replace('BH-', lang === 'bn' ? 'বোরহোল ' : 'BH-').replace(/\d+/, (d) => num(lang, Number(d))) });
     }
+    // The plot's area under the drawing; a sketch that disagrees with the land entered is pointed out.
     const plotArea = areaOf(local) * SQFT_PER_M2;
-    items.push({ kind: 'text', at: out({ x: (Math.min(...lx) + Math.max(...lx)) / 2, y: Math.min(...local.map((p) => p.y)) + 0.1 }), px: 12, tone: 'note', anchor: 'middle',
-      text: lang === 'bn' ? `জমি ${num(lang, plotArea)} বর্গফুট (${num(lang, plotArea / KATHA_SQFT, 1)} কাঠা)` : `Plot ${num(lang, plotArea)} sq ft (${num(lang, plotArea / KATHA_SQFT, 1)} katha)` });
+    notes.push({ text: T(`আঁকা জমি ${num('bn', plotArea)} বর্গফুট (${num('bn', plotArea / KATHA_SQFT, 1)} কাঠা)।`, `The plot drawn is ${Math.round(plotArea).toLocaleString('en-US')} sq ft (${Math.round((plotArea / KATHA_SQFT) * 10) / 10} katha).`) });
+    if (land && Math.abs(plotArea - land) > 0.1 * land) notes.push({ warn: true, text: T(
+      `রিপোর্টের নকশায় জমি প্রায় ${num('bn', plotArea / KATHA_SQFT, 1)} কাঠা, কিন্তু এস্টিমেটে ${num('bn', land / KATHA_SQFT, 1)} কাঠা দেওয়া। হিসাব দেওয়া মাপে; জমির মাপ মিলিয়ে নিন।`,
+      `The report's sketch shows about ${Math.round((plotArea / KATHA_SQFT) * 10) / 10} katha, but ${Math.round((land / KATHA_SQFT) * 10) / 10} katha is entered. The estimate uses the size entered; check the plot size.`) });
   } else {
     notes.push({ text: T('জমির আয়তন বা মাপ দেওয়া হয়নি, তাই জমি আঁকা যায়নি।', 'The plot area or sides are not given, so the plot cannot be drawn.'), warn: true });
     items.push({ kind: 'poly', pts: rect(0, 0, grid.lengthM, grid.widthM), tone: 'building', fill: true, closed: true });
@@ -214,7 +226,7 @@ export function siteView(i: Inputs, model: BuildingModel, rules: DesignRules, la
   const sides = model.plot.lengthFt && model.plot.widthFt ? [model.plot.widthFt.value, model.plot.lengthFt.value] as [number, number] : null;
   return {
     view: { id: 'plot', title: T('জমি ও ভবনের জায়গা', 'Plot and building'), items, bounds: boundsOf(items, 2.5), legend, north: northUp, notes },
-    plotSqft, katha, sidesFt: sides, shape: model.plot.shape, floorSqft, coveragePct, far: far?.far ?? null, fits, coverageHigh, farHigh,
+    plotSqft, katha, drawnKatha: land && drawnSqft && Math.abs(drawnSqft - land) > 0.1 * land ? drawnSqft / KATHA_SQFT : null, sidesFt: sides, shape: model.plot.shape, floorSqft, coveragePct, far: far?.far ?? null, fits, coverageHigh, farHigh,
     setbacks: { frontM: sb.frontM, rearM: sb.rearM, sideM: sb.sideM, roadExtraM: sb.roadExtraM }, roadWidthFt,
   };
 }

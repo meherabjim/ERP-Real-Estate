@@ -39,7 +39,8 @@ export function buildingViews(s: ViewSources): BuildingViews {
 export function summaryLine(i: Inputs, site: Site, model: BuildingModel, lang: Lang): string {
   const bn = lang === 'bn';
   const parts: string[] = [];
-  if (site.katha !== null) parts.push(bn ? `${num(lang, site.katha, 1)} কাঠা জমি` : `${num(lang, site.katha, 1)} katha plot`);
+  const drawn = site.drawnKatha !== null ? (bn ? ` (নকশায় ${num(lang, site.drawnKatha, 1)})` : ` (${num(lang, site.drawnKatha, 1)} in the sketch)`) : '';
+  if (site.katha !== null) parts.push(bn ? `${num(lang, site.katha, 1)} কাঠা জমি${drawn}` : `${num(lang, site.katha, 1)} katha plot${drawn}`);
   if (site.sidesFt) {
     const [w, l] = site.sidesFt;
     parts.push(`${num(lang, w)} × ${num(lang, l)} ${bn ? 'ফুট' : 'ft'}${site.shape === 'assumedRectangle' ? (bn ? ' (ধরে নেওয়া)' : ' (assumed)') : ''}`);

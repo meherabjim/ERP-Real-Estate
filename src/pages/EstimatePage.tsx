@@ -524,7 +524,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         {/* The building view (design round): first on a narrow screen, above the values; on a wide screen at the top of
             the right column, kept in view while the results scroll under it (it folds away). */}
         {!blocked && (
-          <div className="min-w-0 lg:sticky lg:top-18 lg:z-10 lg:col-start-2 lg:row-start-1">
+          <div className="min-w-0 lg:col-start-2 lg:row-start-1">
             <BuildingView inputs={inputs} result={result} model={model} drawing={drawing} title={title} waterTableM={summary?.design?.value ?? summary?.groundwater ?? null}
               isAdmin={me!.role === 'super_admin' && !backend.viewing} onUsePlan={changeInputs} />
           </div>
