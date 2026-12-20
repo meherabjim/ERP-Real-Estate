@@ -538,6 +538,9 @@ const UNITS_BN: Record<string, string> = {
 };
 export const unitName = (unit: string, lang: 'bn' | 'en') => (lang === 'bn' ? UNITS_BN[unit] ?? unit : unit);
 
+/** The fields that only flats have: hidden for one room (owner, 2026-12-21; inputs.ts roomOnly). */
+export const FLAT_ONLY = ['units', 'groundUse', 'groundUnits', 'bedrooms', 'washrooms', 'kitchens', 'balconies', 'carpetArea'];
+
 /**
  * A field as the form shows it. For one room the area is the room's inside, without its walls (the owner's decision
  * after step 9; calc.ts builtArea adds the walls round it), so its label says so.

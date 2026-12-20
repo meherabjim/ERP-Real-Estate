@@ -421,6 +421,11 @@ export function calculateVolumes(i: Inputs) {
     wetRooms: flatsBuilt * wetRoom + (parkingFloor ? PARKING.washrooms : 0),
     /** The ground floor's use, when it differs from the floors above. */
     ground: low ? { use, homes: groundHomes(i) } : null,
+    /**
+     * Brickwork of one typical floor, and of the ground floor when it is used differently (null otherwise), m³, without
+     * the parapet: the floor-wise table shares the walls and plaster by these (2026-12-21).
+     */
+    storeyWalls: { typical: typical.net * typical.thickness, ground: low ? low.net * low.thickness : null },
     // The mortar ratio is dry mortar. Cement and sand per m3 are for wet mortar, which is what fills the joints:
     // 0.30 dry is 0.226 wet, the space left by 402 bricks of 241 x 114 x 70 mm with 10 mm joints.
     mortar: (wall + parapet + (strip?.brick ?? 0)) * i.mortarRatio / DRY_MORTAR,
@@ -593,7 +598,7 @@ export function calculateCost(i: Inputs, q: ReturnType<typeof calculateQuantitie
   const total = materials + labour + pilingWork + works.total;
   // Interior work: tiles with their labour, paint, doors and windows, plumbing and electrical work.
   const interior = tasks.tile * (1 + (taskRates.tile ?? i.labourPct) / 100) + works.interior;
-  return { rates, byMaterial, materials, labour, labourNotRepeated, pilingWork, pileWork, pileRateMissing, total, piles, works,
+  return { rates, byMaterial, materials, labour, labourNotRepeated, pilingWork, pileWork, pileRateMissing, total, piles, pileMaterials, works,
     interior, shell: total - interior, labourByTask, perSqft: sqft > 0 ? total / sqft : 0,
     /** Cost for each sq ft of usable area, if the carpet area is known. */
     perCarpetSqft: i.carpetArea && homeArea(i) > 0 ? total / ((i.carpetArea * homeArea(i)) / i.unitArea) : null };
@@ -633,13 +638,25 @@ export function calculateLabour(i: Inputs, v: Volumes) {
   const totalDays = rows.reduce((a, r) => a + r.days, 0);
   const overlap = (i.overlapPct ?? 0) / 100;
   let elapsed = totalDays;
+  // When each task works, in working days from the start (2026-12-21: the phase table shows these, so its days agree
+  // with the days of work in the work table).
+  let spans: Spans = {};
   if (overlap > 0 && floors >= 2) {
-    elapsed = Math.min(totalDays, Math.ceil(floorByFloor(rows, floors, overlap, (v.concrete.cap + v.concrete.gradeBeam) / Math.max(1e-9, tasks[1][1])) - 1e-9));
-  } else if (overlap > 0) {
-    // One floor: each task can start before the last one ends, by a share of the shorter one. Nothing overlaps with piling.
+    const f = floorByFloor(rows, floors, overlap, (v.concrete.cap + v.concrete.gradeBeam) / Math.max(1e-9, tasks[1][1]));
+    elapsed = Math.min(totalDays, Math.ceil(f.end - 1e-9));
+    spans = f.spans;
+  } else {
+    // One floor: each task can start before the last one ends, by a share of the shorter one. Nothing overlaps with
+    // piling. Without overlap the tasks follow one another.
     const active = rows.filter((r) => r.days > 0);
-    elapsed = totalDays - active.reduce((a, r, n) => (n === 0 || active[n - 1].task === 'piling' ? a
-      : a + Math.floor(Math.min(r.days, active[n - 1].days) * overlap)), 0);
+    let end = 0;
+    active.forEach((r, n) => {
+      const cut = overlap > 0 && n > 0 && active[n - 1].task !== 'piling' ? Math.floor(Math.min(r.days, active[n - 1].days) * overlap) : 0;
+      const start = end - cut;
+      spans[r.task] = { start, end: start + r.days };
+      end = start + r.days;
+    });
+    elapsed = end;
   }
   return {
     rows,
@@ -647,6 +664,8 @@ export function calculateLabour(i: Inputs, v: Volumes) {
     totalDays,
     /** Days from start to finish: floor by floor when tasks may overlap. */
     elapsedDays: elapsed,
+    /** When each task starts and ends, in working days from the start (the last end is elapsedDays, or about it). */
+    spans,
     totalPersonDays: rows.reduce((a, r) => a + r.personDays, 0),
   };
 }
@@ -671,13 +690,19 @@ export function crewsFor(i: Inputs, footprintM2: number): Record<TaskId, number>
  * floor, starting when that task has done (100 − overlap)% of the floor. Each team moves up one floor at a time and
  * works on one floor at a time. Returns the day the last task ends.
  */
-function floorByFloor(rows: { task: TaskId; days: number }[], floors: number, overlap: number, foundationShare: number) {
+/** When a task starts and ends, in working days from the start. */
+export type Spans = Partial<Record<TaskId, { start: number; end: number }>>;
+
+function floorByFloor(rows: { task: TaskId; days: number }[], floors: number, overlap: number, foundationShare: number): { end: number; spans: Spans } {
   const days = (t: TaskId) => rows.find((r) => r.task === t)?.days ?? 0;
   const concrete = days('concrete');
   const foundation = concrete * Math.min(1, Math.max(0, foundationShare));
   const perFloor = (concrete - foundation) / floors;
   const start = days('piling') + foundation;
   const frame = Array.from({ length: floors }, (_, k) => start + (k + 1) * perFloor);
+  const spans: Spans = {};
+  if (days('piling') > 0) spans.piling = { start: 0, end: days('piling') };
+  if (concrete > 0) spans.concrete = { start: days('piling'), end: frame[floors - 1] };
   let ready = frame.map((_, k) => frame[Math.min(k + 1, floors - 1)]);
   let lead = 0; // how long the task before takes on one floor (none after the frame)
   let end = frame[floors - 1];
@@ -686,11 +711,12 @@ function floorByFloor(rows: { task: TaskId; days: number }[], floors: number, ov
     if (!(d > 0)) continue;
     const done: number[] = [];
     for (let k = 0; k < floors; k += 1) done.push(Math.max(k ? done[k - 1] : 0, ready[k] - lead * overlap) + d);
+    spans[t] = { start: done[0] - d, end: done[floors - 1] };
     ready = done;
     lead = d;
     end = Math.max(end, done[floors - 1]);
   }
-  return end;
+  return { end, spans };
 }
 
 /** Working days to calendar days, with one weekly day off. */

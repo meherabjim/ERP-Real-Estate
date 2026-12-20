@@ -12,13 +12,13 @@ import { bearingLayer, designWater, rawSptNote, reportPileChoices, settlementWar
 import { assumedCapacityKn } from '../estimator/assumedSoil';
 import { footingDepthOf } from '../estimator/piling';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
-import { FIELD_BY_KEY, FIELDS, NEAR_SWITCH, PRICE_OF, SECTIONS, shownField, unitName, type InputField } from '../estimator/fields';
+import { FIELD_BY_KEY, FIELDS, FLAT_ONLY, NEAR_SWITCH, PRICE_OF, SECTIONS, shownField, unitName, type InputField } from '../estimator/fields';
 import { checkInputs, coverageText, farText, landText, parseInputs, plotMisfitText, same, type DefaultRow } from '../estimator/inputs';
 import { loadCapacities, loadCapacity, type Capacity } from '../estimator/strict';
 import { pileSizeWhy, resultRows, wholeMoney } from '../estimator/tables';
 import type { Estimate, Project } from '../lib/models';
 import type { GateSign } from '../lib/build';
-import { downloadCsv, formatNumber } from '../lib/format';
+import { downloadCsv, formatDate, formatNumber, today } from '../lib/format';
 import type { SoilDoc, SoilReport } from '../soil/model';
 import EstimateReport from '../components/EstimateReport';
 import RatesDialog from '../components/RatesDialog';
@@ -29,9 +29,9 @@ import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AutoPlan } from './estimate/AutoPlan';
-import { startValues, valuesToSave, workOut } from '../estimator/workOut';
+import { startValues, totalChange, totalsSnapshot, valuesToSave, workOut } from '../estimator/workOut';
 import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
-import { serviceWarnings, wallWarnings } from '../estimator/works';
+import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
 import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
 import { InputBox, Part, SoilHelp } from './estimate/Inputs';
@@ -154,8 +154,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // While a value is wrong the result stays on the last correct one, but a mistyped carpet area is still pointed out.
   // The fields shown in a part. Each switch is followed by its price, so the price is easy to find and change.
   const shownFields = (fields: InputField[]): InputField[] => fields
-    .filter((f) => !f.hidden && !auto.includes(f.key) && !(soil && f.key === 'pileWithoutTest') && !NEAR_SWITCH.has(f.key) && !(f.key === 'withPiling' && !pilingSwitch(fitted, source).show))
-    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || ((raw.groundUse ?? 'flats') === 'flats' && Number(parsed.floors) >= 1)) && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
+    .filter((f) => !f.hidden && !auto.includes(f.key) && !(raw.buildingType === 'room' && FLAT_ONLY.includes(f.key)) && !(soil && f.key === 'pileWithoutTest') && !NEAR_SWITCH.has(f.key) && !(f.key === 'withPiling' && !pilingSwitch(fitted, source, choice.needed ?? null).show))
+    .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || (raw.buildingType !== 'room' && (raw.groundUse ?? 'flats') === 'flats' && Number(parsed.floors) >= 1)) && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
   const roomPlan = useMemo(() => (valid ? roomPlanText(fitRooms(entered), entered) : carpetWarning(parsed)), [valid, entered, parsed]);
   // How much of the land one floor covers, with a warning above the usual RAJUK limit.
   const coverage = useMemo(() => (valid ? coverageText(entered) : null), [valid, entered]);
@@ -174,7 +174,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The rooms and lengths that fit, and the foundation and where it comes from (workOut.ts, design.ts chooseFoundation):
   // the signed design, piles from the report, footings, a raft, piles on the assumed soil friction, or none when even
   // those do not fit. The report's bearing capacity is used unless the user entered their own (ownBearing).
-  const { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, choice } = useMemo(() => workOut(entered, {
+  const { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, bearingSource, choice } = useMemo(() => workOut(entered, {
     design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null, start: standard,
   }), [entered, design, soil, plan.data, soilDoc.data, standard]);
   const inputs = choice.inputs;
@@ -192,6 +192,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   );
   const capacity = check.data ?? null;
   const result = useMemo(() => calculateEstimate(inputs), [inputs]);
+  const moved = totalChange(saved?.totals, result);
   // Borehole details come only from the selected report.
   const summary = useData(soil ? `soil-summary-${soil}` : null, async (b): Promise<ReportSummary> => ({
     boreholes: await b.select<ReportSummary['boreholes'][number]>('boreholes', { eq: { report_id: soil }, order: 'code' }),
@@ -298,6 +299,12 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         p_inputs: valuesToSave(inputs, entered),
         p_confirmed: confirmed, p_soil_report: soil || null,
       });
+      // The result as saved, so a later change of rules or rates shows the old and the new total. Not saving it does
+      // not stop the estimate being saved.
+      const [stored] = await backend.select<Estimate>('estimates', { eq: { id } });
+      try {
+        await backend.rpc('set_estimate_totals', { p_id: id, p_revision: stored.revision, p_totals: totalsSnapshot(result, inputs, source, bearingSource, today()) });
+      } catch (e) { console.warn('The totals could not be kept with the estimate.', e); }
       // The prices the admin changed here become the market price from today, for the estimates made after this one.
       const prices = me!.role === 'super_admin' && !backend.viewing
         ? Object.keys(draft.raw ?? {}).filter((k) => /^rate/.test(k) && FIELD_BY_KEY[k]?.type === 'number' && typeof inputs[k] === 'number'
@@ -398,8 +405,10 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       <ul className="flex flex-wrap gap-2 text-sm" aria-label={tr('ভবনের সারাংশ', 'The building at a glance')}>
         {([
           [Building, tr(`${formatNumber(fitted.floors)} তলা`, fitted.floors === 1 ? '1 floor' : `${formatNumber(fitted.floors)} floors`)],
-          [House, tr(`প্রতি তলায় ${formatNumber(fitted.units)}টি ফ্ল্যাট`, fitted.units === 1 ? '1 flat a floor' : `${formatNumber(fitted.units)} flats a floor`)],
-          [Ruler, tr(`প্রতিটি ${formatNumber(fitted.unitArea)} বর্গফুট`, `${formatNumber(fitted.unitArea)} sq ft each`)],
+          ...(fitted.buildingType === 'room'
+            ? [[House, tr(`একটি ঘর, ভেতরে ${formatNumber(fitted.unitArea)} বর্গফুট`, `One room, ${formatNumber(fitted.unitArea)} sq ft inside`)]]
+            : [[House, tr(`প্রতি তলায় ${formatNumber(fitted.units)}টি ফ্ল্যাট`, fitted.units === 1 ? '1 flat a floor' : `${formatNumber(fitted.units)} flats a floor`)],
+              [Ruler, tr(`প্রতিটি ${formatNumber(fitted.unitArea)} বর্গফুট`, `${formatNumber(fitted.unitArea)} sq ft each`)]]),
           ...(landText(fitted) ? [[Landmark, tr(...landText(fitted)!)]] : []),
           [Layers, soil ? tr('মাটির রিপোর্ট আছে', 'Soil report added') : tr('মাটির রিপোর্ট নেই', 'No soil report')],
         ] as [LucideIcon, string][]).map(([Icon, text]) => (
@@ -471,7 +480,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                 {shownFields(s.fields).map((f) => (
                   <InputBox
                     key={f.key} field={shownField(f, raw)} value={raw[f.key]} error={errors[f.key]} source={defaults[f.key]} isDefault={same(parsed[f.key], defaults[f.key]?.value)} onChange={(v) => changeInput(f.key, v)}
-                    locked={f.key === 'withPiling' ? pilingSwitch(fitted, source).locked : null}
+                    locked={f.key === 'withPiling' ? pilingSwitch(fitted, source, choice.needed ?? null).locked : null}
                     placeholder={f.key === 'openingArea' ? tr(`অটো: ${formatNumber(openingsFromRooms(inputs))}`, `Auto: ${formatNumber(openingsFromRooms(inputs))}`) : undefined}
                   />
                 ))}
@@ -541,6 +550,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                 <Notice tone="warn" className="mt-4">{tr('ফাউন্ডেশন এখনকার তলার চেয়ে কম তলার জন্য হতে পারে না, তাই এখনকার তলার জন্যই ধরা হয়েছে।', 'The foundation cannot be for fewer floors than are built now, so it is counted for the floors built now.')}</Notice>
               )}
               {s.id === 'layout' && roomPlan && <Notice tone="warn" className="mt-4">{tr(roomPlan[0], roomPlan[1])}</Notice>}
+              {s.id === 'layout' && highRiseWarnings(parsed).map((w) => <Notice key={w.en} tone="bad" className="mt-4">{w[lang]}</Notice>)}
               {s.id === 'layout' && serviceWarnings(parsed).map((w) => <Notice key={w.en} tone="warn" className="mt-4">{w[lang]}</Notice>)}
               {s.id === 'walls' && wallWarnings(parsed).map((w) => <Notice key={w.en} tone="warn" className="mt-4">{w[lang]}</Notice>)}
               {s.id === 'walls' && (
@@ -569,6 +579,12 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
           {blocked ? <Notice tone="bad" role="alert">{tr(blocked[0], blocked[1])}</Notice> : (
             <>
               {!valid && <Notice tone="bad" role="alert">{tr('কিছু মান ঠিক নেই, তাই শেষ সঠিক হিসাবটি দেখানো হচ্ছে।', 'Some values are not valid, so the last correct result is shown.')}</Notice>}
+              {/* Opened unchanged, but the total is not the one saved: the rules or rates changed since (2026-12-21). */}
+              {!dirty && moved && (
+                <Notice tone="warn" data-testid="total-moved">{tr(
+                  `বর্তমান নিয়ম ও দরে আবার হিসাব করা হয়েছে। সেভ করার সময় মোট ছিল ${wholeMoney(moved.before)}${saved?.totals?.savedOn ? ` (${formatDate(saved.totals.savedOn)})` : ''}, এখন ${wholeMoney(moved.after)}।`,
+                  `Recalculated with current rules/rates. The total when saved was ${wholeMoney(moved.before)}${saved?.totals?.savedOn ? ` (${formatDate(saved.totals.savedOn)})` : ''}; now it is ${wholeMoney(moved.after)}.`)}</Notice>
+              )}
               <div className={valid ? '' : 'opacity-60'}><Results result={result} inputs={inputs} pilesConfirmed onPercents={() => setAsking('percents')}
                 part={part} built={built} options={partOptions} onPart={choosePart} onBuilt={changeBuilt} onNewFloors={(n) => changeInputs({ floors: built + n })}
                 onOptions={setPartOptions} onFoundationFloors={(n) => changeInput('foundationFloors', n)} /></div>

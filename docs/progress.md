@@ -887,3 +887,33 @@ refuses any value that is not an estimate field, and the page sent the estimator
   browser log, never on screen.
 - **Test:** tests/save-reopen.test.ts saves 11 foundation cases through the real server and opens them with the same
   total; it is also a named step of `npm run verify`.
+
+## Full round, phase 1: bugs found on the live site (2026-12-21, branch full-round)
+
+Tests: tests/phase1-live-bugs.test.ts (items 1 to 12) and tests/save-reopen.test.ts (items 1, 13, 14).
+
+1. Piling "No" never drops the foundation (design.ts chooseFoundation). Piles a building needs (load, floors or soft
+   ground) stay counted, the switch is locked with the reason and a warning says "No" was refused. Piles that were
+   only chosen fall back to the footings or raft, which are counted. "None" is left only for a building where even
+   assumed piles do not fit. Old expectations updated with dated comments (core-fields-and-piling, save-reopen).
+2. Strip footing of a 100 sq ft room: the self-check now sees it (selfCheck.ts noFoundation); its quantities were
+   already in the totals.
+3. Room mode: always 1 room (inputs.ts roomOnly); the flat questions are hidden (fields.ts FLAT_ONLY).
+4. Ground floor: flats by default (already so in the code and on live); a 1-floor building cannot be all parking.
+5. High-rise: a red warning without a lift from 6 floors (the existing lift rule) and with one stair over 33 m;
+   the lift is listed as suggested in the automatic choices. The 33 m core rule is unchanged.
+6. Forced items say so: the fire system of a high-rise set to "No" (works.ts forcedNote).
+7. Schedule: the phase table shows each phase's working days, start and end from the work-days table (calc.ts spans);
+   0-day phases and owner-guide steps are hidden.
+8. Payment schedule: the piling stage shows the pile concrete and rod as materials.
+9. Floor-wise table: walls and plaster are shared by each floor's own brickwork, so a parking ground floor gets less.
+10. FAR above the usual RAJUK limit: a red warning next to the total, on the screen and in the PDF.
+11. The interior line names only what is counted; with tiles off the floors are "Plain cement floors", not parking.
+12. The disclaimer footer is not on the land applications and customers pages.
+13. Saving keeps a totals snapshot (migration 20260101006200_estimate_totals.sql: a nullable estimates.totals and
+    set_estimate_totals, which does not bump the revision). On reopening with no changes, a different total shows the
+    old and new totals, "Recalculated with current rules/rates".
+14. The snapshot records the bearing capacity and its source: report, user or default (workOut.ts bearingSource).
+15. Explained in the report: with the live defaults (trial copy) 6 floors 2 x 1200 gives 2,48,95,785 on 5 and on
+    10 katha alike (the land works are off by default), so the live 2,31,56,878 came from another input; checked on
+    the backup copy in phase 7.

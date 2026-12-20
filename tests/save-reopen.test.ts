@@ -20,7 +20,8 @@ import { FIELD_BY_KEY } from '../src/estimator/fields';
 import { checkInputs, parseInputs, type DefaultRow } from '../src/estimator/inputs';
 import { footingDetail } from '../src/estimator/piling';
 import type { Capacity } from '../src/estimator/strict';
-import { reopen, savedInputs, startValues, valuesToSave, workOut, type WorkContext } from '../src/estimator/workOut';
+import { reopen, savedInputs, startValues, totalChange, totalsSnapshot, valuesToSave, workOut, type WorkContext } from '../src/estimator/workOut';
+import type { EstimateTotals } from '../src/lib/models';
 import { hole, report } from './soil-example';
 
 const temp = resolve(process.env.ERP_TEST_TEMP ?? join(__dirname, '..', '..', '..', 'erp-test-temp'));
@@ -52,7 +53,10 @@ const CASES: Case[] = [
   { name: 'closest pile raft', values: { floors: 20, units: 1, unitArea: 1200, plotKatha: 5, soilBearing: 100 }, expect: { kind: 'pile', source: 'assumedPiles', pileRaft: true, closest: true } },
   // The pile sizes and capacities stand in for a soil report's; the server part is the saving and reading back.
   { name: 'piles from the soil report', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5 }, context: REPORT_PILES, expect: { kind: 'pile', source: 'report' } },
-  { name: 'piling switch "No"', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'no' }, expect: { kind: 'none', source: 'none' } },
+  // Owner, 21 Dec 2026 (full round, item 1): "No" never drops the foundation. 6 floors need piles, so they stay counted
+  // (it was none/none); a 2-floor building that does not need them falls back to footings.
+  { name: 'piling switch "No" where piles are needed', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'no' }, expect: { kind: 'pile', source: 'assumedPiles' } },
+  { name: 'piling switch "No" where piles are not needed', values: { floors: 2, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'no' }, expect: { kind: 'footing', source: 'footing' } },
   { name: 'a 100 sq ft room', values: { buildingType: 'room', floors: 1, unitArea: 100, plotKatha: 1 }, expect: { kind: 'strip', source: 'strip' } },
   { name: 'a 2-floor small room', values: { buildingType: 'room', floors: 2, unitArea: 100, plotKatha: 1 }, expect: { kind: 'strip', source: 'strip' } },
 ];
@@ -127,8 +131,15 @@ describe('saving and opening an estimate through the server', () => {
       const id = await rpc<string>('save_estimate', { p_id: null, p_revision: null, p_name: `Save check: ${c.name}`, p_project: null,
         p_inputs: sent, p_confirmed: {}, p_soil_report: null });
 
+      // The result as saved goes with it (full round, item 13), with where the bearing capacity came from (item 14).
+      await rpc('set_estimate_totals', { p_id: id, p_revision: 1,
+        p_totals: totalsSnapshot(calculateEstimate(i), i, before.choice.source, before.bearingSource, '2026-12-21') });
+
       // Opened again: the same foundation, the working values worked out again, and the same total.
-      const [row] = (await post('select', { table: 'estimates', query: { eq: { id } } })).data as { id: string; inputs: Inputs }[];
+      const [row] = (await post('select', { table: 'estimates', query: { eq: { id } } })).data as { id: string; inputs: Inputs; revision: number; totals: EstimateTotals }[];
+      expect(row.revision).toBe(1);
+      expect(row.totals.total).toBe(Math.round(total));
+      expect(row.totals.bearingSource).toBe(before.bearingSource);
       expect(row?.id).toBe(id);
       // As the page opens it, and as the list of estimates works it out (Estimates.tsx uses reopen too).
       const after = reopen(row.inputs, context, startValues(defaults));
@@ -137,8 +148,28 @@ describe('saving and opening an estimate through the server', () => {
       expect([after.choice.kind, after.choice.source]).toEqual([c.expect.kind, c.expect.source]);
       for (const k of WORKING) expect(again[k], k).toEqual(i[k]);
       expect(calculateEstimate(again).cost.total).toBe(total);
+      // Nothing changed, so no old and new total is shown.
+      expect(totalChange(row.totals, calculateEstimate(again))).toBeNull();
     });
   }
+
+  it('keeps the totals only for the revision just saved, and shows old and new totals when they differ', async () => {
+    const before = open({ floors: 2, units: 2, unitArea: 1200, plotKatha: 5 }, NO_REPORT);
+    const i = before.choice.inputs;
+    const r = calculateEstimate(i);
+    const id = await rpc<string>('save_estimate', { p_id: null, p_revision: null, p_name: 'Totals check', p_project: null,
+      p_inputs: valuesToSave(i, before.entered), p_confirmed: {}, p_soil_report: null });
+    const stale = await post('rpc', { name: 'set_estimate_totals', args: { p_id: id, p_revision: 2, p_totals: { total: 1 } } });
+    expect(stale.error).toBe('changed_elsewhere');
+    const bad = await post('rpc', { name: 'set_estimate_totals', args: { p_id: id, p_revision: 1, p_totals: { total: 'x' } } });
+    expect(bad.error).toBe('invalid_value');
+    const snap = totalsSnapshot(r, i, before.choice.source, before.bearingSource, '2026-12-21');
+    expect(snap.bearingSource).toBe('default');
+    await rpc('set_estimate_totals', { p_id: id, p_revision: 1, p_totals: { ...snap, total: snap.total - 5000 } });
+    const [row] = (await post('select', { table: 'estimates', query: { eq: { id } } })).data as { totals: EstimateTotals; revision: number }[];
+    expect(row.revision).toBe(1);
+    expect(totalChange(row.totals, r)).toEqual({ before: snap.total - 5000, after: Math.round(r.cost.total) });
+  });
 
   it('is refused by the server when a working value is sent, with the value named only for the log', async () => {
     // The page never sends one now (valuesToSave); if it did, it shows a plain message and logs the name (EstimatePage).

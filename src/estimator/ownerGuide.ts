@@ -31,6 +31,8 @@ export interface OwnerGuide {
 /** `phases` is the timeline of the printed estimate (reportParts.ts timeline), for the days of each step. */
 export function ownerGuide(i: Inputs, phases: Phase[]): OwnerGuide {
   const days = (id: Phase['id']) => phases.find((p) => p.id === id)?.days ?? null;
+  // A step of 0 days is left out (owner, 2026-12-21).
+  const shown = (step: OwnerGuide['order'][number]) => step.days !== 0;
   const piles = Number(i.pileCount) || 0;
   const floors = Number(i.floors) || 1;
   const holes = boreholesFor(i);
@@ -81,5 +83,5 @@ export function ownerGuide(i: Inputs, phases: Phase[]): OwnerGuide {
     t('ইটের বদলে ব্লক: দেয়াল হালকা ও দ্রুত হয়, তবে ভালো মিস্ত্রি ও মানসম্মত ব্লক লাগে।', 'Blocks instead of bricks: lighter and faster walls, but they need good masons and good blocks.'),
     t('এখন কম তলা, কিন্তু বেশি তলার মতো ভিত্তি: এখন খরচ বেশি, পরে তলা তোলা সহজ ও নিরাপদ।', 'Fewer floors now on a foundation made for more: it costs more now, and adding floors later is easier and safer.'),
   ];
-  return { order, checks, mistakes, savings };
+  return { order: order.filter(shown), checks, mistakes, savings };
 }

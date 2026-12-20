@@ -131,19 +131,24 @@ describe('the piling switch', () => {
     expect(on.r.quantities.foundation.pile).toBeTruthy();
   });
 
-  it('without a soil report: on by default when piles are needed; off leaves the foundation out and the total incomplete', () => {
+  // Owner, 21 Dec 2026 (full round, item 1): "No" never leaves the foundation out. Piles a building needs stay counted
+  // and the switch is locked with the reason; this case used to drop the foundation and give an incomplete total.
+  it('without a soil report: piles a building needs stay counted when the switch is "No", locked with the reason', () => {
     const b = { floors: 6, units: 2, unitArea: 1200, plotKatha: 5 };
     const on = build(b);
     expect(on.choice.source).toBe('assumedPiles');
-    expect(pilingSwitch(on.fitted, on.choice.source)).toEqual({ show: true, locked: null });
+    expect(on.choice.needed).toBeTruthy();
+    expect(pilingSwitch(on.fitted, on.choice.source, on.choice.needed ?? null).locked!.en).toContain('piles are needed');
     const off = build({ ...b, withPiling: 'no' });
-    expect(off.choice.source).toBe('none');
-    expect(sourceOf(off.choice.inputs, off.r)).toBe('none');
-    expect(off.choice.warn!.en).toContain('foundation not included');
-    expect(noFoundationNote(off.choice.inputs).en).toContain('foundation not included');
-    expect(costName(off.r, 'en', 'none')).toContain('Incomplete');
-    expect(off.r.cost.total).toBeLessThan(on.r.cost.total);
-    expect(off.r.quantities.foundation.pile).toBeFalsy();
+    expect(off.choice.source).toBe('assumedPiles');
+    expect(sourceOf(off.choice.inputs, off.r)).toBe('assumedPiles');
+    expect(off.choice.warn!.en).toContain('cannot be off');
+    // SPT is the test's name in the assumed-piles warning joined after it.
+    expect(off.choice.warn!.bn.replace(/SPT/g, '')).not.toMatch(/[A-Za-z]/);
+    expect(noFoundationNote().en).toContain('no foundation could be counted');
+    expect(costName(off.r, 'en', 'assumedPiles')).not.toContain('Incomplete');
+    expect(off.r.cost.total).toBe(on.r.cost.total);
+    expect(off.r.quantities.foundation.pile).toBeTruthy();
     // Footings do not need piles, so the switch changes nothing there.
     const low = { floors: 3, units: 2, unitArea: 1000, plotKatha: 4 };
     expect(build({ ...low, withPiling: 'no' }).r.cost.total).toBe(build(low).r.cost.total);

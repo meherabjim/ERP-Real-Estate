@@ -182,6 +182,24 @@ export function flatShareText(i: Inputs): [string, string] | null {
  * the largest fractions up), so the payment rows and the total printed agree to the taka (2026-12-20: rounding each
  * part on its own could leave the total 2 taka from the exact one).
  */
+/**
+ * What the interior cost holds, by name: only the work that is counted (2026-12-21). With finishes off there are no
+ * tiles, paint or doors, so they are not named; with nothing counted it says so.
+ */
+export function interiorText(r: Result, lang: Lang): string {
+  const tr = (bn: string, en: string) => (lang === 'bn' ? bn : en);
+  const counted = new Set(r.cost.works.rows.filter((w) => w.interior && w.cost > 0).map((w) => w.id));
+  const tiled = r.volumes.tileArea + r.volumes.wallTileArea > 0;
+  const parts = [
+    ...(tiled ? [tr('টাইলস', 'tiles')] : r.volumes.cementFloorArea > 0 ? [tr('সিমেন্টের মেঝে', 'plain cement floors')] : []),
+    ...(counted.has('paint') ? [tr('রং', 'paint')] : []),
+    ...(counted.has('doors') ? [tr('দরজা-জানালা', 'doors and windows')] : []),
+    ...(counted.has('plumbing') ? [tr('স্যানিটারি', 'sanitary')] : []),
+    ...(counted.has('electrical') ? [tr('বিদ্যুৎ', 'electrical')] : []),
+  ];
+  return parts.length ? parts.join(', ') : tr('কিছুই ধরা হয়নি', 'nothing counted');
+}
+
 export function wholeCost(r: Result): Result['cost'] {
   const c = r.cost;
   const exact = [...materialIds.map((id) => c.byMaterial[id]), c.labour, c.pilingWork, ...c.works.rows.map((w) => w.cost)];
@@ -227,7 +245,7 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
     [tr('পাইলিং কাজ', 'Piling work'), r.cost.pileRateMissing ? tr('দর দেওয়া হয়নি', 'rate not entered') : cost.pilingWork],
     [tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes'), cost.works.total],
     [tr('ভবনের মূল কাঠামো', 'Building shell'), cost.shell],
-    [tr('ভেতরের কাজ (টাইলস, রং, দরজা-জানালা, স্যানিটারি, বিদ্যুৎ)', 'Interior (tiles, paint, doors and windows, sanitary, electrical)'), cost.interior],
+    [`${tr('ভেতরের কাজ', 'Interior')} (${interiorText(r, lang)})`, cost.interior],
     [costName(r, lang, sourceOf(inputs, r)), cost.total],
     [tr('নির্মিত এলাকার প্রতি বর্গফুটে', 'For each sq ft of built-up area'), round(r.cost.perSqft)],
     [tr('কার্পেট এরিয়ার প্রতি বর্গফুটে', 'For each sq ft of carpet area'), r.cost.perCarpetSqft === null ? '—' : round(r.cost.perCarpetSqft)],

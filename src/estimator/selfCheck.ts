@@ -108,7 +108,9 @@ export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
   // A tall building has no foundation until there is a soil report or a rough piling estimate. Its figures are then for
   // the building above the ground only, and say so.
   const c = r.volumes.concrete;
-  const noFoundation = !i.noGround && !(c.cap > 0) && !(c.pile > 0);
+  // A brick strip footing under load-bearing walls is a foundation too (2026-12-21: a 100 sq ft room was reported as
+  // having none).
+  const noFoundation = !i.noGround && !(c.cap > 0) && !(c.pile > 0) && !r.volumes.strip;
   const missing: [string, string] = [
     'ভিত (পাইল বা ফুটিং) এখনো হিসাবে নেই, তাই কম আসছে। মাটি পরীক্ষার রিপোর্ট দিন, অথবা মাটি পরীক্ষা ছাড়াই পাইলিংয়ের মোটামুটি খরচ দেখানো চালু করুন।',
     'The foundation (piles or footings) is not in the estimate yet, so this is low. Upload the soil report, or turn on the rough piling cost without a soil test.',

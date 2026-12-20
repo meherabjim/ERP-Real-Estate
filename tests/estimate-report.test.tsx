@@ -83,7 +83,10 @@ describe('the printed estimate', () => {
       const total = numbers(en, 'data-payment-total')[0];
       expect(Math.abs(numbers(en, 'data-payment').reduce((a, b) => a + b, 0) - c.b.r.cost.total)).toBeLessThanOrEqual(1);
       expect(Math.abs(total - c.b.r.cost.total)).toBeLessThanOrEqual(1);
-      expect(numbers(en, 'data-days').reduce((a, b) => a + b, 0)).toBe(c.b.r.labour.elapsedDays);
+      // Owner, 21 Dec 2026 (full round, item 7): each step shows its own days of work, as in the work-days table (the
+      // steps overlap, so they add up to more than start to finish); the plumbing and electrical step is half the tiles.
+      const work = c.b.r.labour.rows.reduce((a, x) => a + x.days, 0) + Math.round((c.b.r.labour.rows.find((x) => x.task === 'tile')?.days ?? 0) / 2);
+      expect(numbers(en, 'data-days').reduce((a, b) => a + b, 0)).toBe(work);
       // 2026-12-20: the building-only cost per sq ft, and the foundation's warning as the page shows it.
       expect(en).toContain('Building only, per sq ft');
       if (c.b.choice.warn) expect(en).toContain('data-foundation-warn');
@@ -98,7 +101,8 @@ describe('the printed estimate', () => {
       expect(Math.abs(pay.reduce((a, x) => a + x.total, 0) - c.b.r.cost.total)).toBeLessThanOrEqual(1);
       for (const x of pay) expect(x.materials + x.other).toBe(x.total);
       expect(pay[0].id === 'fees' || pay[0].id === 'piling' || pay[0].id === 'foundation').toBe(true);
-      expect(timeline(c.b.inputs, c.b.r).reduce((a, x) => a + x.days, 0)).toBe(c.b.r.labour.elapsedDays);
+      // 21 Dec 2026 (item 7): the last step ends at start to finish, give or take the rounding of a day.
+      expect(Math.abs(Math.max(...timeline(c.b.inputs, c.b.r).map((x) => x.end)) - c.b.r.labour.elapsedDays)).toBeLessThanOrEqual(1);
     }
   });
 });

@@ -154,9 +154,13 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
       amounts: { ...none, cement: q.plaster * i.plasterCement * w('cement'), local_sand: q.plaster * i.plasterSand * w('local_sand') },
     },
     {
-      id: 'tile', name: t('টাইলস', 'Tiles'),
-      work: t(`মেঝে ${n(v.tileArea)} বর্গমিটার, ওয়াশরুম ও রান্নাঘরের দেয়াল ${n(v.wallTileArea)} বর্গমিটার${v.cementFloorArea > 0 ? `, পার্কিংয়ের সিমেন্টের মেঝে ${n(v.cementFloorArea)} বর্গমিটার` : ''}; নিচের মসলা ${n(q.bed.m3, 2)} ঘনমিটার`,
-        `${n(v.tileArea)} m² of floors and ${n(v.wallTileArea)} m² of washroom and kitchen walls${v.cementFloorArea > 0 ? `, and ${n(v.cementFloorArea)} m² of plain cement parking floor` : ''}; ${n(q.bed.m3, 2)} m³ of bedding mortar`),
+      // Without tiles every floor is plain cement; with them only a parking floor is (2026-12-21).
+      id: 'tile', name: v.tileArea + v.wallTileArea > 0 ? t('টাইলস', 'Tiles') : t('সিমেন্টের মেঝে (নেট ফিনিশ)', 'Plain cement floors (net finish)'),
+      work: v.tileArea + v.wallTileArea > 0
+        ? t(`মেঝে ${n(v.tileArea)} বর্গমিটার, ওয়াশরুম ও রান্নাঘরের দেয়াল ${n(v.wallTileArea)} বর্গমিটার${v.cementFloorArea > 0 ? `, পার্কিংয়ের সিমেন্টের মেঝে ${n(v.cementFloorArea)} বর্গমিটার` : ''}; নিচের মসলা ${n(q.bed.m3, 2)} ঘনমিটার`,
+          `${n(v.tileArea)} m² of floors and ${n(v.wallTileArea)} m² of washroom and kitchen walls${v.cementFloorArea > 0 ? `, and ${n(v.cementFloorArea)} m² of plain cement parking floor` : ''}; ${n(q.bed.m3, 2)} m³ of bedding mortar`)
+        : t(`সব মেঝে সিমেন্টের, টাইলস নেই: ${n(v.cementFloorArea)} বর্গমিটার; মসলা ${n(q.bed.m3, 2)} ঘনমিটার`,
+          `Every floor in plain cement, no tiles: ${n(v.cementFloorArea)} m²; ${n(q.bed.m3, 2)} m³ of mortar`),
       amounts: { ...none, tiles: (v.tileArea + v.wallTileArea) * w('tiles'), cement: q.bed.cement * w('cement'), local_sand: q.bed.sand * w('local_sand') },
     },
   ];

@@ -18,12 +18,12 @@ import { SiteGuideList } from './SiteGuide';
 import type { SoilFacts } from '../estimator/siteGuide';
 import { MaterialsTable } from './MaterialsByPart';
 import { SelfCheckTable } from './SelfCheck';
-import { buildingOnlyPerSqft, costName, elementIds, ELEMENTS, flatShare, localAmount, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, valueFields, valueText, wholeCost, wholeMoney } from '../estimator/tables';
+import { buildingOnlyPerSqft, costName, elementIds, ELEMENTS, flatShare, interiorText, localAmount, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, valueFields, valueText, wholeCost, wholeMoney } from '../estimator/tables';
 import { BarDesignTables } from './BarDesign';
 import { OtherWorksTable } from './OtherWorks';
 import { useCompany } from '../lib/company';
-import { serviceWarnings, wallWarnings } from '../estimator/works';
-import { coverageText, farText, landText } from '../estimator/inputs';
+import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
+import { coverageText, farTotalText, landText } from '../estimator/inputs';
 import { formatDate, formatNumber, today } from '../lib/format';
 
 /** One numbered part of the printed estimate. `id` is its stable name (data-section), for tests and links. */
@@ -205,6 +205,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
           <p className="text-[8.5pt] font-semibold text-muted">{p && part !== 'building' ? partTitle(part, inputs, built, tr) : costName(r, lang, source)}</p>
           <p className="mt-1 text-[24pt] leading-none font-bold text-night">{wholeMoney(p ? p.total : cost.total)}</p>
           {scopeText(inputs, lang) && <p className="mt-2 text-[8.5pt] font-semibold text-night">{scopeText(inputs, lang)}</p>}
+          {farTotalText(inputs) && <p className="mt-2 text-[8.5pt] font-semibold text-bad" data-far>{tr(...farTotalText(inputs)!)}</p>}
           {p && p.pileRateMissing && <p className="mt-2 text-[8.5pt] text-bad">{tr('পাইলিং কাজের দর নেই, তাই এই খরচ আসলের চেয়ে কম।', 'The piling rate is missing, so this cost is too low.')}</p>}
           {!p && cost.piles > 0 && (
             <p className="mt-2 text-[8.5pt] text-muted">
@@ -220,9 +221,8 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
       <div className="mt-3 break-inside-avoid rounded-lg border border-[#c9d6e8] bg-[#f6f8fc] px-4 py-2.5">
         <b>{tr('এটি আনুমানিক হিসাব। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'This is a rough estimate. Verify it with a licensed structural engineer before construction.')}</b>
         {coverageText(inputs) && <p className={coverageText(inputs)!.high ? 'font-semibold text-bad' : ''}>{tr(...coverageText(inputs)!.text)}</p>}
-        {farText(inputs)?.high && <p className="font-semibold text-bad">{tr(...farText(inputs)!.text)}</p>}
         {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
-        {[...serviceWarnings(inputs), ...wallWarnings(inputs)].map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
+        {[...highRiseWarnings(inputs), ...serviceWarnings(inputs), ...wallWarnings(inputs)].map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
         {soilWarnings.map((w) => <p key={w[1]} className="font-semibold text-bad">{tr(w[0], w[1])}</p>)}
         {source === 'none' && (
           <p className="font-semibold text-bad">{noFoundationNote(inputs)[lang]}</p>
@@ -386,8 +386,8 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
           <tfoot><tr><td colSpan={3}>{costName(r, lang, source)}</td><td className="num">{wholeMoney(cost.total)}</td></tr></tfoot>
         </table>
         <p className="mt-1 text-xs text-muted">{tr(
-          `রডে ${inputs.wasteSteel}% ও বাকিতে ${inputs.waste}% অপচয় ধরা আছে; সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়। হিসাবে পুরো দশমিক ধরা হয়, তাই ছাপা পরিমাণ × দরের সাথে কয়েক টাকার পার্থক্য হতে পারে। মূল কাঠামো ${wholeMoney(cost.shell)}, ভেতরের কাজ (টাইলস, রং, দরজা-জানালা, স্যানিটারি, বিদ্যুৎ) ${wholeMoney(cost.interior)}।`,
-          `Includes ${inputs.wasteSteel}% waste on steel and ${inputs.waste}% on the rest, with cement, bricks and steel rounded up. Costs use unrounded quantities, so they can differ by a few taka from the printed quantity × rate. Building shell ${wholeMoney(cost.shell)}; interior (tiles, paint, doors and windows, sanitary, electrical) ${wholeMoney(cost.interior)}.`,
+          `রডে ${inputs.wasteSteel}% ও বাকিতে ${inputs.waste}% অপচয় ধরা আছে; সিমেন্ট, ইট ও রড পূর্ণ সংখ্যায়। হিসাবে পুরো দশমিক ধরা হয়, তাই ছাপা পরিমাণ × দরের সাথে কয়েক টাকার পার্থক্য হতে পারে। মূল কাঠামো ${wholeMoney(cost.shell)}, ভেতরের কাজ (${interiorText(r, 'bn')}) ${wholeMoney(cost.interior)}।`,
+          `Includes ${inputs.wasteSteel}% waste on steel and ${inputs.waste}% on the rest, with cement, bricks and steel rounded up. Costs use unrounded quantities, so they can differ by a few taka from the printed quantity × rate. Building shell ${wholeMoney(cost.shell)}; interior (${interiorText(r, 'en')}) ${wholeMoney(cost.interior)}.`,
         )}</p>
         {cost.labourNotRepeated > 0 && <p className="text-xs text-muted">{tr(`পাইলিংয়ের দরে মজুরি আছে, তাই পাইলের মালামালের ওপর ${wholeMoney(cost.labourNotRepeated)} শ্রমিক খরচ আবার যোগ হয়নি।`, `The piling rate includes labour, so ${wholeMoney(cost.labourNotRepeated)} of labour on pile materials is not added again.`)}</p>}
         <h3 className="mt-3 mb-1 font-semibold text-night">{tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')}</h3>
@@ -471,13 +471,13 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
 
       <Section id="timeline" n={num()} title={tr('কাজের ধাপ ও সময়', 'Timeline')} together>
         <table className="table">
-          <thead><tr><th>{tr('ধাপ', 'Phase')}</th><th className="num">{tr('কর্মদিবস', 'Working days')}</th><th className="num">{tr('মাস (প্রায়)', 'Months (about)')}</th></tr></thead>
-          <tbody>{phases.map((x) => <tr key={x.id} data-days={x.days}><td>{t(PHASE_NAMES[x.id])}</td><td className="num">{formatNumber(x.days)}</td><td className="num">{num1(x.months, 1)}</td></tr>)}</tbody>
-          <tfoot><tr><td>{tr('শুরু থেকে শেষ', 'Start to finish')}</td><td className="num">{formatNumber(r.labour.elapsedDays)}</td><td className="num">{num1(monthsOf(r.labour.elapsedDays), 1)}</td></tr></tfoot>
+          <thead><tr><th>{tr('ধাপ', 'Phase')}</th><th className="num">{tr('কাজের দিন', 'Days of work')}</th><th className="num">{tr('শুরু (দিন)', 'Starts (day)')}</th><th className="num">{tr('শেষ (দিন)', 'Ends (day)')}</th><th className="num">{tr('মাস (প্রায়)', 'Months (about)')}</th></tr></thead>
+          <tbody>{phases.filter((x) => x.days > 0).map((x) => <tr key={x.id} data-days={x.days}><td>{t(PHASE_NAMES[x.id])}</td><td className="num">{formatNumber(x.days)}</td><td className="num">{formatNumber(x.start)}</td><td className="num">{formatNumber(x.end)}</td><td className="num">{num1(x.months, 1)}</td></tr>)}</tbody>
+          <tfoot><tr><td>{tr('শুরু থেকে শেষ', 'Start to finish')}</td><td /><td className="num">0</td><td className="num">{formatNumber(r.labour.elapsedDays)}</td><td className="num">{num1(monthsOf(r.labour.elapsedDays), 1)}</td></tr></tfoot>
         </table>
         <p className="mt-1 text-xs text-muted">{tr(
-          `ধাপগুলো যোগ করলে শুরু থেকে শেষের ${r.labour.elapsedDays} কর্মদিবস (সাপ্তাহিক ছুটিসহ প্রায় ${workingToCalendarDays(r.labour.elapsedDays)} দিন)। কাঠামোর পরের কাজগুলো তলা ধরে ধরে একসাথে চলে; পানি, স্যানিটারি ও বিদ্যুতের কাজ প্লাস্টার ও টাইলসের পাশাপাশি। ঠিকাদারের সাথে মিলিয়ে নিন।`,
-          `The phases add up to the ${r.labour.elapsedDays} working days from start to finish (about ${workingToCalendarDays(r.labour.elapsedDays)} days with weekly days off). The work after the frame goes on floor by floor at the same time; plumbing and electrical work runs alongside the plaster and tiles. Check it with the contractor.`,
+          `প্রতিটি ধাপের কাজের দিন কাজের হিসাবের টেবিলের সমান; পাশে কোন কর্মদিবসে শুরু ও শেষ। ধাপগুলো তলা ধরে ধরে একসাথে চলে (কাঠামো ওঠার সময়েই নিচের তলায় গাঁথনি ও প্লাস্টার শুরু হয়), তাই সব ধাপের দিন যোগ করলে শুরু থেকে শেষের ${r.labour.elapsedDays} কর্মদিবসের (সাপ্তাহিক ছুটিসহ প্রায় ${workingToCalendarDays(r.labour.elapsedDays)} দিন) চেয়ে বেশি হয়। পানি, স্যানিটারি ও বিদ্যুতের কাজ প্লাস্টারের পাশাপাশি। ঠিকাদারের সাথে মিলিয়ে নিন।`,
+          `Each phase shows its days of work, the same as in the work table, and the working days on which it starts and ends. The phases overlap floor by floor (brickwork and plaster start on the lower floors while the frame goes up), so their days add up to more than the ${r.labour.elapsedDays} working days from start to finish (about ${workingToCalendarDays(r.labour.elapsedDays)} days with weekly days off). Plumbing and electrical work runs alongside the plaster. Check it with the contractor.`,
         )}</p>
       </Section>
 

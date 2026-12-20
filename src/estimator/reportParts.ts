@@ -21,37 +21,55 @@ export const PHASE_NAMES: Record<PhaseId, Text> = {
   finishes: t('ফিনিশিং (টাইলস, রং, দরজা-জানালা, ছাদ)', 'Finishes (tiles, paint, doors and windows, roof)'),
 };
 
-export interface Phase { id: Exclude<PhaseId, 'fees'>; days: number; months: number }
+/**
+ * One step of the work: its days of work (the days of its tasks in the work table, so the two tables agree), and the
+ * working days from the start on which it starts and ends. The steps overlap floor by floor, so their days add up to
+ * more than the time from start to finish. `months` is from its start to its end.
+ */
+export interface Phase { id: Exclude<PhaseId, 'fees'>; days: number; start: number; end: number; months: number }
 
 /** Working days to months, with one weekly day off (calc.ts workingToCalendarDays), to 1 decimal. */
 export const monthsOf = (days: number) => Math.round((workingToCalendarDays(days) / 30) * 10) / 10;
 
 /**
- * The time from start to finish (r.labour.elapsedDays) in steps, in working days, adding up to it exactly:
+ * The steps of the work from the schedule (calc.ts calculateLabour, floor by floor), 2026-12-21: each step's days are
+ * the days of work of its tasks, as in the work table:
  * - piling: the piling days;
  * - foundation and frame: the concrete days, split by the foundation's share of the concrete (caps and grade beams),
  *   as the floor-by-floor schedule does (calc.ts floorByFloor);
- * - the rest of the time after the frame, split by the days of brickwork with plaster, and of tiles; the plumbing,
- *   electrical and lift work goes on alongside, taken as half the tile days [VERIFY with the contractor].
+ * - brickwork and plaster: the two together; finishes: the tiles;
+ * - plumbing, electrical and lift work: alongside the plaster, taken as half the tile days [VERIFY with the contractor].
+ * Every step is listed, also with 0 days; the report and the owner guide leave those out.
  */
 export function timeline(i: Inputs, r: Result): Phase[] {
   const days = (task: string) => r.labour.rows.find((x) => x.task === task)?.days ?? 0;
-  const total = r.labour.elapsedDays;
+  const span = (task: keyof typeof r.labour.spans) => r.labour.spans[task] ?? null;
   const v = r.volumes;
   const concreteM3 = v.concreteTotal - v.concrete.pile;
   const share = concreteM3 > 0 ? Math.min(1, Math.max(0, (v.concrete.cap + v.concrete.gradeBeam) / concreteM3)) : 0;
-  const piling = Math.min(total, days('piling'));
-  const concrete = Math.min(total - piling, days('concrete'));
+  const concrete = days('concrete');
   const foundation = Math.round(concrete * share);
   const frame = concrete - foundation;
-  const rest = Math.max(0, total - piling - concrete);
-  const weights = [days('brick') + days('plaster'), days('tile') / 2, days('tile')];
-  const split = weights.some((w) => w > 0) ? shareOut(weights.map((w) => (w / weights.reduce((a, b) => a + b, 0)) * rest), rest, 1) : [rest, 0, 0];
-  const out: [Phase['id'], number][] = [
-    ...(Number(i.pileCount) > 0 || piling > 0 ? [['piling', piling]] as [Phase['id'], number][] : []),
-    ['foundation', foundation], ['frame', frame], ['brickPlaster', split[0]], ['services', split[1]], ['finishes', split[2]],
+  const c = span('concrete');
+  const foundationEnd = c ? c.start + foundation : 0;
+  const brick = span('brick'); const plaster = span('plaster'); const tile = span('tile');
+  const wall = brick || plaster ? { start: Math.min(brick?.start ?? Infinity, plaster?.start ?? Infinity), end: Math.max(brick?.end ?? 0, plaster?.end ?? 0) } : null;
+  const services = Math.round(days('tile') / 2);
+  const along = plaster ?? brick;
+  const out: [Phase['id'], number, { start: number; end: number } | null][] = [
+    ...(Number(i.pileCount) > 0 || days('piling') > 0 ? [['piling', days('piling'), span('piling')]] as [Phase['id'], number, { start: number; end: number } | null][] : []),
+    ['foundation', foundation, c ? { start: c.start, end: foundationEnd } : null],
+    ['frame', frame, c ? { start: foundationEnd, end: c.end } : null],
+    ['brickPlaster', days('brick') + days('plaster'), wall],
+    ['services', services, along && services > 0 ? { start: along.start, end: Math.min(along.end, along.start + Math.max(services, along.end - along.start)) } : null],
+    ['finishes', days('tile'), tile],
   ];
-  return out.map(([id, d]) => ({ id, days: d, months: monthsOf(d) }));
+  const day = (x: number) => Math.round(x);
+  return out.map(([id, d, s]) => {
+    const start = s ? day(s.start) : 0;
+    const end = s ? day(s.end) : start + d;
+    return { id, days: d, start, end, months: monthsOf(Math.max(0, end - start)) };
+  });
 }
 
 /** Which step each part's materials belong to. */
@@ -97,7 +115,9 @@ export function paymentPlan(i: Inputs, r: Result): Payment[] {
     const phase = WORK_PHASE[w.id];
     if (phase) other[phase] += w.cost;
   }
-  other.piling += r.cost.piles;
+  // The piles' concrete and rod are materials (2026-12-21); their labour, the piling work, pile heads and tests are not.
+  mat.piling += r.cost.pileMaterials;
+  other.piling += r.cost.piles - r.cost.pileMaterials;
   const raw = order.map((p) => mat[p] + other[p]);
   const sum = raw.reduce((a, b) => a + b, 0);
   const total = r.cost.total;
@@ -115,31 +135,46 @@ export interface BoqRow { id: string; name: Text; amounts: Record<MaterialId, nu
 
 /**
  * The bill of quantities floor by floor, from boq.ts materialsByPart: the foundation (piles, caps or footings, grade
- * beams and the ground floor slab), each floor (the frame, walls, plaster and tiles shared equally between the floors),
+ * beams and the ground floor slab), each floor (the frame and tiles shared equally, the walls and plaster by each floor's brickwork),
  * and the roof (the parapet's share of the walls). Materials with waste and their cost at the estimate's rates; the
- * labour and other work are in the cost section. An equal share a floor is a simplification [VERIFY with the engineer:
- * a parking ground floor has fewer walls and tiles, and the columns get smaller higher up].
+ * labour and other work are in the cost section. The walls and their plaster are shared by each floor's own brickwork,
+ * so a ground floor used differently (parking, a house, other flats) gets its own (2026-12-21); the frame and tiles are
+ * an equal share a floor, a simplification [VERIFY with the engineer: the columns get smaller higher up].
  */
 export function floorBoq(i: Inputs, r: Result): BoqRow[] {
   const parts = materialsByPart(i, r);
   const floors = Math.max(1, Math.round(Number(i.floors) || 1));
   const zero = () => Object.fromEntries(MATERIAL_IDS.map((k) => [k, 0])) as Record<MaterialId, number>;
   const foundation = zero();
-  const floor = zero();
   const roof = zero();
+  const common = zero();
+  const walls = zero();
   const v = r.volumes;
   const parapetShare = v.wall + v.parapet > 0 ? v.parapet / (v.wall + v.parapet) : 0;
   const add = (to: Record<MaterialId, number>, from: Record<MaterialId, number>, w: number) => { for (const k of MATERIAL_IDS) to[k] += (from[k] ?? 0) * w; };
   for (const p of parts) {
     if (PART_PHASE[p.id] === 'piling' || PART_PHASE[p.id] === 'foundation') add(foundation, p.amounts, 1);
-    else if (p.id === 'wall') { add(roof, p.amounts, parapetShare); add(floor, p.amounts, (1 - parapetShare) / floors); }
-    else add(floor, p.amounts, 1 / floors);
+    else if (p.id === 'wall') { add(roof, p.amounts, parapetShare); add(walls, p.amounts, 1 - parapetShare); }
+    else if (p.id === 'plaster') add(walls, p.amounts, 1);
+    else add(common, p.amounts, 1 / floors);
   }
+  // Each floor's share of the walls and plaster: by its brickwork (calc.ts storeyWalls).
+  const sw = v.storeyWalls;
+  const groundOwn = sw.ground !== null && floors >= 1;
+  const all = groundOwn ? sw.typical * (floors - 1) + (sw.ground as number) : sw.typical * floors;
+  const shareOf = (k: number) => (all > 0 ? (k === 1 && groundOwn ? (sw.ground as number) : sw.typical) / all : 1 / floors);
   const rates = r.cost.rates;
   const costOf = (a: Record<MaterialId, number>) => MATERIAL_IDS.reduce((s, k) => s + a[k] * rates[k], 0);
   const rows: BoqRow[] = [{ id: 'foundation', name: t('ফাউন্ডেশন', 'Foundation'), amounts: foundation, cost: costOf(foundation) }];
   for (let k = 1; k <= floors; k += 1) {
-    rows.push({ id: `floor-${k}`, name: k === 1 ? t('নিচতলা', 'Ground floor') : t(`${k - 1} তলা (নিচতলার ওপরে)`, `Floor ${k - 1} above the ground floor`), amounts: floor, cost: costOf(floor) });
+    const floor = zero();
+    add(floor, common, 1);
+    add(floor, walls, shareOf(k));
+    const parking = k === 1 && v.ground?.use === 'parking';
+    const name = k === 1
+      ? parking ? t('নিচতলা (পার্কিং)', 'Ground floor (parking)') : t('নিচতলা', 'Ground floor')
+      : t(`${k - 1} তলা (নিচতলার ওপরে)`, `Floor ${k - 1} above the ground floor`);
+    rows.push({ id: `floor-${k}`, name, amounts: floor, cost: costOf(floor) });
   }
   if (Object.values(roof).some((x) => x > 0)) rows.push({ id: 'roof', name: t('ছাদ (প্যারাপেট)', 'Roof (parapet)'), amounts: roof, cost: costOf(roof) });
   return rows;

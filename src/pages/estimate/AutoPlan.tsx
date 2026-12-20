@@ -5,7 +5,7 @@ import { autoPlan, usesOption } from '../../estimator/autoplan';
 import type { Inputs } from '../../estimator/calc';
 import type { FoundationSource } from '../../estimator/design';
 import { USUAL_COVERAGE, USUAL_FAR } from '../../estimator/inputs';
-import { hasFire, hasLift, hasSubstation } from '../../estimator/works';
+import { forcedNote, hasFire, hasLift, hasSubstation, LIFT_FLOORS, SERVICES_FLOORS } from '../../estimator/works';
 import { Badge } from '../../components/ui';
 
 const n = (x: number) => Math.round(x).toLocaleString('en-IN');
@@ -60,9 +60,20 @@ export function AutoPlan({ inputs, source, onUse }: { inputs: Inputs; source: Fo
         <ul className="mt-1 list-disc space-y-0.5 ps-5">
           <li>{(inputs.withLift ?? 'auto') === 'auto' ? yes(hasLift(inputs), ['লিফট', 'Lift'], ruleWhy('withLift'))
             : hasLift(inputs) ? tr('লিফট: ধরা হয়েছে, আপনার বেছে নেওয়া মতো।', 'Lift: counted, as you chose.')
-              : tr('লিফট: ধরা হয়নি। চাইলে "লিফট" ঘরে "হ্যাঁ" দিন।', 'Lift: not counted. Set "Lift" to "Yes" to add one.')}</li>
-          <li>{yes(hasSubstation(inputs), ['সাবস্টেশন', 'Substation'], ruleWhy('withSubstation'))}</li>
-          <li>{yes(hasFire(inputs), ['অগ্নিনির্বাপণ ব্যবস্থা', 'Fire fighting system'], ruleWhy('withFire'))}</li>
+              : (floors ?? 0) >= LIFT_FLOORS
+                ? <strong className="text-bad">{tr(`লিফট: ধরা হয়নি, কিন্তু ${floors} তলা ভবনে লিফট লাগে। পরামর্শ: "লিফট" ঘরে "হ্যাঁ" দিন।`, `Lift: not counted, but a ${floors}-floor building needs one. Suggested: set "Lift" to "Yes".`)}</strong>
+                : tr('লিফট: ধরা হয়নি। চাইলে "লিফট" ঘরে "হ্যাঁ" দিন।', 'Lift: not counted. Set "Lift" to "Yes" to add one.')}</li>
+          <li>{(inputs.withSubstation ?? 'no') === 'no' && floors >= SERVICES_FLOORS
+            ? tr(`সাবস্টেশন: ধরা হয়নি। পরামর্শ: ${floors} তলা ভবনে সাধারণত বিদ্যুৎ সাবস্টেশন লাগে (${SERVICES_FLOORS} তলা থেকে); বিদ্যুৎ বিভাগের সাথে মিলিয়ে নিন।`,
+              `Substation: not counted. Suggested: a ${floors}-floor building usually needs an electric substation (from ${SERVICES_FLOORS} floors); check with the power company.`)
+            : yes(hasSubstation(inputs), ['সাবস্টেশন', 'Substation'], ruleWhy('withSubstation'))}</li>
+          <li>{forcedNote('fire', inputs)
+            ? tr(`অগ্নিনির্বাপণ ব্যবস্থা: ধরা হয়েছে, উঁচু ভবন বলে যোগ করা হয়েছে (৩৩ মিটারের বেশি); "না" দেওয়া থাকলেও বাদ দেওয়া যায় না।`,
+              'Fire fighting system: counted, added because the building is a high-rise (over 33 m); it cannot be left out even when set to "No".')
+            : (inputs.withFire ?? 'no') === 'no' && floors >= SERVICES_FLOORS
+              ? tr(`অগ্নিনির্বাপণ ব্যবস্থা: ধরা হয়নি। পরামর্শ: ${floors} তলা ভবনে ফায়ার সার্ভিসের ছাড়পত্রের জন্য সাধারণত এটি লাগে (${SERVICES_FLOORS} তলা থেকে)।`,
+                `Fire fighting system: not counted. Suggested: a ${floors}-floor building usually needs one for the fire service's approval (from ${SERVICES_FLOORS} floors).`)
+              : yes(hasFire(inputs), ['অগ্নিনির্বাপণ ব্যবস্থা', 'Fire fighting system'], ruleWhy('withFire'))}</li>
           <li>{source === 'design'
             ? tr('ভিত: প্রকল্পের সই করা কাঠামোর নকশা থেকে পাইল।', 'Foundation: piles from the project’s signed structural design.')
             : source === 'report'

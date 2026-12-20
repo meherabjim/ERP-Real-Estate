@@ -4,6 +4,9 @@
  * The page and the save-and-reopen test (tests/save-reopen.test.ts) both use it, so they cannot drift apart.
  */
 import type { PileDesign } from '../lib/build';
+import type { BearingSource, EstimateTotals } from '../lib/models';
+import type { Result } from './calc';
+import type { FoundationSource } from './design';
 import { bearingAt, footingDepths } from '../soil/design';
 import type { SoilDoc } from '../soil/model';
 import { STRIP, syncDepths, type Inputs } from './calc';
@@ -54,7 +57,24 @@ export function workOut(saved: Inputs, c: WorkContext) {
   const deeper = ownBearing ? [] : depths;
   const ground = shallow && !ownBearing ? { ...fitted, soilBearing: tested?.bearing ?? shallow.bearing } : fitted;
   const choice = chooseFoundation(ground, { plan: pilePlan, soil: shallow, report: c.report, design: useDesign, strip: stripSoil, deeper });
-  return { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, choice };
+  // Where the bearing capacity in use came from (2026-12-21, saved with the totals).
+  const bearingSource: BearingSource = ownBearing ? 'user' : shallow ? 'report' : 'default';
+  return { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, bearingSource, choice };
+}
+
+/** The result kept with a saved estimate, to show on reopening when the rules or rates have changed the total. */
+export function totalsSnapshot(r: Result, inputs: Inputs, source: FoundationSource, bearingSource: BearingSource, savedOn: string): EstimateTotals {
+  return {
+    total: Math.round(r.cost.total), perSqft: Math.round(r.cost.perSqft), sqft: Math.round(r.volumes.area.sqft),
+    foundation: source, bearing: Number(inputs.soilBearing) || 0, bearingSource, savedOn,
+  };
+}
+
+/** The saved and the current total when they differ by a taka or more, or null. */
+export function totalChange(saved: EstimateTotals | null | undefined, now: Result): { before: number; after: number } | null {
+  if (!saved || typeof saved.total !== 'number') return null;
+  const after = Math.round(now.cost.total);
+  return Math.abs(after - saved.total) >= 1 ? { before: saved.total, after } : null;
 }
 
 /**

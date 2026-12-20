@@ -137,7 +137,7 @@ export const COLUMNS: Record<string, Name> = {
   question: ['প্রশ্ন', 'Question'], report_date: ['রিপোর্টের তারিখ', 'Report date'], report_id: ['মাটির রিপোর্ট', 'Soil report'],
   results: ['পরীক্ষার ফল', 'Results'], sample_no: ['নমুনার নম্বর', 'Sample number'],
   signature_status: ['সইয়ের অবস্থা', 'Signature status'], skin: ['পাইলের গায়ের ক্ষমতা', 'Skin friction'],
-  soil: ['মাটির ধরন', 'Soil type'], soil_report_id: ['মাটির রিপোর্ট', 'Soil report'], storeys: ['কত তলার জন্য', 'Storeys'],
+  soil: ['মাটির ধরন', 'Soil type'], soil_report_id: ['মাটির রিপোর্ট', 'Soil report'], totals: ['সেভ করার সময়ের মোট', 'Totals when saved'], storeys: ['কত তলার জন্য', 'Storeys'],
   test_date: ['টেস্টের তারিখ', 'Test date'], test_load_kn: ['টেস্টের লোড (কিলোনিউটন)', 'Test load (kN)'],
   test_type: ['পরীক্ষার ধরন', 'Test type'], title: ['শিরোনাম', 'Title'],
   total_depth_m: ['বোরিংয়ের গভীরতা (মিটার)', 'Boring depth (m)'], value_kn: ['ক্ষমতা (কিলোনিউটন)', 'Capacity (kN)'],

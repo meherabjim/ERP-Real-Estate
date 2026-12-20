@@ -5,10 +5,11 @@ import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, ty
 import { noFoundationNote, sourceOf } from '../../estimator/design';
 import { PartCost, PartPicker } from '../../components/CostPart';
 import { unitName } from '../../estimator/fields';
-import { boughtAmount, buildingOnlyPerSqft, costName, elementIds, flatShare, flatShareText, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
+import { boughtAmount, buildingOnlyPerSqft, costName, elementIds, flatShare, flatShareText, ELEMENTS, interiorText, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
 import { BarDesignTables } from '../../components/BarDesign';
 import { OtherWorksTable } from '../../components/OtherWorks';
 import { formatNumber } from '../../lib/format';
+import { farTotalText } from '../../estimator/inputs';
 import CostChart from '../../components/CostChart';
 import { Card, Notice, TableScroll } from '../../components/ui';
 import { PileShare } from './Inputs';
@@ -60,6 +61,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
         <p className="flex items-center gap-2 text-sm font-semibold opacity-90"><Calculator size={16} aria-hidden />{costName(r, lang, source)}</p>
         <p className="mt-1 text-4xl font-bold tracking-tight">{wholeMoney(cost.total)}</p>
         {scopeText(inputs, lang) && <p className="mt-1 text-sm font-semibold opacity-90" data-testid="scope">{scopeText(inputs, lang)}</p>}
+        {farTotalText(inputs) && <p className="relative mt-2 rounded-lg bg-bad px-3 py-2 text-sm font-semibold text-white" role="alert" data-testid="far">{tr(...farTotalText(inputs)!)}</p>}
         <dl className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {tiles.map(({ icon: Icon, name, value }) => (
             <div key={name} className="rounded-xl bg-white/12 px-3 py-2.5 ring-1 ring-white/15">
@@ -137,7 +139,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
         </details>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {[[tr('ভবনের মূল কাঠামো', 'Building shell'), cost.shell, tr('আগে হবে', 'Built first')],
-            [tr('ভেতরের কাজ', 'Interior fit-out'), cost.interior, tr('টাইলস, রং, দরজা-জানালা, স্যানিটারি ও বিদ্যুৎ', 'Tiles, paint, doors and windows, sanitary and electrical')]].map(([name, value, hint]) => (
+            [tr('ভেতরের কাজ', 'Interior fit-out'), cost.interior, interiorText(r, lang)]].map(([name, value, hint]) => (
               <div key={String(name)} className="rounded-xl bg-sunken p-3 text-sm">
                 <p className="text-muted">{name}</p><p className="text-lg font-semibold">{wholeMoney(Number(value))}</p><p className="text-xs text-muted">{hint}</p>
               </div>

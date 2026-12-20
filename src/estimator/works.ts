@@ -124,6 +124,18 @@ export const hasSubstation = (i: Inputs) => auto(i, 'withSubstation');
  * for sprinklers, wet risers with fire pumps and a fire lift, so it cannot be left out of its cost.
  */
 export const hasFire = (i: Inputs) => isHighRise(i) || auto(i, 'withFire');
+/**
+ * Why a work is counted although its switch says "No" (owner, 2026-12-21: a forced item always says so). Only the fire
+ * fighting system is forced, in a high-rise building (hasFire). Null when nothing is forced.
+ */
+export function forcedNote(id: WorkId | 'lift', i: Inputs): Text | null {
+  if (id === 'fire' && i.withFire === 'no' && hasFire(i)) {
+    return t('"অগ্নিনির্বাপণ ব্যবস্থা" ঘরে "না" দেওয়া, তবু ধরা হয়েছে: ভবনটি উঁচু (৩৩ মিটারের বেশি), তাই বিএনবিসি অনুযায়ী এটি বাদ দেওয়া যায় না।',
+      '"Fire fighting system" is set to "No" but it is counted: added because the building is a high-rise (over 33 m), which BNBC does not allow without one.');
+  }
+  return null;
+}
+
 /** Load tests when the user plans them: 1 in 100 piles, at least 1 [VERIFY with BNBC and the engineer]. */
 export const loadTests = (i: Inputs) => (i.pileLoadTest === true && i.pileCount > 0 ? Math.max(1, Math.ceil(i.pileCount / 100)) : 0);
 
@@ -142,6 +154,25 @@ export function serviceWarnings(i: Inputs): Text[] {
   if ((i.buildingFloors ?? i.floors) < LIFT_FLOORS || i.noGround) return [];
   return [
     ...(!hasFire(i) ? [t(`${SERVICES_FLOORS} তলা বা বেশি ভবনে ফায়ার সার্ভিসের ছাড়পত্র ও অগ্নিনির্বাপণ ব্যবস্থা লাগে। এই এস্টিমেটে সেটি ধরা হয়নি।`, `A building of ${SERVICES_FLOORS} floors or more needs a fire service clearance and a fire fighting system. This estimate leaves it out.`)] : []),
+  ];
+}
+
+/**
+ * Strong warnings for a tall building (owner, 2026-12-21), shown in red on the page and in the report: no lift where the
+ * rule asks for one (LIFT_FLOORS; the lift is then also suggested in the automatic choices), and fewer than two stairs
+ * in a high-rise building (over 33 m), which needs two as fire exits (BNBC 2020 Part 4). [VERIFY with the architect]
+ */
+export function highRiseWarnings(i: Inputs): Text[] {
+  const floors = i.buildingFloors ?? i.floors;
+  if (i.noGround) return [];
+  const stairs = hasStair(i) ? Math.max(0, Number(i.stairCount ?? 1) || 0) : 0;
+  return [
+    ...(!hasLift(i) && floors >= LIFT_FLOORS ? [t(
+      `${floors} তলা ভবনে লিফট লাগে (নিয়ম অনুযায়ী ${LIFT_FLOORS} তলা থেকে), কিন্তু "লিফট" ঘরে "না" দেওয়া। লিফটের খরচ মোট খরচে নেই; "লিফট" ঘরে "হ্যাঁ" বা "নিজে থেকে" দিন।`,
+      `A ${floors}-floor building needs a lift (the rule asks for one from ${LIFT_FLOORS} floors), but "Lift" is set to "No". The lift is not in the total; set "Lift" to "Yes" or "Automatic".`)] : []),
+    ...(isHighRise(i) && stairs < 2 ? [t(
+      `উঁচু ভবনে (৩৩ মিটারের বেশি) আগুন লাগলে বের হওয়ার জন্য অন্তত দুটি সিঁড়ি লাগে, কিন্তু ${stairs === 0 ? 'কোনো সিঁড়ি' : 'একটি সিঁড়ি'} ধরা আছে। "সিঁড়ির সংখ্যা" ঘরে ২ দিন।`,
+      `A high-rise building (over 33 m) needs at least two stairs as fire exits, but ${stairs === 0 ? 'no stair is' : 'only one stair is'} counted. Set "Number of stairs" to 2.`)] : []),
   ];
 }
 
@@ -209,6 +240,8 @@ export function contingencyRow(i: Inputs, pileCost: number): WorkRow | null {
 
 /** How the earthwork, sand filling and roof quantities come about, shown under their names. */
 function basisOf(id: WorkId, i: Inputs, v: Volumes, quantity: number): Text | null {
+  const forced = forcedNote(id, i);
+  if (forced) return forced;
   if (id !== 'earthwork' && id !== 'filling' && id !== 'roof') return null;
   const n = (x: number, d = 2) => String(Number(x.toFixed(d)));
   const area = n(v.footprint, 1);

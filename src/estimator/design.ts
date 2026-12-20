@@ -344,6 +344,11 @@ export interface FoundationChoice {
   warn: Text | null;
   /** True when nothing fitted and the closest pile raft is counted, marked [VERIFY with the engineer]. */
   closest?: boolean;
+  /**
+   * Why the building needs piles (the load, the number of floors or soft ground), when they were chosen for that and
+   * not asked for: the piling switch cannot leave them out (2026-12-21).
+   */
+  needed?: Text;
 }
 
 const tx = (bn: string, en: string): Text => ({ bn, en });
@@ -403,19 +408,21 @@ export function assumedPiles(i: Inputs): { plan: PilePlan | null; fits: boolean 
  * The piling switch (withPiling, 2026-12-20, the owner's order):
  * - a small load-bearing job (up to 2 floors and 400 sq ft) gets a strip footing and no piles; on 2 floors the piles
  *   are an option, off unless 'yes' (calc.ts isLoadBearing);
- * - without a soil report (or one with no pile values), 'no' leaves the assumed piles out: the foundation is then not
- *   included and the total is incomplete; 'auto' counts them when the design needs piles; 'yes' always counts piles;
+ * - without a soil report (or one with no pile values), 'no' never leaves the foundation out (owner, 2026-12-21): when
+ *   piles are needed (by the load, the number of floors or soft ground) 'no' is refused and the piles stay counted,
+ *   with the reason; when they are not needed, the footings or raft the ground carries are counted instead;
+ *   'auto' counts piles when the design needs them; 'yes' always counts piles;
  * - when a soil report or a signed design needs piles, they are always counted and the switch is locked.
  */
 export const pilingOff = (i: Inputs) => i.withPiling === 'no';
 export const pilingAsked = (i: Inputs) => i.withPiling === 'yes';
 
-/** The note for a total with no foundation: left out by the switch, or none that fits. */
-export function noFoundationNote(i: Inputs): Text {
-  return pilingOff(i)
-    ? tx('মোট খরচ অসম্পূর্ণ: ফাউন্ডেশন ধরা হয়নি, কারণ "পাইলিংয়ের খরচ ধরুন" বন্ধ। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।',
-      'The total is incomplete: foundation not included, as "Include piling cost" is off. A soil report and an engineer’s design are needed. The flat and floor shares leave it out too.')
-    : tx('মোট খরচ অসম্পূর্ণ: কোনো ফাউন্ডেশন ধরা যায়নি, কারণ ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।',
+/**
+ * The note for a total with no foundation: only when no foundation fits at all. The piling switch never leaves the
+ * foundation out (2026-12-21), so the input is not read any more.
+ */
+export function noFoundationNote(_i?: Inputs): Text {
+  return tx('মোট খরচ অসম্পূর্ণ: কোনো ফাউন্ডেশন ধরা যায়নি, কারণ ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।',
       'The total is incomplete: no foundation could be counted, as even assumed piles do not fit under the building. A soil report and an engineer’s design are needed. The flat and floor shares leave it out too.');
 }
 
@@ -423,26 +430,32 @@ export function noFoundationNote(i: Inputs): Text {
  * How the piling switch shows on the page: hidden for a small load-bearing job of 1 floor (or one the user set to
  * load-bearing walls), and locked on, with the reason, when the soil report or a signed design needs piles.
  */
-export function pilingSwitch(i: Inputs, source: FoundationSource): { show: boolean; locked: Text | null } {
+export function pilingSwitch(i: Inputs, source: FoundationSource, needed: Text | null = null): { show: boolean; locked: Text | null } {
   const small = String(i.structure ?? 'auto') === 'auto' && String(i.foundationType ?? 'auto') === 'auto'
     && (Number(i.buildingFloors ?? i.floors) || 0) <= SMALL_JOB.floors && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft;
   if (String(i.structure ?? 'auto') === 'loadBearing' || (small && (Number(i.buildingFloors ?? i.floors) || 0) < SMALL_JOB.floors)) return { show: false, locked: null };
   if (source === 'design') return { show: true, locked: tx('সবসময় চালু: প্রকল্পের সই করা নকশায় পাইল আছে।', 'Always on: the project’s signed design has piles.') };
   if (source === 'report') return { show: true, locked: tx('সবসময় চালু: মাটির রিপোর্ট অনুযায়ী এই ভবনে পাইল লাগে।', 'Always on: the soil report says this building needs piles.') };
+  // Piles the building needs (load, floors or soft ground) cannot be switched off (2026-12-21).
+  if (source === 'assumedPiles' && needed) return { show: true, locked: tx(`সবসময় চালু: পাইল লাগবে, কারণ ${needed.bn}।`, `Always on: piles are needed, because ${needed.en}.`) };
   return { show: true, locked: null };
 }
 
 export function chooseFoundation(i: Inputs, o: Parameters<typeof chooseFoundationAsIs>[1]): FoundationChoice {
   const c = chooseFoundationAsIs(i, o);
-  // Without a soil report the piling cost can be switched off: no foundation, and the total is incomplete.
-  if (pilingOff(i) && c.source === 'assumedPiles') {
-    const patch = { ...frameOnly(i, false), pileWithoutTest: false };
-    return {
-      kind: 'none', source: 'none', plan: null, patch, inputs: { ...i, ...patch }, why: c.why,
-      warn: tx('পাইলিংয়ের খরচ ধরা হয়নি ("পাইলিংয়ের খরচ ধরুন" বন্ধ): ফাউন্ডেশন ধরা নেই, মোট খরচ অসম্পূর্ণ।', 'Piling cost not included ("Include piling cost" is off): foundation not included, the total is incomplete.'),
-    };
+  // "Include piling cost: no" never leaves the foundation out (owner, 2026-12-21). It only matters for piles on the
+  // assumed soil: a soil report's piles and a signed design are always counted (the switch is locked).
+  if (!pilingOff(i) || c.kind !== 'pile' || c.source !== 'assumedPiles') return c;
+  // Piles the building needs: "no" is refused, the piles stay counted, and the warning says why.
+  if (c.needed) {
+    return { ...c, warn: join([tx(`"পাইলিংয়ের খরচ ধরুন" বন্ধ করা যায় না: পাইল লাগবে, কারণ ${c.needed.bn}। পাইল ধরা হয়েছে।`,
+      `"Include piling cost" cannot be off here: piles are needed, because ${c.needed.en}. The piles are counted.`), ...(c.warn ? [c.warn] : [])]) };
   }
-  return c;
+  // Piles that are not needed (chosen as the foundation type): the footings or raft the ground carries instead.
+  const ground = chooseFoundationAsIs({ ...i, foundationType: 'footing' }, o);
+  if (ground.kind === 'pile' || ground.kind === 'none') return c;
+  return { ...ground, why: join([tx('"পাইলিংয়ের খরচ ধরুন" বন্ধ, আর এই ভবনে পাইল না হলেও চলে, তাই মাটির ওপরের ফাউন্ডেশন ধরা হয়েছে।',
+    '"Include piling cost" is off and this building does not need piles, so the foundation on the ground is counted.'), ground.why])!, warn: ground.warn };
 }
 
 function chooseFoundationAsIs(i: Inputs, o: {
@@ -491,10 +504,14 @@ function chooseFoundationAsIs(i: Inputs, o: {
   // foundation). Only when no pile fits either is there no foundation.
   const onGround = (why: Text, warn: Text | null = null): FoundationChoice => {
     if (groundKind !== 'none') return { kind: groundKind, source: groundKind === 'mat' ? 'raft' : 'footing', plan: null, patch: groundPatch, inputs: ground, why, warn };
-    const piled = piles(join([why, cannot, tx('তাই পাইল ধরা হয়েছে।', 'So piles are counted.')])!);
+    const piled = piles(join([why, cannot, tx('তাই পাইল ধরা হয়েছে।', 'So piles are counted.')])!,
+      tx(`মাটি (${q} কিলোনিউটন/বর্গমিটার) ফুটিং বা র‍্যাফটে এই ভার নিতে পারে না`, `the soil (${q} kN/m²) cannot carry this load on footings or a raft`));
     return piled.kind === 'pile' ? piled : nothing(why, join(piled.warn ? [cannot, piled.warn] : [cannot])!);
   };
-  const piles = (why: Text): FoundationChoice => (o.plan ? fromReport(why) : guessed(why));
+  const piles = (why: Text, needed: Text | null = null): FoundationChoice => {
+    const c = o.plan ? fromReport(why) : guessed(why);
+    return needed && c.kind === 'pile' ? { ...c, needed } : c;
+  };
   const fromReport = (why: Text): FoundationChoice => ({ kind: 'pile', source: 'report', plan: o.plan, patch: { ...o.plan!.patch, pileWithoutTest: false }, inputs: withFoundation(i, { ...o.plan!.patch, pileWithoutTest: false }), why, warn: null });
   // Piles on the assumed friction, or nothing when they do not fit.
   const guessed = (why: Text): FoundationChoice => {
@@ -578,7 +595,7 @@ function chooseFoundationAsIs(i: Inputs, o: {
       `${en[0].toUpperCase()}${en.slice(1)}: the soil carries ${q} kN/m², enough for ${ff} floor${ff === 1 ? '' : 's'}.`));
   }
   const why = tx(`পাইল, কারণ ${because.bn}।`, `Piles, because ${because.en}.`);
-  return o.plan ? fromReport(why) : guessed(why);
+  return piles(why, because);
 }
 
 /**

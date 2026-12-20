@@ -10,6 +10,9 @@ import { Brand, LocalNotice, PrefButtons, useCanSeeMessages, useLogOut, useUnrea
 import { Disclaimer, IconButton } from './ui';
 
 /** The admin screens, with a side menu. Everyone else uses SiteLayout.tsx. */
+/** The estimate disclaimer footer: not on the land applications and customers pages (owner, 2026-12-21). */
+export const showsDisclaimer = (pathname: string) => !/^\/(applications|customers)(\/|$)/.test(pathname);
+
 export default function Layout({ children }: { children: ReactNode }) {
   const { me, backend, tr, label, typed } = useApp();
   const messages = useCanSeeMessages();
@@ -142,7 +145,8 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <main className="mx-auto max-w-[100rem] px-4 py-5 sm:px-6 print:max-w-none print:p-0">
         {children}
-        <Disclaimer />
+        {/* Not on the land applications and customers pages (owner, 2026-12-21); the estimate pages keep it. */}
+        {showsDisclaimer(pathname) && <Disclaimer />}
       </main>
     </div>
   );

@@ -30,13 +30,21 @@ export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.strin
 /** Turns form text into values. Text that is not a number becomes NaN, so the check reports it. */
 export function parseInputs(raw: Inputs): Inputs {
   const num = (v: unknown) => (isEmpty(v) || String(v).trim() === '' ? null : parseNumber(v) ?? NaN);
-  return Object.fromEntries(FIELDS.map((f) => {
+  return roomOnly(Object.fromEntries(FIELDS.map((f) => {
     const v = raw[f.key];
     if (f.type === 'number') return [f.key, f.emptyIsZero ? num(v) ?? 0 : num(v)];
     if (f.type === 'depths') return [f.key, Array.isArray(v) ? v.map(num) : []];
     if (f.type === 'checkbox') return [f.key, v === true];
     return [f.key, String(v ?? '').trim()];
-  }));
+  })));
+}
+
+/**
+ * One room (a shop, store or guard room) is always one room on each floor: the flats per floor and the ground floor's
+ * use do not apply (owner, 2026-12-21), whatever the form still holds. The page hides those fields (fields.ts FLAT_ONLY).
+ */
+export function roomOnly(i: Inputs): Inputs {
+  return i.buildingType === 'room' ? { ...i, units: 1, groundUse: 'flats', groundUnits: null } : i;
 }
 
 /**
@@ -88,6 +96,10 @@ export function checkInputs(inputs: Inputs, limits: Limits): Record<string, Text
     const unit = LAND_UNIT_SQFT[inputs.landUnit] ? inputs.landUnit : 'katha';
     const [min, max] = LAND_RANGE[unit];
     if (inputs.plotKatha < min || inputs.plotKatha > max) errors.plotKatha = { bn: `${min} থেকে ${max}-এর মধ্যে দিন।`, en: `Must be between ${min} and ${max}.` };
+  }
+  // A building of one floor is never all parking (owner, 2026-12-21): its only floor has the flats or the house.
+  if (!errors.floors && !errors.groundUse && inputs.floors === 1 && inputs.groundUse === 'parking' && inputs.buildingType !== 'room') {
+    errors.groundUse = { bn: 'এক তলার ভবনের পুরোটা পার্কিং হতে পারে না: নিচতলায় ফ্ল্যাট বা নিজের বাড়ি বেছে নিন।', en: 'A 1-floor building cannot be all parking: choose flats or a house for the ground floor.' };
   }
   if (!errors.units && !errors.unitArea && !errors.plotKatha) {
     const misfit = plotMisfitText(inputs);
@@ -167,6 +179,13 @@ export const USUAL_COVERAGE = 62.5;
  * plot size, the road and the area plan]. A parking ground floor is not counted.
  */
 export const USUAL_FAR = 3.5;
+/** The warning shown next to the total when the floors go past the usual FAR (2026-12-21), or null. */
+export function farTotalText(i: Inputs): [string, string] | null {
+  const f = farText(i);
+  if (!f?.high) return null;
+  return [`সতর্কতা: রাজউকের সীমার চেয়ে বেশি মেঝে। ${f.text[0]}`, `Warning: more floor area than RAJUK usually allows. ${f.text[1]}`];
+}
+
 export function farText(i: Inputs): { far: number; high: boolean; floors: number; text: [string, string] } | null {
   const plot = landSqft(i);
   if (plot === null || !(i.unitArea > 0) || !(i.units > 0) || !(i.floors > 0)) return null;

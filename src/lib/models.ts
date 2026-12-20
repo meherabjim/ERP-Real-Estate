@@ -151,5 +151,12 @@ export interface Estimate {
   id: string; ref_no: string; name: string; project_id: string | null; inputs: Record<string, any>;
   confirmed: Record<string, any>; revision: number; archived: boolean; created_by: string; updated_at: string;
   soil_report_id: string | null;
+  /** The result when it was last saved (estimator/workOut.ts totalsSnapshot); null for estimates saved before it. */
+  totals?: EstimateTotals | null;
+}
+/** Where the bearing capacity came from: the soil report, the user, or the default value. */
+export type BearingSource = 'report' | 'user' | 'default';
+export interface EstimateTotals {
+  total: number; perSqft: number; sqft: number; foundation: string; bearing: number; bearingSource: BearingSource; savedOn: string;
 }
 
