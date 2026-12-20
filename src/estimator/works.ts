@@ -242,6 +242,16 @@ export function contingencyRow(i: Inputs, pileCost: number): WorkRow | null {
 function basisOf(id: WorkId, i: Inputs, v: Volumes, quantity: number): Text | null {
   const forced = forcedNote(id, i);
   if (forced) return forced;
+  // Why the substation and the fire system are counted (phase 2): the user's "Yes", or the rule on "Automatic".
+  if (id === 'substation' || id === 'fire') {
+    const key = id === 'substation' ? 'withSubstation' : 'withFire';
+    const floors = i.buildingFloors ?? i.floors;
+    const name = id === 'substation' ? t('বিদ্যুৎ সাবস্টেশন', 'Electric substation') : t('অগ্নিনির্বাপণ ব্যবস্থা', 'Fire fighting system');
+    return i[key] === 'yes'
+      ? t(`"${name.bn}" ঘরে "হ্যাঁ" দেওয়া, তাই ধরা হয়েছে।`, `Counted because "${name.en}" is set to "Yes".`)
+      : t(`"${name.bn}" ঘরে "নিজে থেকে" দেওয়া: ${floors} তলা ভবনে (${SERVICES_FLOORS} তলা থেকে) সাধারণত লাগে, তাই ধরা হয়েছে।`,
+        `"${name.en}" is on "Automatic": a building of ${floors} floors (from ${SERVICES_FLOORS} floors) usually needs one, so it is counted.`);
+  }
   if (id !== 'earthwork' && id !== 'filling' && id !== 'roof') return null;
   const n = (x: number, d = 2) => String(Number(x.toFixed(d)));
   const area = n(v.footprint, 1);

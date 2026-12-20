@@ -1,7 +1,7 @@
 /** Names for the results, and the results as rows for copying and CSV. */
 import { formatMoney } from '../lib/format';
 import { calculateEstimate, groundUse, homeCount, MATERIAL_IDS, partEstimate, workingToCalendarDays, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
-import { sourceOf, type FoundationSource } from './design';
+import { deepPileNote, sourceOf, unhandledSource, type FoundationSource } from './design';
 import { shareOut } from './boq';
 import { landText } from './inputs';
 import { SECTIONS, unitName, type InputField, type Text } from './fields';
@@ -76,12 +76,19 @@ export function scopeText(i: Inputs, lang: Lang): string | null {
 
 export const costName = (r: Result, lang: Lang, source: FoundationSource = sourceOf({}, r)) => (r.cost.pileRateMissing
   ? t('অসম্পূর্ণ, পাইলিংয়ের দর নেই: আংশিক যোগফল', 'Incomplete – piling rate missing: subtotal')
-  : source === 'none' ? t('অসম্পূর্ণ, ফাউন্ডেশন নেই: আংশিক যোগফল', 'Incomplete – no foundation: subtotal')
-  : source === 'assumedPiles' ? t('নির্মাণ খরচ, ধরে নেওয়া পাইলে: আনুমানিক, মাটির রিপোর্ট লাগবে', 'Building cost on assumed piles: approximate, soil report needed')
-  : source === 'footing' ? t('আনুমানিক নির্মাণ খরচ, ফুটিংয়ে', 'Estimated building cost, on footings')
-  : source === 'raft' ? t('আনুমানিক নির্মাণ খরচ, র‍্যাফটে', 'Estimated building cost, on a raft')
-  : source === 'strip' ? t('আনুমানিক নির্মাণ খরচ, ভারবাহী ইটের দেয়াল', 'Estimated building cost, load-bearing brick walls')
-  : t('আনুমানিক নির্মাণ খরচ', 'Estimated building cost'))[lang];
+  : sourceCostName(source))[lang];
+/** The total's name by where the foundation comes from; every source is handled (phase 2). */
+function sourceCostName(source: FoundationSource): Text {
+  switch (source) {
+    case 'none': return t('অসম্পূর্ণ, ফাউন্ডেশন নেই: আংশিক যোগফল', 'Incomplete – no foundation: subtotal');
+    case 'assumedPiles': return t('নির্মাণ খরচ, ধরে নেওয়া পাইলে: আনুমানিক, মাটির রিপোর্ট লাগবে', 'Building cost on assumed piles: approximate, soil report needed');
+    case 'footing': return t('আনুমানিক নির্মাণ খরচ, ফুটিংয়ে', 'Estimated building cost, on footings');
+    case 'raft': return t('আনুমানিক নির্মাণ খরচ, র‍্যাফটে', 'Estimated building cost, on a raft');
+    case 'strip': return t('আনুমানিক নির্মাণ খরচ, ভারবাহী ইটের দেয়াল', 'Estimated building cost, load-bearing brick walls');
+    case 'report': case 'design': return t('আনুমানিক নির্মাণ খরচ', 'Estimated building cost');
+    default: return unhandledSource(source);
+  }
+}
 /** No foundation fits (source 'none'): the foundation leads the list of what is not included. */
 export const NO_FOUNDATION = t('ফাউন্ডেশন (পাইল বা ফুটিং): ধরে নেওয়া পাইলও ভবনের নিচে ধরে না, তাই মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে', 'The foundation (piles or footings): even assumed piles do not fit under the building, so a soil report and an engineer’s design are needed');
 /** What the cost never includes, and the usual items it includes only when they are priced (works.ts). */
@@ -225,6 +232,8 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
   const rows: (string | number)[][] = [
     [name],
     [tr('আনুমানিক হিসাব মাত্র। নির্মাণের আগে লাইসেন্সপ্রাপ্ত কাঠামো প্রকৌশলী দিয়ে যাচাই করুন।', 'Rough estimate only. Verify with a licensed structural engineer before construction.')],
+    // Piles below the sample readings: never extended without saying so, in the files too (phase 2).
+    ...(deepPileNote(inputs) ? [[deepPileNote(inputs)![lang]]] : []),
     [],
     [tr('মালামাল', 'Material'), tr('পরিমাণ (অপচয়সহ)', 'Quantity (with waste)'), tr('একক', 'Unit'), tr('দর (৳)', 'Rate (৳)'), taka, tr('বাজারের এককে', 'In market units')],
     ...materialIds.map((id) => [MATERIALS[id].name[lang], boughtAmount(id, r.quantities.total[id]), unitName(MATERIALS[id].unit, lang), r.cost.rates[id], cost.byMaterial[id], localAmount(id, r.quantities.total[id], lang)]),

@@ -3,7 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { useApp } from '../../context/App';
 import { autoPlan, usesOption } from '../../estimator/autoplan';
 import type { Inputs } from '../../estimator/calc';
-import type { FoundationSource } from '../../estimator/design';
+import { foundationLine, type FoundationSource } from '../../estimator/design';
 import { USUAL_COVERAGE, USUAL_FAR } from '../../estimator/inputs';
 import { forcedNote, hasFire, hasLift, hasSubstation, LIFT_FLOORS, SERVICES_FLOORS } from '../../estimator/works';
 import { Badge } from '../../components/ui';
@@ -74,19 +74,7 @@ export function AutoPlan({ inputs, source, onUse }: { inputs: Inputs; source: Fo
               ? tr(`অগ্নিনির্বাপণ ব্যবস্থা: ধরা হয়নি। পরামর্শ: ${floors} তলা ভবনে ফায়ার সার্ভিসের ছাড়পত্রের জন্য সাধারণত এটি লাগে (${SERVICES_FLOORS} তলা থেকে)।`,
                 `Fire fighting system: not counted. Suggested: a ${floors}-floor building usually needs one for the fire service's approval (from ${SERVICES_FLOORS} floors).`)
               : yes(hasFire(inputs), ['অগ্নিনির্বাপণ ব্যবস্থা', 'Fire fighting system'], ruleWhy('withFire'))}</li>
-          <li>{source === 'design'
-            ? tr('ভিত: প্রকল্পের সই করা কাঠামোর নকশা থেকে পাইল।', 'Foundation: piles from the project’s signed structural design.')
-            : source === 'report'
-            ? tr('ভিত: মাটির রিপোর্ট থেকে পাইলের সংখ্যা, ব্যাস ও দৈর্ঘ্য।', 'Foundation: the number, width and length of the piles come from the soil report.')
-            : source === 'assumedPiles'
-              ? tr('ভিত: ধরে নেওয়া মাটিতে পাইল; আনুমানিক, মাটির রিপোর্ট লাগবে।', 'Foundation: piles on an assumed soil; approximate, soil report needed.')
-              : source === 'footing'
-              ? tr(`ভিত: ${floors} তলা ভবনের জন্য ফুটিং।`, `Foundation: footings for a building of ${floors} ${floors === 1 ? 'floor' : 'floors'}.`)
-              : source === 'strip'
-              ? tr('ভিত: ভারবাহী ইটের দেয়ালের নিচে ইটের ধাপ ফুটিং; কলাম, বিম ও পাইল নেই।', 'Foundation: a stepped brick footing under load-bearing brick walls; no columns, beams or piles.')
-              : source === 'raft'
-              ? tr(`ভিত: ${floors} তলা ভবনের জন্য র‍্যাফট।`, `Foundation: a raft for a building of ${floors} ${floors === 1 ? 'floor' : 'floors'}.`)
-              : tr('ভিত: ধরা যায়নি; ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট লাগবে।', 'Foundation: none counted; even assumed piles do not fit under the building. A soil report is needed.')}</li>
+          <li>{tr(foundationLine(source, floors).bn, foundationLine(source, floors).en)}</li>
         </ul>
       </div>
     </div>

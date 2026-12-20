@@ -329,6 +329,27 @@ export function footingShare(i: Inputs): number {
  * values), or none at all when even those piles do not fit under the building.
  */
 export type FoundationSource = 'design' | 'report' | 'strip' | 'footing' | 'raft' | 'assumedPiles' | 'none';
+/** Every foundation source is handled: a new one is a type error at each switch (full round, phase 2). */
+export const FOUNDATION_SOURCES: readonly FoundationSource[] = ['design', 'report', 'strip', 'footing', 'raft', 'assumedPiles', 'none'];
+export function unhandledSource(source: never): never {
+  throw new Error(`Unhandled foundation source: ${String(source)}`);
+}
+
+/** The foundation in one line, for the automatic choices on the page. */
+export function foundationLine(source: FoundationSource, floors: number): Text {
+  const of = tx;
+  const fl = `${floors} ${floors === 1 ? 'floor' : 'floors'}`;
+  switch (source) {
+    case 'design': return of('ভিত: প্রকল্পের সই করা কাঠামোর নকশা থেকে পাইল।', 'Foundation: piles from the project’s signed structural design.');
+    case 'report': return of('ভিত: মাটির রিপোর্ট থেকে পাইলের সংখ্যা, ব্যাস ও দৈর্ঘ্য।', 'Foundation: the number, width and length of the piles come from the soil report.');
+    case 'assumedPiles': return of('ভিত: ধরে নেওয়া মাটিতে পাইল; আনুমানিক, মাটির রিপোর্ট লাগবে।', 'Foundation: piles on an assumed soil; approximate, soil report needed.');
+    case 'footing': return of(`ভিত: ${floors} তলা ভবনের জন্য ফুটিং।`, `Foundation: footings for a building of ${fl}.`);
+    case 'strip': return of('ভিত: ভারবাহী ইটের দেয়ালের নিচে ইটের ধাপ ফুটিং; কলাম, বিম ও পাইল নেই।', 'Foundation: a stepped brick footing under load-bearing brick walls; no columns, beams or piles.');
+    case 'raft': return of(`ভিত: ${floors} তলা ভবনের জন্য র‍্যাফট।`, `Foundation: a raft for a building of ${fl}.`);
+    case 'none': return of('ভিত: ধরা যায়নি; ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট লাগবে।', 'Foundation: none counted; even assumed piles do not fit under the building. A soil report is needed.');
+    default: return unhandledSource(source);
+  }
+}
 
 export interface FoundationChoice {
   kind: FoundationKind;
@@ -434,11 +455,14 @@ export function pilingSwitch(i: Inputs, source: FoundationSource, needed: Text |
   const small = String(i.structure ?? 'auto') === 'auto' && String(i.foundationType ?? 'auto') === 'auto'
     && (Number(i.buildingFloors ?? i.floors) || 0) <= SMALL_JOB.floors && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft;
   if (String(i.structure ?? 'auto') === 'loadBearing' || (small && (Number(i.buildingFloors ?? i.floors) || 0) < SMALL_JOB.floors)) return { show: false, locked: null };
-  if (source === 'design') return { show: true, locked: tx('সবসময় চালু: প্রকল্পের সই করা নকশায় পাইল আছে।', 'Always on: the project’s signed design has piles.') };
-  if (source === 'report') return { show: true, locked: tx('সবসময় চালু: মাটির রিপোর্ট অনুযায়ী এই ভবনে পাইল লাগে।', 'Always on: the soil report says this building needs piles.') };
-  // Piles the building needs (load, floors or soft ground) cannot be switched off (2026-12-21).
-  if (source === 'assumedPiles' && needed) return { show: true, locked: tx(`সবসময় চালু: পাইল লাগবে, কারণ ${needed.bn}।`, `Always on: piles are needed, because ${needed.en}.`) };
-  return { show: true, locked: null };
+  switch (source) {
+    case 'design': return { show: true, locked: tx('সবসময় চালু: প্রকল্পের সই করা নকশায় পাইল আছে।', 'Always on: the project’s signed design has piles.') };
+    case 'report': return { show: true, locked: tx('সবসময় চালু: মাটির রিপোর্ট অনুযায়ী এই ভবনে পাইল লাগে।', 'Always on: the soil report says this building needs piles.') };
+    // Piles the building needs (load, floors or soft ground) cannot be switched off (2026-12-21).
+    case 'assumedPiles': return { show: true, locked: needed ? tx(`সবসময় চালু: পাইল লাগবে, কারণ ${needed.bn}।`, `Always on: piles are needed, because ${needed.en}.`) : null };
+    case 'strip': case 'footing': case 'raft': case 'none': return { show: true, locked: null };
+    default: return unhandledSource(source);
+  }
 }
 
 export function chooseFoundation(i: Inputs, o: Parameters<typeof chooseFoundationAsIs>[1]): FoundationChoice {

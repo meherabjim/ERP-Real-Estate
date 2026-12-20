@@ -917,3 +917,14 @@ Tests: tests/phase1-live-bugs.test.ts (items 1 to 12) and tests/save-reopen.test
 15. Explained in the report: with the live defaults (trial copy) 6 floors 2 x 1200 gives 2,48,95,785 on 5 and on
     10 katha alike (the land works are off by default), so the live 2,31,56,878 came from another input; checked on
     the backup copy in phase 7.
+
+## Full round, phase 2: every foundation source handled, reasons, deep piles (2026-12-21)
+
+Tests: tests/phase2-sources.test.ts.
+
+- design.ts FOUNDATION_SOURCES and unhandledSource (a never check): pilingSwitch, foundationLine (the automatic
+  choices' foundation line) and tables.ts costName are switches over every source, so a new source is a type error.
+- The substation and the fire system say why they are counted: the user's "Yes", or "Automatic" from 6 floors
+  (works.ts basisOf); a high-rise's forced fire system keeps its own note.
+- Piles below the sample readings (27.4 m) carry the warning on the page, in the PDF and now in the exported rows
+  (tables.ts resultRows); the capacity below is never extended without it.
