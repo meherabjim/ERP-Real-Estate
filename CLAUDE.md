@@ -9,7 +9,8 @@
   sanity grid the per-sq-ft cost range is a reported warning only: it never fails verify or the 85% rule. The quantity
   checks (steel, cement, bricks, chips) stay strict, and the benchmark share and its floor count quantities only.
 
-`npm run verify` (scripts/verify.mjs) runs, in order: typecheck, all vitest tests, the soil PDF test (PDFs in
+`npm run verify` (scripts/verify.mjs) runs, in order: typecheck, all vitest tests, the save-and-reopen test
+(tests/save-reopen.test.ts: every foundation case saved through the real server and opened with the same total), the soil PDF test (PDFs in
 SOIL_PDFS, default F:/erp-test-temp/soil-pdfs; missing PDFs fail the run), the benchmark (its share of quantity checks
 must be at least the "Benchmark floor" in docs/progress.md; cost is reported apart), the sanity grid
 (tests/sanity.test.ts, SANITY=1: tiny rooms, normal buildings and very large towers against the rules in

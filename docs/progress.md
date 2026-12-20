@@ -871,3 +871,19 @@ Benchmark floor: 87.20%
   (quantities 429 of 492 = 87.20%, floor 87.20%; cost warning 95 of 123 inside); the sanity grid (8,576 cases, 0
   failures; 292 cost warnings); the build. One fix on the way: the separate model in tests/estimate-random did not yet
   know that "Include piling cost: yes" makes a small 2-floor job a frame on piles.
+
+## Go-live fix: saving and reopening (2026-12-20)
+
+On a copy of the live data, a new 6-floor estimate (2 × 1200 sq ft, no soil report) could not be saved: `save_estimate`
+refuses any value that is not an estimate field, and the page sent the estimator's working values with the fields.
+- **Saved:** only the estimate's fields (`valuesToSave` in src/estimator/workOut.ts). The working values left out, found
+  in every foundation case: `pileClayShare`, `pileRaft`, `quakePiles`. They are worked out again when the estimate opens.
+- **Opened:** the values the app works out itself (`AUTO_KEYS`) start from the defaults again unless a signed design is
+  used, and a saved bearing that the soil report itself gives is not the user's own. Before this, the saved working
+  values changed the foundation or the total on reopening (deeper footings went to piles; report piles changed).
+- **Same everywhere:** the page, the list of estimates and "Copy from an estimate" in construction all work a saved
+  estimate out the same way (`reopen`, with `loadWorkContext` for the signed design and the soil report's piles).
+- **Message:** a refused value that is not a field shows a plain message in Bangla and English; its name goes to the
+  browser log, never on screen.
+- **Test:** tests/save-reopen.test.ts saves 11 foundation cases through the real server and opens them with the same
+  total; it is also a named step of `npm run verify`.

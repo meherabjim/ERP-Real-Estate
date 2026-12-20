@@ -4,7 +4,9 @@ import { useNames } from '../../components/build';
 import { FormDialog, Notice, type Field, type Values } from '../../components/ui';
 import { useApp, useData } from '../../context/App';
 import { calculateEstimate } from '../../estimator/calc';
-import { withRoomsFitted } from '../../estimator/space';
+import type { DefaultRow } from '../../estimator/inputs';
+import { reopen, startValues } from '../../estimator/workOut';
+import { loadWorkContext } from '../../estimator/workContext';
 import { steelBySize } from '../../estimator/boq';
 import {
   BUILD_STATUS, CATEGORIES, DUTIES, ESTIMATE_ITEMS, GATES, monthPeriod, PAID_BY, TEST_KINDS, TEST_UNITS, WORK_GATES, type BuildItem, type BuildPlan, type BuildReport,
@@ -319,12 +321,16 @@ export function Dialogs({ data, dialog, onClose }: { data: Data; dialog: Dialog;
               show: (v) => !v.estimate || !((ESTIMATE_ITEMS as readonly string[]).includes(i.key) || i.key.startsWith('steel_')),
             })),
           ]}
-          onSave={(v) => {
+          onSave={async (v) => {
             const planned: Record<string, number> = {};
             for (const i of materials) if (v[i.key] !== undefined && v[i.key] !== null && v[i.key] !== '') planned[i.key] = amount(v[i.key], 'invalid_quantity');
             const estimate = data.estimates.find((e) => e.id === v.estimate);
             if (estimate) {
-              const inputs = withRoomsFitted(estimate.inputs); // the rooms that fit; the estimate keeps the rooms asked for
+              // As the estimate's own page works it out (workOut.ts reopen): the rooms that fit and the foundation, with the
+              // project's signed design and the soil report's piles (20 Dec 2026: the working values are no longer saved).
+              const defaults = await backend.rpc<DefaultRow[]>('estimate_defaults');
+              const start = startValues(Object.fromEntries(defaults.map((d) => [d.key, d])));
+              const inputs = reopen(estimate.inputs, await loadWorkContext(backend, estimate.project_id, estimate.soil_report_id), start).choice.inputs;
               const result = calculateEstimate(inputs);
               for (const k of ESTIMATE_ITEMS) planned[k] = Math.round(result.quantities.total[k] * 1000) / 1000;
               // Steel by bar size, as it is bought. Steel with no size in the estimate stays under "steel".

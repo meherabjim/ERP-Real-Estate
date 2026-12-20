@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { Archive, Percent, Plus } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import { calculateEstimate, canCompareCost } from '../estimator/calc';
-import { chooseFoundation, sourceOf } from '../estimator/design';
-import { withRoomsFitted } from '../estimator/space';
+import { sourceOf } from '../estimator/design';
 import { FIELD_BY_KEY } from '../estimator/fields';
 import type { DefaultRow } from '../estimator/inputs';
+import { reopen, startValues } from '../estimator/workOut';
+import { loadWorkContext } from '../estimator/workContext';
 import { costName, wholeCost, wholeMoney } from '../estimator/tables';
 import type { Estimate, Project } from '../lib/models';
 import { formatDate, formatNumber, parseNumber } from '../lib/format';
@@ -21,17 +22,25 @@ export default function Estimates() {
   const [removing, setRemoving] = useState<Estimate | null>(null);
   const [percents, setPercents] = useState(false);
   const result = useData('estimates', async (b) => {
-    const [estimates, projects] = await Promise.all([
+    const [estimates, projects, defaults] = await Promise.all([
       b.select<Estimate>('estimates', { eq: { archived: false }, order: 'updated_at', desc: true }), b.select<Project>('projects'),
+      b.rpc<DefaultRow[]>('estimate_defaults'),
     ]);
-    // The rooms that fit (an estimate keeps the rooms asked for). Without a soil report or a project (whose signed design
-    // could give the piles) the foundation is chosen as on the estimate's own page: footings, a raft or piles on the
-    // assumed soil friction.
-    const inputs = (e: Estimate) => {
-      const i = withRoomsFitted(e.inputs);
-      return e.soil_report_id || e.project_id ? i : chooseFoundation(i, { plan: null, soil: null, report: false }).inputs;
+    // Each estimate worked out as its own page opens it (workOut.ts reopen): the rooms that fit and the foundation, with
+    // the project's signed design and the soil report's piles. So the list shows the total the estimate shows
+    // (20 Dec 2026: the estimator's working values are no longer saved, so the saved values alone are not enough).
+    const start = startValues(Object.fromEntries(defaults.map((d) => [d.key, d])));
+    const contexts = new Map<string, ReturnType<typeof loadWorkContext>>();
+    const contextOf = (e: Estimate) => {
+      const key = `${e.project_id ?? ''}|${e.soil_report_id ?? ''}`;
+      if (!contexts.has(key)) contexts.set(key, loadWorkContext(b, e.project_id, e.soil_report_id));
+      return contexts.get(key)!;
     };
-    return estimates.map((e) => { const result = calculateEstimate(inputs(e)); return { ...e, project: projects.find((p) => p.id === e.project_id), result, source: sourceOf(inputs(e), result) }; });
+    return Promise.all(estimates.map(async (e) => {
+      const inputs = reopen(e.inputs, await contextOf(e), start).choice.inputs;
+      const result = calculateEstimate(inputs);
+      return { ...e, project: projects.find((p) => p.id === e.project_id), result, source: sourceOf(inputs, result) };
+    }));
   });
 
   return (

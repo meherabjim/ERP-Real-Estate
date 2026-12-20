@@ -158,7 +158,14 @@ export function AppProvider({ backend, children }: { backend: Backend; children:
     const message = ERRORS[code][lang === 'bn' ? 0 : 1];
     if (!ERRORS_WITH_ITEM.includes(code)) return message;
     const detail = (e as BackendError).detail;
-    return detail ? `${message}: ${names[detail] ?? detail}` : message;
+    if (!detail) return message;
+    if (Object.hasOwn(names, detail)) return `${message}: ${names[detail]}`;
+    // With names given, a value without a name is never shown as a code: it is logged for the developers instead.
+    if (Object.keys(names).length) {
+      console.warn(`Refused value without a name: ${detail}`);
+      return message;
+    }
+    return `${message}: ${detail}`;
   }, [lang]);
 
   const run = useCallback(async (work: () => Promise<unknown>, success?: string, names?: Record<string, string>) => {

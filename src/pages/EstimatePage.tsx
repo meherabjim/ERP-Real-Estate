@@ -6,10 +6,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Building, ChartColumn, ClipboardList, FolderKanban, House, Landmark, Layers, Ruler, Copy, FileSpreadsheet, Printer, RefreshCw, RotateCcw, Save, SlidersHorizontal, Upload, FileText, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
 import {
-  bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, STRIP, syncDepths, wallFromRooms, type CostPart, type Inputs, type PartOptions,
+  bricksFromSize, bricksPerM3, calculateEstimate, openingsFromRooms, wallFromRooms, type CostPart, type Inputs, type PartOptions,
 } from '../estimator/calc';
-import { FOOTING } from '../estimator/piling';
-import { bearingAt, bearingLayer, designWater, footingDepths, rawSptNote, reportPileChoices, settlementWarning, soilFlags } from '../soil/design';
+import { bearingLayer, designWater, rawSptNote, reportPileChoices, settlementWarning, soilFlags } from '../soil/design';
 import { assumedCapacityKn } from '../estimator/assumedSoil';
 import { footingDepthOf } from '../estimator/piling';
 import { MAX_FLOORS, PART_NAMES } from '../components/CostPart';
@@ -30,9 +29,10 @@ import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AutoPlan } from './estimate/AutoPlan';
-import { AUTO_KEYS, chooseFoundation, deepPileNote, pilingSwitch, designFits, forFoundation, foundationFloorsOf, foundationTooLow, loadTestSaving, PILE_CHOICES, planFromReport, shallowSoil } from '../estimator/design';
+import { startValues, valuesToSave, workOut } from '../estimator/workOut';
+import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
 import { serviceWarnings, wallWarnings } from '../estimator/works';
-import { carpetWarning, fitRooms, fitSpace, roomPlanText } from '../estimator/space';
+import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
 import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
 import { InputBox, Part, SoilHelp } from './estimate/Inputs';
 import { Results } from './estimate/Results';
@@ -107,11 +107,9 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const [copyFallback, setCopyFallback] = useState<string | null>(null);
   const [asking, setAsking] = useState<'discard' | 'rates' | 'soil' | 'prices' | 'percents' | null>(null);
 
-  const base = useMemo<Inputs>(() => {
-    const standard = Object.fromEntries(FIELDS.map((f) => [f.key, defaults[f.key] ? defaults[f.key].value : f.value]));
-    standard.boreDepths = syncDepths(standard.boreDepths, standard.boreholes);
-    return { ...standard, ...saved?.inputs };
-  }, [defaults, saved]);
+  // The values a new estimate starts from.
+  const standard = useMemo<Inputs>(() => startValues(defaults), [defaults]);
+  const base = useMemo<Inputs>(() => ({ ...standard, ...saved?.inputs }), [standard, saved]);
   const raw = useMemo<Inputs>(() => ({ ...base, ...draft.raw }), [base, draft.raw]);
   const name = draft.name ?? saved?.name ?? '';
   const project = draft.project ?? saved?.project_id ?? '';
@@ -151,11 +149,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // A design signed at step 6 of the project is used as it is, but only for the floors it was signed for: for any other
   // foundation floors the piles are worked out again and a warning says so. A design signed before the floors were
   // recorded is used, with a note.
-  // The piles and caps are sized for the foundation's floors (foundationFloors, or the floors built now).
-  const foundationFloors = foundationFloorsOf(entered);
-  const useDesign = designFits(design, foundationFloors);
-  // The rooms that fit in the area given, and wall and beam lengths for that size (space.ts).
-  const fitted = useMemo(() => fitSpace(entered, useDesign), [entered, useDesign]);
+  // The piles and caps are sized for the foundation's floors (foundationFloors, or the floors built now). The rooms that
+  // fit in the area given, wall and beam lengths for that size (space.ts) and the foundation: workOut below.
   // While a value is wrong the result stays on the last correct one, but a mistyped carpet area is still pointed out.
   // The fields shown in a part. Each switch is followed by its price, so the price is easy to find and change.
   const shownFields = (fields: InputField[]): InputField[] => fields
@@ -172,34 +167,16 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     ? ['আগে জমির আয়তন দিন (লেআউট অংশের প্রথম ঘর)। জমির মাপ জানলে তবেই বোঝা যায় এক তলায় কয়টি ফ্ল্যাট ধরে, তারপর এস্টিমেট দেখাবে।',
       'First enter the land area (the first box under Layout). Only with the size of the land can the app tell how many flats fit on a floor; then the estimate is shown.']
     : misfit;
-  // The best piles from the soil report for the foundation's floors, in case piles are chosen. Without a report (or
-  // with one that has no pile values) chooseFoundation uses piles on the assumed soil friction instead.
-  const pilePlan = useMemo(() => {
-    if (useDesign || !soil || !plan.data) return null;
-    return planFromReport(forFoundation(fitted), plan.data);
-  }, [soil, plan.data, fitted, foundationFloors, useDesign]);
-  // The report's SPT readings near footing level: the bearing capacity for footings, and soft ground that needs piles.
+  // The report's SPT readings: the bearing capacity for footings, soft ground that needs piles, and what the report
+  // should warn about.
   const soilDoc = useData(soil ? `soil-doc-${soil}` : null, (b) => b.rpc<{ doc: SoilDoc }>('soil_report_data', { p_report: soil }));
-  const clayFactor = Number(entered.clayBearingFactor) || 6;
-  const shallow = useMemo(() => (soilDoc.data?.doc ? shallowSoil(soilDoc.data.doc.boreholes, clayFactor) : null), [soilDoc.data, clayFactor]);
-  // At footing level a strength test (UCS) of the clay can give less than the SPT: then the lower is used.
-  const tested = useMemo(() => {
-    const b = soilDoc.data?.doc ? bearingAt(soilDoc.data.doc, FOOTING.depth, clayFactor) : null;
-    return b && b.method === 'ucs' && shallow && b.bearing < shallow.bearing ? b : null;
-  }, [soilDoc.data, clayFactor, shallow]);
-  // The bearing at a load-bearing wall's strip footing, and what the report should warn about.
-  const stripSoil = useMemo(() => (soilDoc.data?.doc ? bearingAt(soilDoc.data.doc, STRIP.dig, clayFactor) : null), [soilDoc.data, clayFactor]);
   const flags = useMemo(() => (soilDoc.data?.doc ? soilFlags(soilDoc.data.doc) : []), [soilDoc.data]);
-  // The report's bearing capacity is used unless the user entered their own.
-  const ownBearing = !same(parsed.soilBearing, defaults.soilBearing?.value);
-  // Depths to try footings at below 1.5 m, down to firm ground, when the report's bearing is used.
-  const deeper = useMemo(() => (soilDoc.data?.doc && !ownBearing ? footingDepths(soilDoc.data.doc, clayFactor) : []), [soilDoc.data, clayFactor, ownBearing]);
-  // The foundation and where it comes from (design.ts chooseFoundation): the signed design, piles from the report,
-  // footings, a raft, piles on the assumed soil friction, or none when even those do not fit.
-  const choice = useMemo(() => {
-    const ground = shallow && !ownBearing ? { ...fitted, soilBearing: tested?.bearing ?? shallow.bearing } : fitted;
-    return chooseFoundation(ground, { plan: pilePlan, soil: shallow, report: Boolean(soil), design: useDesign, strip: stripSoil, deeper });
-  }, [useDesign, fitted, shallow, tested, ownBearing, pilePlan, soil, stripSoil, deeper]);
+  // The rooms and lengths that fit, and the foundation and where it comes from (workOut.ts, design.ts chooseFoundation):
+  // the signed design, piles from the report, footings, a raft, piles on the assumed soil friction, or none when even
+  // those do not fit. The report's bearing capacity is used unless the user entered their own (ownBearing).
+  const { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, choice } = useMemo(() => workOut(entered, {
+    design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null, start: standard,
+  }), [entered, design, soil, plan.data, soilDoc.data, standard]);
   const inputs = choice.inputs;
   const source = choice.source;
   // The piles in use, from the report or on the assumed friction.
@@ -316,8 +293,10 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     try {
       const id = await backend.rpc<string>('save_estimate', {
         p_id: saved?.id ?? null, p_revision: saved?.revision ?? null, p_name: name, p_project: project || null,
-        // The rooms asked for are kept, so a larger area later gets them back.
-        p_inputs: { ...inputs, bedrooms: entered.bedrooms, washrooms: entered.washrooms, kitchens: entered.kitchens, balconies: entered.balconies }, p_confirmed: confirmed, p_soil_report: soil || null,
+        // The rooms asked for are kept, so a larger area later gets them back. Only the estimate's own fields are sent:
+        // the estimator's working values (pileRaft, quakePiles, pileClayShare) are worked out again when it is opened.
+        p_inputs: valuesToSave(inputs, entered),
+        p_confirmed: confirmed, p_soil_report: soil || null,
       });
       // The prices the admin changed here become the market price from today, for the estimates made after this one.
       const prices = me!.role === 'super_admin' && !backend.viewing
@@ -344,6 +323,13 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       setDraft({});
       refresh();
     } catch (e) {
+      // A refused value that is not a field the user can change: a plain message, and the value's name in the log.
+      if (e instanceof BackendError && e.code === 'estimate_invalid' && e.detail && !FIELD_BY_KEY[e.detail]) {
+        console.warn(`save_estimate refused the value ${e.detail}`);
+        notify(tr('এস্টিমেটটি সেভ করা যায়নি: অ্যাপের নিজে হিসাব করা একটি মান গ্রহণ করা হয়নি। আবার চেষ্টা করুন; আবার হলে জানান।',
+          'The estimate could not be saved: a value the app works out itself was not accepted. Try again; if it happens again, report it.'), 'bad');
+        return;
+      }
       notify(explain(e, Object.fromEntries(FIELDS.map((f) => [f.key, f.label[lang]]))), 'bad');
       if (!name.trim()) document.getElementById('est-name')?.focus();
     }

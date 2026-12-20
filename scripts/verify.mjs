@@ -1,4 +1,4 @@
-// npm run verify: typecheck, all vitest tests, the soil PDF test, the benchmark, the sanity grid, then the build. Stops at the first
+// npm run verify: typecheck, all vitest tests, saving and reopening through the server, the soil PDF test, the benchmark, the sanity grid, then the build. Stops at the first
 // failure. The benchmark share (quantity checks only; cost is a warning) must not fall below the floor written in
 // docs/progress.md ("Benchmark floor: NN.NN%").
 // The soil PDFs are read from SOIL_PDFS (default F:/erp-test-temp/soil-pdfs); a missing folder fails the run, so the
@@ -31,6 +31,9 @@ const floor = Number(floors[floors.length - 1][1]) / 100;
 
 step('typecheck', 'npm run typecheck');
 step('all vitest tests', 'npx vitest run');
+// Every foundation case saved through the real server and opened again with the same total (owner, 20 Dec 2026). Also part
+// of the run above; named here so a failure says what broke.
+step('save and reopen through the server', 'npx vitest run tests/save-reopen.test.ts');
 
 for (const f of ['8b1f94d1.pdf', 'd4fedb23.pdf']) if (!existsSync(join(PDFS, f))) fail(`soil PDF missing: ${join(PDFS, f)}`);
 step('soil PDF test', 'npx vitest run tests/soil-pdf.test.ts', { SOIL_PDFS: PDFS });
