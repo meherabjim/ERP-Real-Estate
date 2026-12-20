@@ -3,6 +3,7 @@
  * part needs, and what the work is. It splits the estimate's own quantities, so the parts always add up to the totals
  * (the totals round cement and bricks up to whole bags and bricks).
  */
+import { concreteLiftWalls, concreteStairs, isHighRise } from './highRise';
 import { FRAME } from './bars';
 import { stairFlights } from './works';
 import {
@@ -118,8 +119,18 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
       amounts: concrete(v.concrete.stair, fr.stairKg, frameStone),
     },
     {
-      id: 'liftWall', name: t('লিফটের দেয়াল', 'Lift walls'),
-      work: t(`${n(FRAME.lift.wall * 1000, 0)} মিমি কংক্রিটের দেয়াল; ${n(v.concrete.liftWall, 2)} ঘনমিটার`, `${n(FRAME.lift.wall * 1000, 0)} mm concrete walls; ${n(v.concrete.liftWall, 2)} m³`),
+      id: 'liftWall', name: t('লিফট ও কোরের দেয়াল', 'Lift and core walls'),
+      // What the core walls go round follows the engineer's fields (highRise.ts concreteLiftWalls, concreteStairs).
+      work: (() => {
+        const lifts = concreteLiftWalls(i) ? v.lifts : 0;
+        const stairs = concreteStairs(i);
+        const mm = n(v.coreWall * 1000, 0); const m3 = n(v.concrete.liftWall, 2);
+        const high = isHighRise(i) ? t('উঁচু ভবন: ', 'High-rise: ') : t('', '');
+        const roundBn = [lifts > 0 ? `${lifts}টি লিফট` : '', stairs > 0 ? `${stairs}টি সিঁড়ি` : ''].filter(Boolean).join(' ও ');
+        const roundEn = [lifts > 0 ? `${lifts} lift${lifts === 1 ? '' : 's'}` : '', stairs > 0 ? `${stairs} stair${stairs === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+        return t(`${high.bn}${roundBn || 'কোনো লিফট বা সিঁড়ি নয়'}-এর চারপাশে ${mm} মিমি কংক্রিটের দেয়াল; ${m3} ঘনমিটার`,
+          `${high.en}${mm} mm concrete walls round ${roundEn || 'no lift or stair'}; ${m3} m³`);
+      })(),
       amounts: concrete(v.concrete.liftWall, fr.liftKg, frameStone),
     },
     {

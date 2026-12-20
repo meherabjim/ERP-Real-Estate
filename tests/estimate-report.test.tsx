@@ -45,7 +45,7 @@ function render(lang: 'bn' | 'en', b: ReturnType<typeof build>, report: boolean)
           title="Test" refNo="E-1" project="" valid inputs={b.inputs} result={b.r}
           soil={report ? 'Soil report R-1' : ''} capacity={report && b.inputs.pileCount > 0 ? cap(400) : null}
           soilInfo={report ? { boreholes: 3, water: 2.1, bearingTop: 15.2, weakest: 'BH-2' } : null}
-          why={[b.choice.why.bn, b.choice.why.en]} address="Test road"
+          why={[b.choice.why.bn, b.choice.why.en]} warn={b.choice.warn ? [b.choice.warn.bn, b.choice.warn.en] : null} address="Test road"
           rates={[{ key: 'rateCement', name: 'Cement', unit: '৳/bag', date: '2026-12-01' }]}
           guide={{ perPileKn: b.choice.plan?.perPileKn ?? null, fromReport: report, soil: null }}
         />
@@ -84,6 +84,9 @@ describe('the printed estimate', () => {
       expect(Math.abs(numbers(en, 'data-payment').reduce((a, b) => a + b, 0) - c.b.r.cost.total)).toBeLessThanOrEqual(1);
       expect(Math.abs(total - c.b.r.cost.total)).toBeLessThanOrEqual(1);
       expect(numbers(en, 'data-days').reduce((a, b) => a + b, 0)).toBe(c.b.r.labour.elapsedDays);
+      // 2026-12-20: the building-only cost per sq ft, and the foundation's warning as the page shows it.
+      expect(en).toContain('Building only, per sq ft');
+      if (c.b.choice.warn) expect(en).toContain('data-foundation-warn');
       if (!c.report) expect(en).toContain('assumed soil, not for construction');
       else expect(en).toContain('Soil report R-1');
     });

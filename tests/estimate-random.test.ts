@@ -95,14 +95,27 @@ function foundationSteel(i: Inputs) {
   // least 2 piles, and piles left over go to inner columns first. Otherwise the piles are shared out one by one.
   const floorM2 = i.units * unitM2(i);
   const long = Math.sqrt(floorM2 * 1.3);
-  const nx = Math.max(2, Math.ceil(long / 5) + 1); const ny = Math.max(2, Math.ceil(floorM2 / long / 5) + 1);
+  // The engineer's longest span (2026-12-20); 5 m when empty.
+  const span = Number(i.maxColumnSpan) > 0 ? Number(i.maxColumnSpan) : 5;
+  const nx = Math.max(2, Math.ceil(long / span) + 1); const ny = Math.max(2, Math.ceil(floorM2 / long / span) + 1);
   const shares: number[] = [];
   for (let x = 0; x < nx; x += 1) for (let y = 0; y < ny; y += 1) shares.push((x === 0 || x === nx - 1 ? 1 : 2) * (y === 0 || y === ny - 1 ? 1 : 2));
   let under: number[] = [];
   if (shares.length === i.columnCount && i.pileCount >= 2 * shares.length) {
+    // Since the third round (2026-12-18) a group of n piles carries n × its Converse-Labarre efficiency (3 widths
+    // apart, piles in a square-ish grid), all of it, as no clay share is given (all the friction taken as clay). The
+    // piles a column needs are the fewest that carry its parts; the load for one part is raised step by step.
+    const efficiency = (n: number) => {
+      if (n <= 1) return 1;
+      const cols = Math.ceil(Math.sqrt(n)); const rows = Math.ceil(n / cols);
+      const theta = Math.atan(1 / 3) * 180 / Math.PI;
+      return 1 - theta * ((cols - 1) * rows + (rows - 1) * cols) / (90 * rows * cols);
+    };
+    const pilesFor = (need: number) => { let n = Math.max(1, Math.ceil(need - 1e-9)); while (n * efficiency(n) < need - 1e-9) n += 1; return n; };
+    const loads = [...new Set(Array.from({ length: i.pileCount }, (_, m) => (m + 1) * efficiency(m + 1)).flatMap((k) => [k, k / 2, k / 4]))].sort((a, b) => a - b);
     let best = shares.map(() => 2);
-    for (let m = 1; m <= 4 * i.pileCount; m += 1) {
-      const tryIt = shares.map((w) => Math.max(2, Math.ceil((m / 4) * w - 1e-9)));
+    for (const r of loads) {
+      const tryIt = shares.map((w) => Math.max(2, pilesFor(r * w)));
       if (tryIt.reduce((a, b) => a + b, 0) > i.pileCount) break;
       best = tryIt;
     }
@@ -252,12 +265,13 @@ function cheaperOf<T extends { m3: number; kg: number }>(c: T | null, r: T | nul
   return c.m3 + c.kg / 100 <= r.m3 + r.kg / 100 ? c : r;
 }
 
-/** The column grid of the preliminary design, worked out on its own: rows of columns about 5 m apart. */
+/** The column grid of the preliminary design, worked out on its own: rows of columns at most maxColumnSpan (5 m) apart. */
 function grid(i: Inputs) {
   const floorM2 = i.units * unitM2(i);
   const long = Math.sqrt(floorM2 * 1.3);
   const short = floorM2 / long;
-  const nx = Math.max(2, Math.ceil(long / 5) + 1); const ny = Math.max(2, Math.ceil(short / 5) + 1);
+  const span = Number(i.maxColumnSpan) > 0 ? Number(i.maxColumnSpan) : 5; // the engineer's longest span (2026-12-20)
+  const nx = Math.max(2, Math.ceil(long / span) + 1); const ny = Math.max(2, Math.ceil(short / span) + 1);
   return { floorM2, long, short, nx, ny };
 }
 
@@ -302,7 +316,9 @@ function separate(given: Inputs) {
   // Step 6: load-bearing brick walls (chosen, or on automatic up to 2 floors and 400 sq ft with no foundation type
   // chosen) have no columns, beams, caps or piles; a brick strip footing under the walls and an RCC band on them.
   const lb = given.structure === 'loadBearing'
-    || (given.structure !== 'frame' && (given.foundationType ?? 'auto') === 'auto' && given.floors <= 2 && given.units * given.unitArea <= 400);
+    || (given.structure !== 'frame' && (given.foundationType ?? 'auto') === 'auto' && given.floors <= 2 && given.units * given.unitArea <= 400
+      // 2026-12-20, the piling switch: "yes" on 2 floors makes a small job a frame on piles.
+      && !(given.floors === 2 && given.withPiling === 'yes'));
   const i: Inputs = lb ? { ...given, columnCount: 0, beamLength: 0, capConcrete: 0, pileCount: 0, wallUnderBeam: null } : given;
   let bandM3 = 0; let bandLen = 0; let stripLen = 0; let stripSolid = 0;
   let concrete = 0; let columnConcrete = 0; let wall = 0; let plaster = 0; let area = 0; let openings = 0; let beamKgAll = 0; let slabKg = 0;
@@ -367,6 +383,21 @@ function separate(given: Inputs) {
   const finishes = i.withFinishes !== false; const water = i.withWater !== false;
   const stairsHere = i.withStair === 'yes' || (i.withStair !== 'no' && i.floors >= 2);
   const flightsBelow = (floor: number) => (floor > 0 && stairsHere ? 1 : 0) + (floor === i.floors - 1 && i.withRoofStair === true ? 1 : 0);
+  // A high-rise building (over 33 m, since 2026-12-18): concrete core walls 250 mm thick up to 60 m, 300 mm up to
+  // 90 m, 350 mm above, round every lift and every stair; at least two lifts; the fire system always in. Lifts: one for
+  // every 40 homes and every 7,500 m² of floor.
+  const tall = i.floors * i.columnHeight > 33 + 1e-9;
+  // The engineer may enter the wall thickness and which shafts are concrete (2026-12-20); empty keeps the rule above.
+  const coreT = Number(i.coreWallMm) > 0 ? Number(i.coreWallMm) / 1000
+    : !tall ? 0.2 : i.floors * i.columnHeight <= 60 + 1e-9 ? 0.25 : i.floors * i.columnHeight <= 90 + 1e-9 ? 0.3 : 0.35;
+  const lifts = hasLift ? Math.max(1, Math.ceil(homes / 40 - 1e-9), Math.ceil(i.floors * i.units * unitM2(i) / 7500 - 1e-9), tall ? 2 : 1) : 0;
+  // One shared core (2026-12-20): the lifts in one bank share the walls between them; each stair (at most two) shares
+  // one lift-side wall with the bank. The core's walls stand where inner brick walls would be.
+  const coreStairs = i.coreStairWalls === 'yes' || (i.coreStairWalls !== 'no' && tall) ? i.stairCount : 0;
+  const coreLifts = i.coreLiftWalls === 'no' ? 0 : lifts;
+  const liftRun = coreLifts > 0 ? lifts * 2 * (2.1 + coreT + 2.4 + coreT) - (lifts - 1) * (2.4 + coreT) - lifts * 1.1 : 0;
+  const stairRun = coreStairs * (2 * (2.5 + coreT + going + 2.4 + coreT) - 1.1);
+  const coreRun = liftRun + stairRun - (coreLifts > 0 ? Math.min(coreStairs, 2) * (2.4 + coreT) : 0);
   for (let floor = 0; floor < i.floors; floor += 1) {
     const [cw, cd] = sides(i, floor);
     const size = i.units * unitM2(i);
@@ -380,8 +411,8 @@ function separate(given: Inputs) {
     if (drop > 0) concrete += i.beamLength * i.beamWidth * drop;
     concrete += oneStair * i.stairCount * flightsBelow(floor);
     stairs += oneStair * i.stairCount * flightsBelow(floor);
-    if (hasLift) {
-      const liftFloor = (2 * (2.3 + 2.6) - 1.1) * 0.2 * (i.columnHeight + 1.5 / i.floors);
+    if (coreRun > 0) {
+      const liftFloor = coreRun * coreT * i.columnHeight + liftRun * coreT * 1.5 / i.floors;
       concrete += liftFloor;
       lift += liftFloor;
     }
@@ -391,8 +422,10 @@ function separate(given: Inputs) {
     const height = i.wallHeight > clear ? clear : i.wallHeight;
     const flatsHere = floor === 0 ? groundFlats : i.units;
     const parkingHere = floor === 0 && use === 'parking';
-    const wallsHere = parkingHere ? 20 : flatsHere === i.units ? walls
+    const allWallsHere = parkingHere ? 20 : flatsHere === i.units ? walls
       : i.autoWall ? roomWalls(flatsHere) : i.wallLength * (perimeter + roomWalls(flatsHere)) / (perimeter + roomWalls(i.units));
+    const outerHere = parkingHere ? 0 : Math.min(outerWallM, allWallsHere);
+    const wallsHere = allWallsHere - Math.min(coreRun, allWallsHere - outerHere);
     const face = wallsHere * height;
     // Doors and windows: the value entered, or the owner's sizes for each room (main 1.89, living 4.5, bedroom 1.68 + 1.8,
     // washroom 1.47 + 0.36, kitchen 1.68 + 1.08, balcony 1.89).
@@ -409,7 +442,6 @@ function separate(given: Inputs) {
     // Step 5: the outer walls (at most all the walls; none on a parking floor) at the outer thickness, the rest at the
     // inner one. Windows, ventilators and balcony doors are in the outer walls (or, with the architect's total, a share
     // by length); what does not fit in one wall goes in the other.
-    const outerHere = parkingHere ? 0 : Math.min(outerWallM, wallsHere);
     const innerHere = wallsHere - outerHere;
     const outerT = i.outerWallThickness ?? i.wallThickness;
     const outerWish = parkingHere || wallsHere <= 0 ? 0
@@ -440,7 +472,7 @@ function separate(given: Inputs) {
   const groundKg = lb ? 0 : footprint * (2 / 0.2) * (100 / 162) * 1.1;
   const frameKg = beamKgAll + beamKg(i, gbW, gbD, gbL, true) + slabKg + groundKg + stairs * 80 + lift * 100 + bandLen * 4.3;
   plaster += 2 * perimeter; // the parapet, both faces
-  forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / 0.2 : 0) + 2 * gbD * gbL + 2 * 0.15 * bandLen;
+  forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / coreT : 0) + 2 * gbD * gbL + 2 * 0.15 * bandLen;
   // Piles and caps use the bar list; footings without one use the steel per m³.
   const found = foundationSteel(i);
   const feet = footings(i);
@@ -535,7 +567,6 @@ function separate(given: Inputs) {
   // Work priced as finished work.
   const flats = homes;
   const people = flats * 5;
-  const lifts = hasLift ? (flats > 40 ? 2 : 1) : 0;
   // The land is entered in katha (720 sq ft), sq ft or decimal (435.6 sq ft).
   const side = i.plotKatha ? Math.sqrt(i.plotKatha * ({ katha: 720, sqft: 1, decimal: 435.6 } as Record<string, number>)[i.landUnit]) * 0.3048 : 0;
   const pileRaft = !feet && found?.raft && i.capConcrete > 0 ? found.raft : null;
@@ -564,7 +595,7 @@ function separate(given: Inputs) {
     + pileSite
     + (on('withCarting') ? dug * i.rateCarting : 0)
     + (i.withSubstation === 'yes' || (i.withSubstation !== 'no' && i.floors >= 6) ? i.rateSubstation : 0)
-    + (i.withFire === 'yes' || (i.withFire !== 'no' && i.floors >= 6) ? area / (0.3048 * 0.3048) * i.rateFire : 0)
+    + (tall || i.withFire === 'yes' || (i.withFire !== 'no' && i.floors >= 6) ? area / (0.3048 * 0.3048) * i.rateFire : 0)
     + (on('withFees') ? i.feesAmount : 0);
   // The contingency on the piles: a share of everything the piles cost, as its own line of work.
   const pileCost = pileParts * (payPilesTwice ? 1 : 1 + i.labourPct / 100) + piling + pileSite;

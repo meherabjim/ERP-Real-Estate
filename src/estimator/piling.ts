@@ -139,6 +139,12 @@ export function pileRoom(i: Inputs, D = Number(i.pileDia) || 0): number {
 /** Columns about 5 m apart both ways, on a footprint about 1.3 times as long as it is wide. Assumed [VERIFY]. */
 export const GRID = { span: 5, aspect: 1.3, minPiles: 2 };
 const SQFT = 0.09290304;
+/**
+ * The longest span the column grid allows, m: the engineer's maxColumnSpan, or GRID.span (5 m) when empty
+ * (2026-12-20). The grid puts as many column lines as it takes to keep every span at or under it (ceil)
+ * [VERIFY with the engineer].
+ */
+export const spanOf = (i: Inputs) => (Number(i.maxColumnSpan) > 0 ? Number(i.maxColumnSpan) : GRID.span);
 
 /**
  * The outside area of one flat, sq ft. For one room (buildingType 'room') the area typed is the room's inside, so the
@@ -160,8 +166,9 @@ export function columnGrid(i: Inputs) {
   const footprintM2 = i.units * builtArea(i) * SQFT;
   const lengthM = Math.sqrt(footprintM2 * GRID.aspect);
   const widthM = footprintM2 / lengthM;
-  const columnsX = Math.max(2, Math.ceil(lengthM / GRID.span) + 1);
-  const columnsY = Math.max(2, Math.ceil(widthM / GRID.span) + 1);
+  const span = spanOf(i);
+  const columnsX = Math.max(2, Math.ceil(lengthM / span) + 1);
+  const columnsY = Math.max(2, Math.ceil(widthM / span) + 1);
   return {
     footprintM2, lengthM, widthM, columnsX, columnsY, columns: columnsX * columnsY,
     corners: 4, edges: 2 * (columnsX - 2) + 2 * (columnsY - 2), inner: (columnsX - 2) * (columnsY - 2),
@@ -223,6 +230,28 @@ export const pilesPerColumn = (r: number, clayShare = 1) => {
  * count, this gives exactly the design's caps. Null when the columns are not the design's grid, or there are fewer
  * than 2 piles a column: then the piles are shared evenly.
  */
+/**
+ * The piles under a corner, an edge and an inner column for `total` piles on the grid `g`: the largest of the loads
+ * where a column gets one more pile (k piles carry k × groupFactor(k), for a corner's 1 part, an edge's 2 and an inner
+ * column's 4) whose piles still add up to at most `total`. The piles needed never go down as the load goes up, so it
+ * is found by halving within each of the three (2026-12-20: trying every load in turn, three for every pile, made a
+ * tower's estimate many times slower; the answer is the same).
+ */
+export function columnPiles(total: number, share: number, g: { corners: number; edges: number; inner: number }) {
+  const sum = (c: ReturnType<typeof pilesPerColumn>) => g.corners * c.corner + g.edges * c.edge + g.inner * c.inner;
+  const load = (m: number, part: number) => (m * groupFactor(m, share)) / part;
+  let top = -1;
+  for (const part of [1, 2, 4]) {
+    let lo = 1; let hi = total;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (sum(pilesPerColumn(load(mid, part), share)) > total) hi = mid - 1;
+      else { top = Math.max(top, load(mid, part)); lo = mid + 1; }
+    }
+  }
+  return top >= 0 ? pilesPerColumn(top, share) : pilesPerColumn(0, share);
+}
+
 export function pileGroups(i: Inputs): CapGroup[] | null {
   const g = columnGrid(i);
   const all = i.pileCount as number;
@@ -232,14 +261,7 @@ export function pileGroups(i: Inputs): CapGroup[] | null {
   const total = all - quake;
   const sum = (c: ReturnType<typeof pilesPerColumn>) => g.corners * c.corner + g.edges * c.edge + g.inner * c.inner;
   const share = clayShareOf(i);
-  let best = pilesPerColumn(0, share);
-  // The loads (in single piles for one part) where a column gets one more pile: k piles carry k × groupFactor(k).
-  const steps = [...new Set(Array.from({ length: total }, (_, m) => { const k = (m + 1) * groupFactor(m + 1, share); return [k, k / 2, k / 4]; }).flat())].sort((a, b) => a - b);
-  for (const r of steps) {
-    const c = pilesPerColumn(r, share);
-    if (sum(c) > total) break;
-    best = c;
-  }
+  const best = columnPiles(total, share, g);
   // Piles left over go to the inner columns first, then the edges, then the corners.
   let left = total - sum(best);
   const each: { kind: CapGroup['kind']; piles: number }[] = [];

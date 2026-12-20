@@ -58,6 +58,7 @@ export const TABLES: Record<string, Name> = {
   project_members: ['প্রকল্পের সদস্য', 'Project members'],
   projects: ['প্রকল্প', 'Projects'],
   rates: ['মালামালের দর', 'Material rates'],
+  rate_versions: ['দরের পুরোনো মান', 'Rate history'],
   role_defaults: ['ভূমিকার অনুমতি', 'Role permissions'],
   site_visits: ['সাইট পরিদর্শন', 'Site visits'],
   workflow_stages: ['আবেদনের ধাপ', 'Application stages'],
@@ -197,6 +198,7 @@ export const COLUMNS: Record<string, Name> = {
   // Older log entries can still use these two names.
   source: ['উৎস', 'Source'], unit: ['একক', 'Unit'],
   source_bn: ['উৎস (বাংলা)', 'Source (Bangla)'], source_en: ['উৎস (ইংরেজি)', 'Source (English)'],
+  set_by: ['যিনি বসিয়েছেন', 'Set by'], set_by_name: ['যিনি বসিয়েছেন (নাম)', 'Set by (name)'], set_at: ['বসানোর সময়', 'Set at'],
   stage: ['ধাপ', 'Stage'], stage_since: ['এই ধাপে এসেছে', 'At this stage since'], status: ['অবস্থা', 'Status'],
   status_reason: ['ফেরত বা প্রত্যাখ্যানের কারণ', 'Reason for return or rejection'], subject: ['যাঁর তথ্য', 'Whose data'],
   submitted_at: ['জমার সময়', 'Submitted at'], suitable: ['উপযুক্ত', 'Suitable'], title_bn: ['বাংলা শিরোনাম', 'Bangla title'],
@@ -368,6 +370,7 @@ export const VALUES: Record<string, Record<string, Name>> = {
     build_photo: ['কাজের ছবি', 'Work photo'], build_receipt: ['খরচের রসিদ', 'Cost receipt'],
     bill_doc: ['ঠিকাদারের বিলের কাগজ', 'Contractor bill document'], agreement: ['সই করা চুক্তি', 'Signed agreement'], unit_photo: ['ফ্ল্যাট বা দোকানের ছবি', 'Flat or shop photo'],
   },
+  'rate_versions.kind': { rate: ['মালামালের দর', 'Material rate'], input: ['এস্টিমেটের ডিফল্ট দর', 'Estimate default rate'] },
   'estimator_inputs.kind': {
     number: ['সংখ্যা', 'Number'], integer: ['পূর্ণ সংখ্যা', 'Whole number'], choice: ['তালিকা থেকে বাছাই', 'Choose from a list'],
     yes_no: ['হ্যাঁ বা না', 'Yes or no'], text: ['লেখা', 'Text'], depths: ['গভীরতার তালিকা', 'List of depths'],

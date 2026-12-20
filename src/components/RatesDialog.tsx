@@ -1,10 +1,12 @@
 /** Lets an admin enter every material price in one place, with its source and date. */
 import { useState } from 'react';
 import { useApp, useData } from '../context/App';
-import { formatNumber, parseNumber, today } from '../lib/format';
+import { formatDate, formatDateTime, formatNumber, parseNumber, today } from '../lib/format';
 import { Dialog, Notice, Ready } from './ui';
 
 interface RateDb { key: string; label_bn: string; label_en: string; unit_bn: string; unit_en: string; value: number; status: string; source_bn: string; source_en: string; price_date: string | null; active: boolean }
+/** One saved value of a rate (rate_versions, kept on every change since 2026-12-20). */
+interface RateVersion { id: number; key: string; value: number; price_date: string | null; set_by_name: string; set_at: string }
 interface Edit { value: string; source: string; date: string; checked: boolean }
 
 export default function RatesDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => Promise<void> }) {
@@ -26,6 +28,8 @@ function RatesForm({ rates, onClose, onSaved }: { rates: RateDb[]; onClose: () =
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const of = (r: RateDb) => edits[r.key] ?? start(r);
+  // Every earlier value of every rate, newest first (the owner's order of 2026-12-20).
+  const versions = useData('rate-versions', (b) => b.select<RateVersion>('rate_versions', { eq: { kind: 'rate' }, order: 'set_at', desc: true })).data ?? [];
   const set = (r: RateDb, patch: Partial<Edit>) => setEdits((old) => {
     const now = old[r.key] ?? start(r);
     const next = { ...now, ...patch };
@@ -92,6 +96,7 @@ function RatesForm({ rates, onClose, onSaved }: { rates: RateDb[]; onClose: () =
                 <input type="checkbox" className="size-5 shrink-0 accent-accent" checked={e.checked} onChange={(x) => set(r, { checked: x.target.checked })} />
                 {tr('লিখিত দরের সাথে মিলিয়ে দেখেছি', 'I checked this against a written price')}
               </label>
+              <RateHistory rows={versions.filter((v) => v.key === r.key)} />
             </li>
           );
         })}
@@ -102,5 +107,32 @@ function RatesForm({ rates, onClose, onSaved }: { rates: RateDb[]; onClose: () =
         <button type="submit" className="btn btn-primary" disabled={busy}>{tr('সেভ করে এখানে বসান', 'Save and use here')}</button>
       </div>
     </form>
+  );
+}
+
+/** The earlier values of one rate: value, price date, who set it and when. */
+function RateHistory({ rows }: { rows: RateVersion[] }) {
+  const { tr } = useApp();
+  return (
+    <details className="text-sm sm:col-span-2" data-rate-history>
+      <summary className="cursor-pointer text-accent">{tr(`দরের ইতিহাস (${rows.length}টি)`, `Price history (${rows.length})`)}</summary>
+      {rows.length === 0 ? <p className="mt-1 text-muted">{tr('এখনো কোনো পরিবর্তন নেই।', 'No changes yet.')}</p> : (
+        <div className="mt-1 overflow-x-auto">
+          <table className="table">
+            <thead><tr><th className="num">{tr('দর', 'Rate')}</th><th>{tr('দরের তারিখ', 'Price date')}</th><th>{tr('কে বসিয়েছেন', 'Set by')}</th><th>{tr('কখন', 'When')}</th></tr></thead>
+            <tbody>
+              {rows.map((v) => (
+                <tr key={v.id}>
+                  <td className="num">{formatNumber(Number(v.value))}</td>
+                  <td>{v.price_date ? formatDate(v.price_date) : tr('দেওয়া হয়নি', 'Not given')}</td>
+                  <td>{v.set_by_name === 'system' ? tr('অ্যাপের শুরুর দর', 'The app’s starting rate') : v.set_by_name}</td>
+                  <td>{formatDateTime(v.set_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
   );
 }

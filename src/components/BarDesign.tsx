@@ -110,7 +110,7 @@ function rows(r: Result): Row[] {
   }
   if (r.volumes.concrete.liftWall > 0) {
     const l = FRAME.lift;
-    out.push({ part: ['লিফটের দেয়াল', 'Lift walls'], main: [`${l.mm} মিমি, দুই মুখে, ${mm(l.at)} মিমি পরপর`, `${l.mm} mm on both faces, ${mm(l.at)} mm apart`], rings: [`আড়াআড়ি একই`, 'the same across'], close: dash, middle: dash, cover: 0.025 });
+    out.push({ part: ['লিফট ও কোরের দেয়াল', 'Lift and core walls'], main: [`${l.mm} মিমি, দুই মুখে, ${mm(l.at)} মিমি পরপর`, `${l.mm} mm on both faces, ${mm(l.at)} mm apart`], rings: [`আড়াআড়ি একই`, 'the same across'], close: dash, middle: dash, cover: 0.025 });
   }
   return out;
 }

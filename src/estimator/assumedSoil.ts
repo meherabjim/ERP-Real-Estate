@@ -12,7 +12,10 @@
  * (2.0 only with a passed load test, strict.ts).
  * Each report gives its weakest borehole, as with a report; the lower of the two reports is used. The assumed friction
  * (pileFriction, 6 kPa safe) is only a floor for the soft top layers: no layer's friction is taken below 3 × that
- * before the safety factor of 3 [VERIFY with the engineer]. A pile longer than the readings (30 m) gets no value.
+ * before the safety factor of 3 [VERIFY with the engineer]. Past a borehole's deepest reading (27.4 to 30.5 m, dense
+ * sand of N 38 to 50 in every borehole) its last reading is taken to go on, so piles down to design.ts ASSUMED_LONGEST
+ * get a value by the same method (the owner's order of 2026-12-20) [VERIFY with the engineer: a soil test to that depth].
+ * A real soil report is never extended this way.
  */
 
 /** The SPT readings of every borehole of the two sample reports: depth (m), soil, N (corrected where the report has it). */
@@ -135,6 +138,14 @@ export function clayShareOfHoles(holes: [number, string, number][][], dia: numbe
   return low?.share ?? null;
 }
 
+/** A sample borehole's readings, its last one repeated every 1.524 m (5 ft) down to `length` (above). */
+function goOn(spt: [number, 'sand' | 'clay' | 'silt', number][], length: number): [number, 'sand' | 'clay' | 'silt', number][] {
+  const out = [...spt];
+  const last = spt[spt.length - 1];
+  for (let d = last[0] + 1.524; out[out.length - 1][0] < length - 0.05; d += 1.524) out.push([Math.round(d * 1000) / 1000, last[1], last[2]]);
+  return out;
+}
+
 /**
  * The assumed allowable load of one bored pile, kN: each sample report's weakest borehole, then the lower report.
  * `frictionKpa` is the assumed safe friction (pileFriction), used as a floor for the soft layers. Null when a report's
@@ -145,9 +156,10 @@ export function assumedCapacityKn(dia: number, length: number, frictionKpa: numb
   for (const r of SAMPLE_PROFILES) {
     for (const h of r.holes) {
       const floor = Math.max(0, frictionKpa) * FS;
-      const both = sptBoth(h.spt, dia, length, floor);
+      const spt = goOn(h.spt, length);
+      const both = sptBoth(spt, dia, length, floor);
       if (both === null) return null;
-      if (!low || both.design < low.kn) low = { kn: both.design, report: r.name, borehole: h.code, clayShare: claySharePart(h.spt, dia, length, floor) ?? 1, usual: both.usual, bnbc: both.bnbc };
+      if (!low || both.design < low.kn) low = { kn: both.design, report: r.name, borehole: h.code, clayShare: claySharePart(spt, dia, length, floor) ?? 1, usual: both.usual, bnbc: both.bnbc };
     }
   }
   const cut = (x: number) => Math.trunc(x * 10) / 10;

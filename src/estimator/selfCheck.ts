@@ -14,6 +14,8 @@
 import { formatNumber } from '../lib/format';
 import { outerWall, type Inputs, type Result } from './calc';
 import { earthquakeCheck } from './design';
+import { FRAME } from './bars';
+import { isHighRise } from './highRise';
 import { pileRoom } from './piling';
 import { isOn } from './works';
 
@@ -43,6 +45,9 @@ export const USUAL = (piles: boolean, outerWall = 0.127) => ({
  * without more piles [VERIFY with the engineer].
  */
 export const QUAKE_HIGH = 0.1;
+
+/** Steel per sq ft above which a high-rise building's estimate is marked for the engineer (2026-12-20) [VERIFY with the engineer]. */
+export const CORE_STEEL_VERIFY = 7;
 
 /** Above this share of the cost, the piles are looked at again. */
 export const PILE_SHARE_HIGH = 0.3;
@@ -131,8 +136,15 @@ export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
       `${share}% of it is in the piles. Without the piles it is ${fmt(rest, digits)} ${unit[1]} per sq ft${inRange ? ', which is usual. It is high because of the many piles; see the piles below.' : '; check the structure with the engineer too.'}`,
     ];
   };
+  // A high-rise building's concrete core (highRise.ts) on a small floor: flagged for the engineer above
+  // CORE_STEEL_VERIFY (the owner's order of 2026-12-20).
+  const coreKg = (r.volumes.concrete.liftWall * FRAME.lift.steelPerM3 * ratio('steel')) / sqft;
+  const coreHeavy: [string, string] | undefined = isHighRise(i) && per.steel > CORE_STEEL_VERIFY ? [
+    `উঁচু ভবন (৩৩ মিটারের বেশি): প্রতি বর্গফুটে ${fmt(CORE_STEEL_VERIFY, 0)} কেজির বেশি রড, তার ${fmt(coreKg, 2)} কেজি লিফট ও সিঁড়ির কংক্রিট কোরে। ছোট মেঝেতে কোরের ভাগ বেশি পড়ে। প্রকৌশলীর সাথে যাচাই করুন: কোর, কলাম ও ভিতের মাপ।`,
+    `A high-rise building (over 33 m): more than ${fmt(CORE_STEEL_VERIFY, 0)} kg of steel per sq ft, ${fmt(coreKg, 2)} kg of it in the concrete core round the lifts and stairs. On a small floor the core is a large share. [VERIFY with the engineer]: the core, columns and foundation sizes.`,
+  ] : undefined;
   add('steel', ['প্রতি বর্গফুটে রড', 'Steel per sq ft'], ['কেজি', 'kg'], 2, {
-    high: floors <= 2 ? small : pileHeavy(pileSteel, q.total.steel, ...USUAL(false).steel, ['কেজি', 'kg'], 2) ?? ['কলাম, বিম বা ভিত বেশি ভারী হতে পারে। জমির তুলনায় সরু উঁচু ভবনেও রড বেশি লাগে। কাঠামোর নকশা প্রকৌশলীর সাথে মিলিয়ে নিন।', 'The columns, beams or foundation may be heavy. A slender, tall building on small land also needs more steel. Check the structure with the engineer.'],
+    high: coreHeavy ?? (floors <= 2 ? small : pileHeavy(pileSteel, q.total.steel, ...USUAL(false).steel, ['কেজি', 'kg'], 2) ?? ['কলাম, বিম বা ভিত বেশি ভারী হতে পারে। জমির তুলনায় সরু উঁচু ভবনেও রড বেশি লাগে। কাঠামোর নকশা প্রকৌশলীর সাথে মিলিয়ে নিন।', 'The columns, beams or foundation may be heavy. A slender, tall building on small land also needs more steel. Check the structure with the engineer.']),
     low: noFoundation ? missing : ['রড স্বাভাবিকের চেয়ে কম। কলাম ও বিমের রড, আর ছাদের পুরুত্ব ঠিক আছে কি না দেখুন।', 'Less steel than usual. Check the column and beam bars and the slab thickness.'],
   });
   add('cement', ['প্রতি বর্গফুটে সিমেন্ট', 'Cement per sq ft'], ['ব্যাগ', 'bags'], 2, {

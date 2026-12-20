@@ -2,6 +2,7 @@
 import { formatMoney } from '../lib/format';
 import { calculateEstimate, groundUse, homeCount, MATERIAL_IDS, partEstimate, workingToCalendarDays, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
 import { sourceOf, type FoundationSource } from './design';
+import { shareOut } from './boq';
 import { landText } from './inputs';
 import { SECTIONS, unitName, type InputField, type Text } from './fields';
 import { hasFire, hasGenerator, hasLift, hasSubstation, isOn } from './works';
@@ -22,7 +23,7 @@ export const ELEMENTS: Record<keyof Result['volumes']['concrete'], Text> = {
   pile: t('পাইল', 'Piles'), cap: t('পাইল ক্যাপ বা ফুটিং', 'Pile caps or footings'),
   gradeBeam: t('গ্রেড বিম', 'Grade beams'), groundSlab: t('নিচতলার মেঝের স্ল্যাব', 'Ground-floor slab'),
   column: t('কলাম', 'Columns'), beam: t('বিম', 'Beams'), slab: t('ছাদ (স্ল্যাব)', 'Slabs'),
-  stair: t('সিঁড়ি', 'Stairs'), liftWall: t('লিফটের দেয়াল', 'Lift walls'), band: t('দেয়ালের ওপর আরসিসি ব্যান্ড', 'RCC band on the walls'),
+  stair: t('সিঁড়ি', 'Stairs'), liftWall: t('লিফট ও কোরের দেয়াল', 'Lift and core walls'), band: t('দেয়ালের ওপর আরসিসি ব্যান্ড', 'RCC band on the walls'),
 };
 
 const CFT_PER_M3 = 35.3147;
@@ -175,13 +176,22 @@ export function flatShareText(i: Inputs): [string, string] | null {
   ];
 }
 
+/**
+ * The cost in whole taka, as shown and printed: every part a whole number and the parts adding up to the total. The
+ * total is the exact total rounded, and the parts are shared out to it (boq.ts shareOut, each part rounded down or up,
+ * the largest fractions up), so the payment rows and the total printed agree to the taka (2026-12-20: rounding each
+ * part on its own could leave the total 2 taka from the exact one).
+ */
 export function wholeCost(r: Result): Result['cost'] {
   const c = r.cost;
-  const byMaterial = Object.fromEntries(materialIds.map((id) => [id, Math.round(c.byMaterial[id])])) as typeof c.byMaterial;
+  const exact = [...materialIds.map((id) => c.byMaterial[id]), c.labour, c.pilingWork, ...c.works.rows.map((w) => w.cost)];
+  const sum = exact.reduce((a, x) => a + Math.max(0, x), 0);
+  const whole = exact.every((x) => x >= 0) && Math.abs(sum - c.total) < 0.01 ? shareOut(exact, Math.round(c.total), 1) : exact.map((x) => Math.round(x));
+  const byMaterial = Object.fromEntries(materialIds.map((id, k) => [id, whole[k]])) as typeof c.byMaterial;
   const materials = materialIds.reduce((a, id) => a + byMaterial[id], 0);
-  const labour = Math.round(c.labour);
-  const pilingWork = Math.round(c.pilingWork);
-  const rows = c.works.rows.map((w) => ({ ...w, cost: Math.round(w.cost) }));
+  const labour = whole[materialIds.length];
+  const pilingWork = whole[materialIds.length + 1];
+  const rows = c.works.rows.map((w, k) => ({ ...w, cost: whole[materialIds.length + 2 + k] }));
   const works = { ...c.works, rows, total: rows.reduce((a, w) => a + w.cost, 0) };
   const total = materials + labour + pilingWork + works.total;
   const interior = Math.min(Math.round(c.interior), total);
@@ -236,6 +246,19 @@ export function resultRows(name: string, r: Result, inputs: Inputs, lang: Lang, 
 }
 
 export const wholeMoney = (n: number) => formatMoney(Math.round(n));
+
+/** The site works outside the building itself: the boundary wall and the septic tank (works.ts). */
+export const SITE_WORKS = ['boundary', 'septic'];
+/**
+ * The cost for each sq ft of built-up area of the building alone, without the site works (the owner's order of
+ * 2026-12-20: shown next to the full per sq ft on the page and in the print). Null when there is no built-up area.
+ */
+export function buildingOnlyPerSqft(r: Result): number | null {
+  const sqft = r.volumes.area.sqft;
+  if (!(sqft > 0)) return null;
+  const site = r.cost.works.rows.filter((w) => SITE_WORKS.includes(w.id)).reduce((a, w) => a + w.cost, 0);
+  return (r.cost.total - site) / sqft;
+}
 
 const TEAM_TASKS: Record<TaskId, [string, string]> = {
   piling: ['পাইলিং', 'piling'], concrete: ['কংক্রিট', 'concrete'], brick: ['ইটের গাঁথনি', 'brickwork'], plaster: ['প্লাস্টার', 'plaster'], tile: ['টাইলস', 'tiles'],

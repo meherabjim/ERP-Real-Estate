@@ -488,7 +488,11 @@ is run on the live database. Each step ends with the full test suite and one loc
 
 ## Fifth round: verify, every building gets a foundation, BNBC test values (2026-12-18)
 
-Benchmark floor: 86.18%
+Benchmark floor: 87.20%
+
+(Set on 20 Dec 2026 by the owner's order: the share counts the quantity checks only (steel, cement, bricks, chips),
+429 of 492 = 87.20%; the cost a sq ft is a reported warning (95 of 123 inside). The same state counted with cost was
+85.20%. The floor was 86.83% with cost counted.)
 
 - `npm run verify` (scripts/verify.mjs): typecheck, all vitest tests, the soil PDF test (fails when the PDFs are
   missing), the benchmark (estimate-benchmark writes its share to BENCHMARK_OUT; it must be at least the floor
@@ -508,3 +512,362 @@ Benchmark floor: 86.18%
   - the slim test tower of 14 floors (one 1,200 sq ft flat on 5 katha, the FIELDS defaults) with earthquake piles
     no longer fits any pile on the assumed soil (no foundation, like 15 floors before); without the earthquake piles
     a pile raft fits. The benchmark buildings all have a foundation.
+
+## Final round: sanity grid (2026-12-18)
+
+### Step 0: weak spots expected before any change
+
+- **Tiny (one room, 30 to 150 sq ft, 1 or 2 floors, 1 to 20 katha):**
+  - the area limit is 100 sq ft for every unit, so a 30 or 50 sq ft room cannot even be entered;
+  - fixed items (a door, a window, the boundary wall round a large empty plot, site set-up) dominate, so the cost
+    per sq ft sits far above the normal ranges: tiny rooms need their own ranges;
+  - the boundary wall follows the plot, so 100 sq ft on 20 katha is mostly wall;
+  - load-bearing walls on a strip footing: on 50 kN/m² the strip may not be carried, and it must not turn into piles;
+  - small numbers in divisions (no inner columns, a 1-column grid, a zero-length beam).
+- **Normal (1 to 20 floors, 1 to 4 flats of 600 to 2,000 sq ft, 3 to 10 katha):**
+  - 1-floor buildings are above the ranges (known since step 5);
+  - the foundation kind jumps (footings, combined, raft, piles, pile raft) and the discrete pile counts can make a
+    larger building cheaper than a smaller one;
+  - the earthquake piles switch on and off by height;
+  - a floor bigger than the plot must give the clear "not possible on this land" message.
+- **Very large (20 to 40 floors, 5,000 to 20,000 sq ft a floor, 10 to 50 katha):**
+  - floors are limited to 20, so 21 to 40 floors cannot be entered;
+  - on the assumed soil the piles may not fit at all, leaving no foundation;
+  - column sizes, earthquake forces and the pile search have never been tried this tall; slow pile search;
+  - working days and the timeline may grow without limit;
+  - basements are not supported by the estimator, so none are tried.
+
+### What the sanity step found, and what was fixed (not committed: verify fails on the ranges)
+
+- **Sanity step:** `tests/sanity.test.ts` (runs only with SANITY=1), called by `npm run verify` after the benchmark;
+  8,576 cases (tiny 256, normal 7,680, very large 640), about 70 s. The failures go to a table (SANITY_OUT).
+- **Found and fixed:**
+  - 21 to 40 floors and rooms under 100 sq ft could not be entered: floors go up to 40, the foundation and signed
+    design floors up to 40, and one room may be 25 sq ft (a flat or house still needs 100). New migration
+    `20260101005800_tall_buildings_and_small_rooms.sql` (limits only).
+  - No foundation (111 cases, among them the 14-floor slim tower with earthquake piles): when nothing fits, not even
+    a pile raft, the pile raft closest to fitting is counted (the fewest piles for the room), with its count and the
+    room, marked [VERIFY with the engineer]. No case is left without a foundation.
+  - Cheaper when bigger (33 cases, on 150 and 200 kN/m²): one more floor switched from separate caps to a cheaper
+    pile raft. Now a pile raft cheaper than the separate caps that fit is taken. This also raised the benchmark
+    from 86.18% to 86.83% (534 of 615).
+  - The separate model in estimate-random never had the clay group efficiency of the third round; it agreed only
+    while the pile counts were small. With 40 floors it now has its own copy of the rule.
+- **Ranges of their own (src/estimator/sanityRanges.ts), [VERIFY with a quantity surveyor]:**
+  - tiny rooms: steel 1 to 4 kg, cement 0.35 to 0.8 bag, bricks 20 to 45, cost ৳1,800 to ৳4,500 a sq ft without the
+    boundary wall. Reason: load-bearing brick walls and their stepped footing are most of a small room, with steel only
+    in the bands and the roof; the plan's hand price was about ৳2,333 a sq ft; the wall follows the land, not the room;
+  - very large towers: steel 4 to 6, cement 0.28 to 0.55, bricks 3 to 14 (a large floor has fewer walls for its
+    area; a tall frame has more column and earthquake steel); cost kept at the piled ৳2,400 to ৳3,200.
+- **Still failing (verify stops here; fixing needs a range change, so the run stopped as asked):**
+  - normal buildings: 4,058 of 5,120 cases are outside at least one normal range (steel 3,117 rules, cost 2,340,
+    cement 1,427, bricks 960). The ranges hold only in a band of 2 to 5 floors with 1,200 to 2,400 sq ft floors and
+    6 to 16 floors with 2,400 to 4,000 sq ft. Outside it: small floors (600 to 1,000 sq ft, any height) have much
+    more beam, column, lift and pile steel per sq ft (10 floors of 600 sq ft: 9.6 kg); 1-floor buildings carry the
+    whole foundation on one floor; large floors (4,500 to 6,000 sq ft) come out below the cost range. Checked: no
+    bug, the take-off follows its rules; the thumb-rule ranges are for typical apartment buildings.
+  - very large towers: all 440 are below ৳2,400 a sq ft (about ৳1,500 to ৳2,400). The estimator has no shear walls
+    or core, no basement, and at most 2 lifts, and the fire system and substation are off unless chosen; a real
+    tower costs more a sq ft than a mid-rise building, not less. 12 are just over 6 kg of steel.
+- Approved by the owner on 18 Dec 2026: a pile raft cheaper than separate caps is taken (both need the engineer's design).
+- Approved by the owner on 18 Dec 2026: the closest pile raft when nothing fits, marked [VERIFY with the engineer], rather than none.
+- [DECIDE] For the normal ranges: give small floors, 1-floor buildings and large floors their own ranges, or let
+  the sanity step hold only the band where the thumb rules apply, or rework the take-off. The owner decides.
+- [DECIDE] For towers: add shear walls or a core, more lifts and the fire system, or accept the lower cost.
+
+## Final round, part 2: the owner's decisions of 18 Dec 2026 (STOPPED, not committed)
+
+- Benchmark floor raised to 86.83% (534 of 615, the result after the pile raft rule), as decided.
+- **Defaults (item 4):** the database and the built-in defaults differed only in the bored piling rate (database
+  ৳1,800 since migration 002500, built-in empty). The built-in default is now 1,800 too. The 14-floor slim tower
+  that "did not fit on 5 katha" was not caused by the plot or the defaults: the pile-fallbacks test fixture skips the
+  room fitting the page always does (space.ts fitSpace), so it keeps the form's default 150 m of wall and 200 m of
+  beam a floor, about twice the real 1,200 sq ft floor. Fitted, it fits on 3 to 20 katha alike. The fixture now says
+  so. New sanity rule: a bigger plot never turns "fits" into "does not fit" (passes: no case).
+- **Normal ranges (item 2):** sanityRanges.ts has the typical band (2 to 5 floors of 1,200 to 2,400 sq ft, 6 to 16
+  floors of 2,400 to 4,000 sq ft) checked with the normal ranges, unchanged, and physical bounds for the rest:
+  steel 1.5 to 15 kg, cement 0.2 to 1.2 bags, bricks 3 to 30, cost ৳1,000 to ৳8,000 a sq ft (reasons in the file).
+  - **Correction:** the band does not pass the normal ranges. Before any change in this part, 426 of the band's 1,248
+    cases were outside at least one (cost low 224, steel high 173, cost high 56, cement high 46); my last report's
+    "the ranges only hold for this band" was wrong: in the band 50 to 100% of each cell passed, not all.
+- **Towers (item 3), written:** src/estimator/highRise.ts. A high-rise is over 33 m (BNBC 2020 Part 1). It gets
+  concrete core walls round every lift and stair (250 mm to 60 m, 300 mm to 90 m, 350 mm above), at least 2 lifts
+  (one the fire lift), and the fire system always counted (BNBC 2020 Part 4: sprinklers, wet risers, pumps). Lifts:
+  one for every 40 homes and every 7,500 m² of floor. The random test's separate model follows. Basements are still
+  not in the estimator. New sanity rule: a tower costs no less a sq ft than the same floors at 10 floors.
+  - Result: towers ৳1,708 to ৳2,884 a sq ft (median ৳2,213), no longer always below the mid-rise twin.
+  - **Blocker:** from 12 floors (36 m) every building gets the core: about 0.6 to 1.0 kg more steel a sq ft, more
+    concrete and chips, ৳250 to ৳550 more a sq ft. The benchmark falls from 86.83% to **83.25%** (512 of 615; steel
+    outside 17 → 31, chips 21 → 31), below the 85% test rule and the floor. In the typical band the failures go
+    from 426 to 580 (12 to 16 floors now all fail steel). 600 sq ft floors of 16 to 20 floors reach 15.1 to 15.8 kg
+    of steel, just over the physical bound of 15 (the core is a third of such a floor).
+  - Not yet done, would lower the core's figures a little: lifts and stair in one core sharing walls (about a quarter
+    less wall), and taking the brick walls the core replaces out of the bricks.
+- [DECIDE] Which way out (the owner): the published ranges are for mid-rise buildings without a shear-wall core.
+  Either the core starts higher (for example from 20 floors, or by BNBC's structural system height limits once the
+  engineer sets them), or the typical band and the benchmark ranges are given for buildings with a core, or the
+  core is shown as its own line outside the per-sq-ft check. Each needs the owner's choice; none was made here.
+- Sanity grid run time grew from about 70 s to about 7 minutes (the mid-rise twin of every tower, and the pile raft
+  priced against every cap plan).
+
+## Final round, part 3: the owner's decisions of 20 Dec 2026 (STOPPED, not committed: the benchmark floor)
+
+1. **Core start** kept at BNBC 2020's high-rise height, over 33 m (12 floors at 3 m).
+2. **Double counting fixed** (bars.ts coreM3, calc.ts):
+   - One shared core a floor: the lifts side by side in one bank, the wall between two lifts counted once; in a
+     high-rise building a stair shaft against each end of the bank (at most two), their common wall counted once.
+     Lengths on the wall's centre line, one door a lift and a stair; the lift pit shared over the floors as before.
+   - The core's wall length is taken out of the inner brick walls of every floor (at most all of them), so its
+     bricks, mortar, plaster and paint are no longer counted twice. This applies to the 200 mm lift walls of
+     mid-rise buildings too: they stood where brick walls were counted.
+   - Benchmark: 83.25% → **85.20%** (524 of 615; outside: steel 29, cement 9, chips 25, cost 28). Against the
+     86.83% state (before the high-rise work), 30 checks changed:
+
+| Building (floors, flats × sq ft, ground) | Floor sq ft | Check | Range | Before | Now | Result | Off by |
+|---|---|---|---|---|---|---|---|
+| 7, 1×1200, parking | 1,200 | cement | 0.35–0.55 | 0.58 | 0.51 | now passes | |
+| 7, 1×1200, parking | 1,200 | cost | 2,400–3,200 | 3,323 | 3,190 | now passes | |
+| 8, 1×1200, parking | 1,200 | cement | 0.35–0.55 | 0.57 | 0.54 | now passes | |
+| 8, 1×1200, parking | 1,200 | cost | 2,400–3,200 | 3,220 | 3,157 | now passes | |
+| 8, 2×1500, parking | 3,000 | cost | 2,400–3,200 | inside | 2,379 | now fails | −0.9% |
+| 10, 1×1200, flats | 1,200 | cost | 2,400–3,200 | 3,215 | 3,158 | now passes | |
+| 10, 1×1200, parking | 1,200 | cement | 0.35–0.55 | 0.56 | 0.54 | now passes | |
+| 10, 1×2500, parking | 2,500 | cost | 2,400–3,200 | inside | 2,386 | now fails | −0.6% |
+| 12, 1×1200, flats | 1,200 | cost | 2,400–3,200 | inside | 3,867 | now fails | +20.8% |
+| 12, 1×1200, parking | 1,200 | cost | 2,400–3,200 | inside | 3,807 | now fails | +19.0% |
+| 12, 1×2500, flats | 2,500 | chips | 0.8–1.6 | inside | 1.64 | now fails | +2.5% |
+| 12, 1×2500, flats | 2,500 | steel | 4.0–5.5 | inside | 6.16 | now fails | +12.0% |
+| 12, 1×2500, parking | 2,500 | chips | 0.8–1.6 | inside | 1.64 | now fails | +2.5% |
+| 12, 1×2500, parking | 2,500 | steel | 4.0–5.5 | inside | 6.14 | now fails | +11.6% |
+| 12, 2×1500, flats | 3,000 | steel | 4.0–5.5 | inside | 5.83 | now fails | +6.0% |
+| 12, 2×1500, parking | 3,000 | steel | 4.0–5.5 | inside | 5.80 | now fails | +5.5% |
+| 12, 3×1250, flats | 3,750 | steel | 4.0–5.5 | inside | 5.63 | now fails | +2.4% |
+| 12, 3×1250, parking | 3,750 | steel | 4.0–5.5 | inside | 5.55 | now fails | +0.9% |
+| 12, 4×1100, parking | 4,400 | cost | 2,400–3,200 | 2,368 | 2,557 | now passes | |
+| 15, 1×2500, flats | 2,500 | chips | 0.8–1.6 | inside | 1.64 | now fails | +2.5% |
+| 15, 1×2500, flats | 2,500 | steel | 4.0–5.5 | inside | 6.31 | now fails | +14.7% |
+| 15, 1×2500, parking | 2,500 | chips | 0.8–1.6 | inside | 1.64 | now fails | +2.5% |
+| 15, 1×2500, parking | 2,500 | cost | 2,400–3,200 | 2,389 | 2,746 | now passes | |
+| 15, 1×2500, parking | 2,500 | steel | 4.0–5.5 | inside | 6.30 | now fails | +14.5% |
+| 15, 2×1500, flats | 3,000 | steel | 4.0–5.5 | inside | 5.89 | now fails | +7.1% |
+| 15, 2×1500, parking | 3,000 | cost | 2,400–3,200 | 2,385 | 2,688 | now passes | |
+| 15, 2×1500, parking | 3,000 | steel | 4.0–5.5 | inside | 5.84 | now fails | +6.2% |
+| 15, 3×1250, flats | 3,750 | steel | 4.0–5.5 | inside | 5.72 | now fails | +4.0% |
+| 15, 3×1250, parking | 3,750 | steel | 4.0–5.5 | inside | 5.69 | now fails | +3.5% |
+| 15, 4×1100, parking | 4,400 | cost | 2,400–3,200 | 2,354 | 2,546 | now passes | |
+
+   - Reading: 10 checks now pass, 20 now fail. Every new failure from 12 floors is the core: steel 1 to 15% over
+     5.5 kg (worst on the 2,500 sq ft floors of one flat), and the 12-floor 1×1200 cost 19 to 21% over. The two
+     mid-rise "now fails" (8F 2×1500 and 10F 1×2500 with parking, cost 0.6 to 0.9% under ৳2,400) come from the
+     brick walls the lift walls replace.
+3. **Separate core ranges (option 2): not added.** The rule was "if the benchmark is still below 85%"; it is 85.20%.
+   The benchmark floor in this file is still 86.83%, so verify fails at the benchmark step. Not lowered.
+4. **Typical band rebuilt from data** (sanityRanges.ts TYPICAL_BAND): the sanity grid's normal buildings (8 to 48
+   cases a cell: soils, katha, earthquake on/off, flats a floor), share passing the normal ranges (steel, cement,
+   bricks, cost). Band = cells at 95% or more: all 8 such cells pass at 100%.
+
+| floors \ sq ft a floor | 600 | 1,000 | 1,200 | 1,500 | 1,800 | 2,000 | 2,400 | 3,000 | 4,000 | 4,500 | 6,000 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 38 | 38 | 75 | 75 |
+| 2 | 0 | 0 | 0 | 75 | 67 | 88 | 75 | **100** | 88 | **100** | 38 |
+| 3 | 0 | 0 | 67 | 75 | 75 | 75 | **100** | 75 | 62 | 25 | 25 |
+| 4 | 0 | 0 | 75 | 75 | 75 | 54 | **100** | 25 | 25 | 0 | 0 |
+| 5 | 0 | 0 | 50 | 75 | 88 | 81 | **100** | 41 | 12 | 25 | 0 |
+| 6 | 0 | 0 | 0 | 0 | 0 | 0 | **100** | **100** | 50 | 0 | 0 |
+| 7 | 0 | 0 | 0 | 0 | 0 | 0 | 50 | **100** | 50 | 0 | 0 |
+| 8 | 0 | 0 | 0 | 0 | 0 | 6 | 75 | 75 | 50 | 0 | 0 |
+| 9 | 0 | 0 | 0 | 0 | 25 | 31 | 88 | 69 | 50 | 0 | 0 |
+| 10 | 0 | 0 | 0 | 0 | 0 | 19 | 75 | 50 | 38 | 0 | 0 |
+| 11 | 0 | 0 | 0 | 0 | 25 | 25 | 25 | 56 | 50 | 0 | 0 |
+| 12 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 69 | 75 | 0 |
+| 13 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 56 | 38 | 0 |
+| 14 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 44 | 50 | 0 |
+| 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 6 | 31 | 38 | 0 |
+| 16 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 25 | 50 | 0 |
+| 17 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 19 | 38 | 0 |
+| 18 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 38 | 0 |
+| 19 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 6 | 12 | 0 |
+| 20 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+   - Band: 2 floors of 3,000 and 4,500 sq ft; 3 to 6 floors of 2,400; 6 and 7 floors of 3,000. With it, every
+     normal building passes (the band at 100%, the rest inside the physical bounds).
+5. **Larger and longer piles** (design.ts LARGE_PILES, ASSUMED_LONGEST; assumedSoil.ts):
+   - Stage 3 after the usual sizes, 762 mm and the longer ones: 900, 1,000 and 1,200 mm at every length. The 600
+     and 750 mm asked for are the 610 and 762 mm (24 and 30 inch) piles already tried.
+   - Lengths past 27.4 m in 10 ft steps to 36.6 m. Past a sample borehole's deepest reading its last reading (dense
+     sand, N 38 to 50) is taken to go on; the same SPT method then gives the value. [DECIDE] 36.6 m (120 ft) as the
+     longest; [VERIFY with the engineer]. A real soil report is never extended.
+   - The spacing check (3 widths apart) was already in: piling.ts pileRoom, and a count that does not fit is passed
+     over whenever any size fits. [DECIDE] When no size of any width or length fits (only the 40-floor tower here),
+     the closest pile raft is still counted and marked [VERIFY with the engineer], as decided on 18 Dec ("never no
+     foundation"), rather than leaving the foundation out.
+   - Why the towers get thin piles: at 3 widths apart a pile's room grows with the square of its width, but its
+     load (mostly skin friction in sand here) grows about with the width. So thin, long piles carry the most per
+     m² of footprint. At 36.6 m under the 10,000 sq ft floor (piles needed / room): 30 floors 406 mm 571/638
+     (fits), 508 mm 444/414, 1,200 mm 159/80; 40 floors 406 mm 833/638, 762 mm 368/192, 1,200 mm 207/80. Nothing
+     fits 40 floors on that floor plate; it needs the engineer (closer piles, deeper piles, barrettes or a larger
+     footprint).
+   - New foundations (no soil report, 100 kN/m², 23 katha): 20 floors 421 × 457 mm × 24.4 m pile raft (room 520);
+     30 floors 571 × 406 mm × 36.6 m pile raft (room 638, fits; was 800 that did not); 40 floors 833 × 406 mm ×
+     36.6 m, closest, marked (was 1,117 × 27.4 m); 14 floors 1×1200 seismic on 3 katha 51 × 508 mm × 27.4 m pile
+     raft (room 56, fits; was 85 that did not).
+6. **14 floors, 1×1200, seismic, 3 katha:** 8.24 kg steel a sq ft (was 9.44), ৳3,793 a sq ft (was ৳4,156). Steel
+   split a sq ft: core 1.75, frame (beams, columns, stairs) 3.53, slab 1.13, foundation (piles, raft, grade beams)
+   1.83. Lifts: the larger of 1, one for every 40 homes (14 → 1), one for every 7,500 m² of floor (1), and 2 in a
+   high-rise building: 2 lifts, 250 mm core. Above 7 kg, so selfCheck.ts now marks the steel of a high-rise
+   building over CORE_STEEL_VERIFY (7 kg a sq ft) with [VERIFY with the engineer] and the core's share.
+7. **Building-only per sq ft:** the total less the boundary wall and gate and the septic tank (the site works
+   outside the building), over the built area. Shown in the report, not in the app yet.
+8. **Sanity step speed:** profiled with the inspector. 70% of the time was piling.ts pileGroups trying every load
+   where a column gets one more pile, three for every pile (a 1,000-pile tower: 3,000 tries, each a pile count), on
+   every estimate the pile choice makes. Now piling.ts columnPiles halves within each of the three load lists: the
+   same answer (tested against the old loop on 5 clay shares × 5 grids × 200 pile counts). Also: the assumed pile
+   values worked out once for each friction value, the second pass of a pile size reusing the first estimate when
+   nothing changed, and the work rows' notes made only for the three rows that have one. Run time **79 s** (was
+   about 7 minutes) for all 8,576 cases.
+9. Also fixed: the printed parts of the cost are now shared out to the exact total rounded (tables.ts wholeCost),
+   so the payment rows and the printed total agree to the taka (they could be 2 taka apart).
+- Tests changed, each with a dated reason: the benchmark's 15-floor towers (52 × 508 mm × 30.5 m and 54 × 457 mm ×
+  33.5 m), the slim towers that no longer fit moved from 14/15 to 16/17 floors, the 12-floor 1×1200 pile raft
+  (51 piles), the 16-pile check (the brick the lift walls replace), the assumed pile past the readings (now a
+  value by the same method, never for a real report), and the printed 10-floor estimate (6,48,98,410).
+- **Still failing:** the benchmark (85.20% against the 86.83% floor), and in the sanity grid only the large towers
+  against their own ranges (470: cost under ৳2,400 a sq ft 292, steel 98, bricks under 3 a sq ft 80). Those ranges
+  were not changed.
+
+## Final round, part 4: the owner's decisions on the 20 Dec report (2026-12-20)
+
+0. **Safety copy:** the whole working tree as it was before this round is commit 4c1332e on the local branch
+   `wip/estimate-2026-12-20` (not pushed, not merged).
+1. **Working rule** added to CLAUDE.md: small problems are fixed without stopping; stop and ask only for ranges, the
+   benchmark floor, safety factors, engineering defaults, deleting data, a migration on a live database, or a push.
+2. **Quantities first; cost is a warning** (rule in CLAUDE.md):
+   - In the benchmark (tests/estimate-benchmark.test.ts) and the sanity grid (tests/sanity.test.ts) a per-sq-ft cost
+     outside its range is a reported warning. It never fails verify or the 85% rule. The quantity checks (steel,
+     cement, bricks, chips) stay strict.
+   - The benchmark share counts quantity checks only: **87.20%** (429 of 492). The same state counted with cost was
+     85.20%. Cost is reported apart: 95 of 123 inside. The floor is set to 87.20% (the line in "Fifth round" above).
+   - verify prints the quantity share, the floor and the cost warnings. Sanity prints the cost-warning count and their
+     table after the failures.
+3. **Rate versions** (migration 20260101005900_rate_versions.sql, tests/rate-versions.test.ts):
+   - What existed: the `rates` table (one row a key, overwritten by set_market_rate, with the audit log), the
+     estimator_inputs defaults, and saved estimates that already keep their own inputs (the rates included). The page's
+     "Use current rates" button is the on-purpose re-price.
+   - New: `public.rate_versions`, append-only (no update or delete). It keeps every value with its price date, who set
+     it and when.
+   - Triggers on `rates` (value or price date changed) and on the estimator_inputs rate defaults add a version. The
+     same value twice is not a new version.
+   - The first versions were seeded as 'system'. `rate_history(key)` lists the versions, newest first.
+   - New estimates read the latest value as before. A saved estimate keeps its rates until someone re-prices it on
+     purpose (tested: cement 600 stays after the market price becomes 640).
+   - Not done: a history view in the rates dialog (the data and the function are there).
+4. **The typical band's 0% cells, item by item** (no range changed; no take-off bug found):
+   - The cells at 0% are 1 floor of every size up to 2,400 sq ft, and 6 to 11 floors of 1,200 to 2,000 sq ft.
+   - Normal ranges (selfCheck.ts USUAL): steel 3 to 5 kg/sq ft on footings, 4 to 5.5 on piles; cement 0.35 to 0.55
+     bags; chips 0.8 to 1.6 cft.
+   - **1 floor:** steel 5.0 to 7.2 (over 5), chips 1.64 to 2.59, cement up to 0.79, bricks over the limit on 600 to
+     1,000 sq ft floors.
+   - **6 to 11 floors of 1,200 to 2,000 sq ft:** steel 5.37 to 7.0 (over 5.5), chips up to 1.88, cement over 0.55 on
+     1,200 sq ft floors.
+   - Three representative buildings, kg of steel a sq ft by part. Concrete volumes were checked by hand and match:
+
+| Building | Steel | Beams | Slab | Columns | Piles | Caps | Grade beams | Ground slab | Lift/core | Stairs | Chips | Cement |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1F 1×1500, footings | 5.70 (range 3–5) | 1.48 | 1.05 | 0.87 | — | 0.23 | 1.26 | 0.63 | — | — | 1.90 | 0.57 |
+| 6F 1×1500, 40 piles 457 mm × 19.8 m | 6.02 (4–5.5) | 1.48 | 1.05 | 0.88 | 1.35 | 0.30 | 0.21 | 0.11 | 0.38 | 0.10 | 1.63 | 0.52 |
+| 10F 2×1000, pile raft 48 × 406 mm × 27.4 m | 5.66 (4–5.5) | 1.41 | 1.05 | 1.09 | 0.95 | 0.46 | 0.12 | 0.06 | 0.27 | 0.08 | 1.51 | 0.49 |
+
+   - Why they are high. These are engineering assumptions, not arithmetic bugs:
+     - **The column grid** (piling.ts columnGrid, `Math.ceil(side / 5) + 1`) never lets a span pass 5 m. So a
+       1,500 sq ft floor (13.5 × 10.4 m) gets 4 × 4 = 16 columns and 127.6 m of beams a floor. With rounding instead
+       of ceil, steel would be: 1F 5.70 → 5.02, 6F 6.02 → 5.68, 10F 5.66 → 5.29.
+     - **The secondary-beam factor 1.34** (the reference beam length 200 m over the grid's 149.5 m) is applied to every
+       building. Without it: 1F 5.30, 6F 5.57, 10F 5.27. With both changes: 1F 4.69, 6F 5.25, 10F 5.00.
+     - **On 1 floor, the whole foundation and ground floor** (grade beams 1.26, ground slab 0.63, caps 0.23) is
+       carried by one floor of area. This also gives the high chips (1.90) and cement (0.57).
+     - Smaller effects: the beam bars (bottom 0.8%, top 0.6%), the ground slab mesh, and at least 2 piles a column.
+   - [DECIDE] the 5 m span limit (ceil) and the 1.34 secondary-beam factor are engineering defaults, so they are
+     **not changed**. Both are listed in docs/engineer-checklist.md for the engineer.
+5. **Assumed soil below 27.4 m** (design.ts SAMPLE_DEPTH, deepPileNote):
+   - The extrapolation is kept. Any estimate on assumed piles longer than the sample readings (27.4 m) shows
+     "Approximate, soil report needed below 27.4 m", with the pile length, under the foundation on the page and in
+     the PDF.
+   - Piles from a real soil report never get the note. A real report is never extended.
+6. **Core fields for the engineer** (fields.ts, highRise.ts; migration 20260101006000), all [VERIFY with the engineer],
+   defaults unchanged:
+   - `coreWallMm`: empty means the BNBC-based rule (200 mm up to 33 m, then 250 / 300 / 350 mm by height).
+   - `coreLiftWalls`: yes / no, default yes (concrete walls round the lifts).
+   - `coreStairWalls`: automatic / yes / no, default automatic (high-rise buildings only).
+   - The bill of quantities names what the core goes round. The separate model in tests/estimate-random follows the
+     same fields.
+7. **Building-only per sq ft** (tables.ts buildingOnlyPerSqft): the total less the boundary wall and the septic tank,
+   over the built-up area. Shown on the page under the full per sq ft, and in the PDF's summary boxes.
+8. **Piling switch** (`withPiling`: automatic / yes / no; design.ts pilingSwitch, chooseFoundation; calc.ts
+   isLoadBearing; migration 20260101006000):
+   - A small load-bearing job (up to 2 floors and 400 sq ft) gets a strip footing and no piles. On 1 floor the
+     switch is hidden. On 2 floors it is shown, off by default; "yes" makes it a frame on piles.
+   - Without a soil report (or with a report that has no pile values): automatic counts piles when the design needs
+     them. "No" leaves them out: the foundation says "foundation not included" (page, PDF and site guide), the total
+     is marked incomplete, and the flat shares leave it out. "Yes" asks for piles.
+   - When a soil report or a signed design needs piles, they are always counted. The switch is locked, with the
+     reason shown under it.
+9. **PDF check:** 6 cases in Bangla and English, printed by Edge with the app's print stylesheet. The PDFs and the
+   list of checks and fixes are in docs/pdf-check/ (README.md). Fixed:
+   - the foundation warning was missing from the print;
+   - the quantities table's squeezed first column (it spread over 3 to 4 mostly empty pages in Bangla);
+   - blank "In tonnes" cells;
+   - a page with only the signatures;
+   - beam details and "0 columns" in a load-bearing room's print.
+10. **docs/engineer-checklist.md:** every open [VERIFY] and [DECIDE], one line each, with the current value and the
+    file.
+- **Result (STOPPED, not committed or pushed):** `npm run verify` passes the typecheck, all tests (655 passed, 4
+  skipped), the soil PDF test, the benchmark (quantities 429 of 492 = 87.20%, floor 87.20%; cost warning 95 of 123
+  inside) and stops at the sanity grid.
+  - The grid has 8,576 cases and 178 quantity failures, all in the very-large-tower group:
+    - steel 6.07 to 6.66 kg a sq ft (range 4–6): 96 cases of 25 to 40 floors of 4 × 1,250 sq ft;
+    - steel 3.99: 2 cases of 20 floors of 4 × 5,000 sq ft;
+    - bricks 2.64 to 2.96 a sq ft (range 3–14): 80 cases of 20 to 40 floors of 4 × 5,000 sq ft.
+  - Every other group passes. Cost is outside its range in 292 cases, which are now warnings, not failures.
+  - Making the grid pass needs the large-tower ranges (sanityRanges.ts) or the engineering defaults (item 4) to
+    change, and both are the owner's call.
+
+## Final round, part 5: the owner's decisions on part 4 (2026-12-20)
+
+1. **Large-tower ranges** (src/estimator/sanityRanges.ts `TOWER`, owner approved), each [VERIFY with a quantity
+   surveyor]. The normal ranges are not changed.
+   - A building with a concrete core of 25 floors or more: steel up to **7.0 kg** a sq ft (was 6). Reason: the core's
+     walls (250 to 350 mm, reinforced throughout) add about 0.6 to 1.0 kg a sq ft on a 5,000 sq ft floor. The grid
+     gave 6.07 to 6.66 on 25 to 40 floors of 4 × 1,250 sq ft.
+   - A floor of 15,000 sq ft or more: steel from **3.5 kg** (was 4) and bricks from **2.0** a sq ft (was 3).
+     Reason: a large floor has few walls for its area, and its slabs and beams are spread over more floor. The grid
+     gave steel 3.99 and bricks 2.64 to 2.96 on 20 to 40 floors of 4 × 5,000 sq ft.
+   - The sanity test passes each tower's floors, floor area and whether it has a concrete core.
+2. **The span limit and the secondary-beam factor are engineer's fields** (fields.ts; migration
+   20260101006100_column_span_and_beam_factor.sql), both [VERIFY with the engineer]. The defaults keep every result:
+   the 6 printed cases and the benchmark come out the same.
+   - `maxColumnSpan`: 5 m, ceil rule (piling.ts `spanOf`, `columnGrid`).
+   - `secondaryBeamFactor`: empty = the reference plan's 200 m over 149.5 m, about 1.34 (space.ts
+     `secondaryBeamFactor`). The field is left empty rather than 1.34, because 1.34 typed in would differ a little
+     from the exact ratio (1.3378) and move every beam length.
+   - The separate model in tests/estimate-random follows the span.
+3. **docs/engineer-checklist.md** now starts with two questions:
+   - the span limit and the beam factor, with the measured steel for ceil against round and with or without 1.34
+     (1F 5.70 / 5.02 / 5.30 / 4.69; 6F 6.02 / 5.68 / 5.57 / 5.25; 10F 5.66 / 5.29 / 5.27 / 5.00);
+   - for 1 and 2 floors on footings: whether a light plinth beam and an unreinforced ground floor are acceptable,
+     instead of grade beams (1.26 kg a sq ft) and a reinforced ground slab (0.63 kg).
+   No default changed.
+4. **Case 1 of the PDF check (one room, 100 sq ft): no bug.**
+   - The PDF probe built case 1 without the switches the other cases had, so the boundary wall was off. The README
+     wrongly said it was on. With the wall off, the full and the building-only per sq ft are rightly the same
+     (৳1,524).
+   - The drop from ৳2,32,453 to ৳2,06,450 is ৳26,003, which is roof waterproofing (৳7,553) and the door and window
+     (৳18,450). The ৳2,32,453 set-up has finishes and the roof on; the probe had them off. Materials (৳1,55,931) and
+     labour (৳38,983) are the same in both.
+   - Case 1 was reprinted with the same switches as the others: total ৳5,30,363, ৳3,914 a sq ft, building only
+     ৳2,283. The boundary wall round 1 katha is ৳2,01,002. The README is corrected.
+5. **Rate history in the rates dialog** (RatesDialog.tsx): every rate has "Price history" with each change: value,
+   price date, who set it ("the app's starting rate" for the first values) and when, newest first.
+- **Result:** `npm run verify` passed: typecheck; all tests (657 passed, 4 skipped); the soil PDF test; the benchmark
+  (quantities 429 of 492 = 87.20%, floor 87.20%; cost warning 95 of 123 inside); the sanity grid (8,576 cases, 0
+  failures; 292 cost warnings); the build. One fix on the way: the separate model in tests/estimate-random did not yet
+  know that "Include piling cost: yes" makes a small 2-floor job a frame on piles.

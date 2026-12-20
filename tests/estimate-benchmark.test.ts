@@ -55,6 +55,8 @@ function estimate(floors: number, units: number, unitArea: number, bedrooms: num
 describe('the estimate against published planning figures', () => {
   it('keeps at least 85% of the values in the usual ranges, and every building but one slim tower has a foundation', () => {
     let inside = 0; let checks = 0;
+    // Cost a sq ft is reported, never counted (the owner, 20 Dec 2026: quantities are the main output; real rates come later).
+    let costInside = 0; let costChecks = 0; const costOutside: string[] = [];
     const outside: string[] = [];
     for (const floors of [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15]) {
       for (const [units, area, bed, bath] of [[1, 1200, 2, 2], [2, 1500, 3, 3], [4, 1100, 3, 2], [1, 2500, 4, 4], [3, 1250, 3, 3]]) {
@@ -74,7 +76,12 @@ describe('the estimate against published planning figures', () => {
             const p = r.quantities.foundation.pile!;
             // 2026-12-18 BNBC loads: the flats tower is heavier (finishes 1.5 kN/m², the roof's live load), so its
             // 80 piles of 406 mm no longer fit under separate caps; it stands on a pile raft of 51 piles of 508 mm.
-            expect([source, p.count, p.width, p.length]).toEqual(ground === 'flats' ? ['assumedPiles', 51, 0.508, 27.4] : ['assumedPiles', 80, 0.406, 27.4]);
+            // 2026-12-18 sanity grid: the parking tower too is on a pile raft (50 piles of 508 mm), the cheaper of
+            // that and its 80 piles of 406 mm under separate caps.
+            // 2026-12-20 (the owner's order: piles past 27.4 m, the last sample reading taken to go on, and one shared
+            // core whose walls replace brick walls): 52 piles of 508 mm, 30.5 m long, under the flats tower, and 54 of
+            // 457 mm, 33.5 m long, under the parking one, the cheapest pile rafts that fit.
+            expect([source, p.count, p.width, p.length]).toEqual(ground === 'flats' ? ['assumedPiles', 52, 0.508, 30.5] : ['assumedPiles', 54, 0.457, 33.5]);
             expect(r.volumes.concrete.cap).toBeGreaterThan(0);
             expect(costName(r, 'en', source).startsWith('Incomplete')).toBe(false);
             expect(notIncluded(r, 'en', source).startsWith(NO_FOUNDATION.en)).toBe(false);
@@ -86,6 +93,12 @@ describe('the estimate against published planning figures', () => {
           for (const [k, v] of Object.entries(per)) {
             // The brick limit follows the outer wall thickness, as in the estimate's own check (step 5).
             const [lo, hi] = RANGE(piles, outer)[k];
+            if (k === 'cost') {
+              costChecks += 1;
+              if (v >= lo && v <= hi) costInside += 1;
+              else costOutside.push(`${floors} floors ${units} × ${area} ${ground}: cost ${v.toFixed(0)} (${lo} to ${hi})`);
+              continue;
+            }
             checks += 1;
             if (v >= lo && v <= hi) inside += 1;
             else outside.push(`${floors} floors ${units} × ${area} ${ground}: ${k} ${v.toFixed(2)}`);
@@ -94,7 +107,8 @@ describe('the estimate against published planning figures', () => {
       }
     }
     // npm run verify reads the share from this file and compares it with the floor in docs/progress.md.
-    if (process.env.BENCHMARK_OUT) writeFileSync(process.env.BENCHMARK_OUT, JSON.stringify({ inside, checks, share: inside / checks }));
+    // The share is of the quantity checks only (steel, cement, bricks, chips); the cost is a warning beside it.
+    if (process.env.BENCHMARK_OUT) writeFileSync(process.env.BENCHMARK_OUT, JSON.stringify({ inside, checks, share: inside / checks, costInside, costChecks, costOutside }));
     expect(inside / checks, outside.join('\n')).toBeGreaterThanOrEqual(0.85);
   }, 120_000);
 

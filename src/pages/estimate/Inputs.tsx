@@ -59,8 +59,10 @@ export function Part({ id, title, note, open, problems, children, n }: {
   );
 }
 
-export function InputBox({ field: f, value, error, source, isDefault, onChange, placeholder }: {
+export function InputBox({ field: f, value, error, source, isDefault, onChange, placeholder, locked }: {
   field: InputField; value: Inputs[string]; error?: Text; source?: DefaultRow; isDefault: boolean; onChange: (v: Inputs[string]) => void; placeholder?: string;
+  /** A choice the app fixes, with the reason shown under it (the piling switch when the soil report needs piles). */
+  locked?: Text | null;
 }) {
   const { tr, lang } = useApp();
   const [open, setOpen] = useState(false);
@@ -108,7 +110,7 @@ export function InputBox({ field: f, value, error, source, isDefault, onChange, 
         </span>
       )}
       {f.type === 'select' && (
-        <select {...common} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+        <select {...common} value={locked ? 'yes' : value ?? ''} disabled={Boolean(locked)} onChange={(e) => onChange(e.target.value)}>
           {f.optional && <option value="">{tr('এখনো জানা নেই', 'Not known yet')}</option>}
           {Object.entries(f.options!).map(([k, text]) => <option key={k} value={k}>{text[lang]}</option>)}
         </select>
@@ -127,6 +129,7 @@ export function InputBox({ field: f, value, error, source, isDefault, onChange, 
           ))}
         </div>
       )}
+      {locked && <p className="mt-1 text-sm text-muted" data-locked>{locked[lang]}</p>}
       {error && <p id={`${id}-error`} className="mt-1 text-sm text-bad">{error[lang]}</p>}
     </div>
   );

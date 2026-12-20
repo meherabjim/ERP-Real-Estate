@@ -83,7 +83,7 @@ describe('the ten steps', () => {
     });
     for (const design of [null, {}, { ...DESIGN, pile_count: 0 }, { ...DESIGN, pile_count: 2.5 }, { ...DESIGN, pile_type: 'steel' }, { ...DESIGN, diameter_m: 0.1 },
       { ...DESIGN, diameter_m: 3 }, { ...DESIGN, length_m: 1 }, { ...DESIGN, load_test: 'maybe' }, { ...DESIGN, diameter_m: '1; drop table x' },
-      { ...DESIGN, floors: 0 }, { ...DESIGN, floors: 31 }, { ...DESIGN, floors: 2.5 }, { ...DESIGN, floors: 'ten' }, { ...DESIGN, floors: '' }]) {
+      { ...DESIGN, floors: 0 }, { ...DESIGN, floors: 41 }, { ...DESIGN, floors: 2.5 }, { ...DESIGN, floors: 'ten' }, { ...DESIGN, floors: '' }]) {
       await expect(six(design), JSON.stringify(design)).rejects.toThrow('design_required');
     }
     await expect(six({ ...DESIGN, load_test: 'not_required' })).rejects.toThrow('reason_required');

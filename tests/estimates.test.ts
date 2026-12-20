@@ -393,8 +393,9 @@ describe('inputs', () => {
     expect(rows.map((r) => r.key)).toEqual(FIELDS.map((f) => f.key));
     for (const f of FIELDS) {
       const row = rows.find((r) => r.key === f.key)!;
-      // The hand calculations set openingArea to 0 and tick every switch, so those defaults are read from the database row itself.
-      expect(['openingArea', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', 'withCarting', 'withIntegrity', 'withFees', ...Object.keys(OLD_SCOPE)].includes(f.key) ? row.default_value : base[f.key], f.key).toEqual(f.value);
+      // The hand calculations set openingArea to 0, leave the piling rate empty and tick every switch, so those defaults
+      // are read from the database row itself. (2026-12-18: the form's piling rate is now 1800 too, as in the database.)
+      expect(['openingArea', 'rateBoredPile', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', 'withCarting', 'withIntegrity', 'withFees', ...Object.keys(OLD_SCOPE)].includes(f.key) ? row.default_value : base[f.key], f.key).toEqual(f.value);
       expect(row.optional, f.key).toBe(Boolean(f.optional));
       if (f.type === 'select') expect([...row.choices].sort(), f.key).toEqual(Object.keys(f.options!).sort());
       if (f.type === 'number' || f.type === 'depths') expect([row.min_value, row.max_value], f.key).toEqual([f.min, f.max]);
@@ -540,7 +541,13 @@ describe('the amounts shown', () => {
     // - labour 7,676,164 → 7,658,763 (−17,401): 25% of the plaster materials;
     // - other work 27,306,680 → 27,006,680 (−300,000): paint, 1,200 m² × 250;
     // - total 65,687,501 → 65,300,496 (−387,005 = 69,604 + 17,401 + 300,000).
-    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30635053, 7658763, 27006680, 65300496]);
+    // 6,53,00,496 before 2026-12-20 (the owner's order: the core walls replace brick walls), when the lift's 8.7 m of
+    // wall a floor was also counted as inner brick wall: its bricks, mortar, plaster and paint are gone, and the lighter
+    // building has slightly smaller columns (less shuttering). Materials −2,21,619, labour −55,405, other work
+    // −1,25,062. Also from 2026-12-20 the parts are shared out to the exact total rounded (tables.ts wholeCost), so the
+    // total is 64,898,410 (exact 64,898,409.71), not one taka off from rounding each part on its own.
+    expect([c.materials, c.labour, c.works.total, c.total]).toEqual([30413434, 7603358, 26881618, 64898410]);
+    expect(Math.abs(c.total - ten.cost.total)).toBeLessThanOrEqual(0.5);
     expect(c.works.rows.find((w) => w.id === 'contingency')?.cost).toBe(Math.round(c.piles * 0.1));
     for (let n = 0; n < 200; n += 1) {
       const r = calculateEstimate({ ...base, floors: 1 + (n % 12), unitArea: 700 + n * 7.3, rateSteel: 90 + n / 7, waste: n % 9, rateBoredPile: n % 3 ? 900.35 + n : null });

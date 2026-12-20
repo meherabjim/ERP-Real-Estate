@@ -142,7 +142,10 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
       ]);
     }
   } else if (!p) {
-    soilLines.push([
+    soilLines.push(i.withPiling === 'no' ? [
+      'ফাউন্ডেশন ধরা হয়নি: "পাইলিংয়ের খরচ ধরুন" বন্ধ। মোট খরচ অসম্পূর্ণ; মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে।',
+      'Foundation not included: "Include piling cost" is off. The total is incomplete; a soil report and an engineer’s design are needed.',
+    ] : [
       'কোনো ফাউন্ডেশন ধরা যায়নি: ধরে নেওয়া পাইলও ভবনের নিচে ধরে না, আর মাটিতে ফুটিং বা র‍্যাফটও ধরে না। মোট খরচ অসম্পূর্ণ; মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে।',
       'No foundation could be counted: even assumed piles do not fit under the building, and the soil will not take footings or a raft. The total is incomplete; a soil report and an engineer’s design are needed.',
     ]);
@@ -277,8 +280,10 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
     });
   }
 
+  // Load-bearing walls have no beams: no beam part, and the slab's top bars go over the walls (PDF check, 2026-12-20).
+  const noBeams = !(Number(i.beamLength) > 0);
   const beam = beamBars(i);
-  parts.push({
+  if (!noBeams) parts.push({
     id: 'beams', title: ['বিম', 'Beams'], lines: [
       [`বিম ${mm(beam.width)} × ${mm(beam.depth)} মিমি (স্ল্যাবসহ), কলাম থেকে কলাম প্রায় ${num(beam.span)} মিটার।`, `Beams ${mm(beam.width)} × ${mm(beam.depth)} mm (with the slab), about ${num(beam.span)} m from column to column.`],
       beam.topExtra > 0
@@ -295,7 +300,9 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
     id: 'slab', title: ['ছাদ (স্ল্যাব)', 'Slab'], lines: [
       [`স্ল্যাব ${mm(slab.thickness)} মিমি পুরু।`, `The slab is ${mm(slab.thickness)} mm thick.`],
       [`নিচে ${slab.mm} মিমি রড: ছোট দিকে ${mm(slab.at)} মিমি পরপর, লম্বা দিকে ${mm(slab.longAt)} মিমি পরপর।`, `Bottom: ${slab.mm} mm bars, ${mm(slab.at)} mm apart across the short span and ${mm(slab.longAt)} mm apart along the long span.`],
-      [`বিমের ওপরে ${slab.mm} মিমি বাড়তি রড ${mm(slab.topAt)} মিমি পরপর, বিমের দুই পাশে ${num(slab.topLength, 2)} মিটার পর্যন্ত।`, `Over the beams: extra ${slab.mm} mm bars ${mm(slab.topAt)} mm apart, ${num(slab.topLength, 2)} m each side.`],
+      noBeams
+        ? [`দেয়ালের ওপরে ${slab.mm} মিমি বাড়তি রড ${mm(slab.topAt)} মিমি পরপর, দেয়ালের দুই পাশে ${num(slab.topLength, 2)} মিটার পর্যন্ত।`, `Over the walls: extra ${slab.mm} mm bars ${mm(slab.topAt)} mm apart, ${num(slab.topLength, 2)} m each side.`]
+        : [`বিমের ওপরে ${slab.mm} মিমি বাড়তি রড ${mm(slab.topAt)} মিমি পরপর, বিমের দুই পাশে ${num(slab.topLength, 2)} মিটার পর্যন্ত।`, `Over the beams: extra ${slab.mm} mm bars ${mm(slab.topAt)} mm apart, ${num(slab.topLength, 2)} m each side.`],
       [`রডের নিচে ${mm(slab.cover)} মিমি কভার ব্লক; ওপরের রড চেয়ার দিয়ে ধরে রাখুন।`, `${mm(slab.cover)} mm cover blocks under the bars; hold the top bars up on chairs.`],
       ...(slab.enough ? [] : [[`এই পুরুত্বে ভারের জন্য রড আরও কাছে লাগতে পারে; স্ল্যাব পুরু করুন বা প্রকৌশলীকে দেখান।`, `This slab may need closer bars for its load; make it thicker or ask the engineer.`] as Line]),
     ],
@@ -308,7 +315,9 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
       [`কংক্রিট ১ : ${num(mix.sand)} : ${num(mix.stone)} (সিমেন্ট : বালু : পাথর), প্রতি ঘনমিটারে ${num(i.cementPerM3 as number)} ব্যাগ সিমেন্ট; পানি যত কম সম্ভব। লিন কংক্রিট ১ : ৩ : ৬।`, `Concrete 1 : ${num(mix.sand)} : ${num(mix.stone)} (cement : sand : stone), ${num(i.cementPerM3 as number)} bags of cement a cubic metre, with as little water as it needs. Lean concrete 1 : 3 : 6.`],
       [`রড জোড়া দিলে অন্তত ${DETAIL.lap} রডের ব্যাস (১৬ মিমি রডে ${mm((DETAIL.lap * 16) / 1000)} মিমি) একটার ওপর আরেকটা রাখুন।`, `Where bars are joined, overlap them by at least ${DETAIL.lap} bar widths (${mm((DETAIL.lap * 16) / 1000)} mm for 16 mm bars).`],
       ['ঢালাইয়ের সময় ভাইব্রেটর দিন। ঢালাইয়ের পর অন্তত ১৪ দিন পানি দিয়ে ভিজিয়ে রাখুন।', 'Use a vibrator while pouring. Keep the concrete wet for at least 14 days after.'],
-      ['শাটারিং খোলা: কলাম ও বিমের পাশ ২ দিন পর, স্ল্যাবের নিচ ১৪ দিন পর, বিমের নিচ ২১ দিন পর।', 'Remove the formwork: column and beam sides after 2 days, under the slab after 14 days, under the beams after 21 days.'],
+      noBeams
+        ? ['শাটারিং খোলা: ব্যান্ডের পাশ ২ দিন পর, স্ল্যাবের নিচ ১৪ দিন পর।', 'Remove the formwork: band sides after 2 days, under the slab after 14 days.']
+        : ['শাটারিং খোলা: কলাম ও বিমের পাশ ২ দিন পর, স্ল্যাবের নিচ ১৪ দিন পর, বিমের নিচ ২১ দিন পর।', 'Remove the formwork: column and beam sides after 2 days, under the slab after 14 days, under the beams after 21 days.'],
     ],
   });
   return parts;

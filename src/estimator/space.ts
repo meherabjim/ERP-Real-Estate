@@ -168,6 +168,12 @@ export function carpetWarning(i: Inputs): [string, string] | null {
 
 /** The building the default wall and beam lengths are for: the form's starting values (2 flats of 1500 sq ft). */
 const REF = Object.fromEntries(FIELDS.map((f) => [f.key, f.value])) as Inputs;
+/**
+ * The beams a floor has beyond those on the column lines (secondary beams), as a factor on the grid's beams: the
+ * engineer's secondaryBeamFactor, or when empty the reference plan's 200 m of beams over its grid's 149.5 m (about 1.34)
+ * (2026-12-20, defaults unchanged) [VERIFY with the engineer].
+ */
+export const secondaryBeamFactor = (i: Inputs) => (Number(i.secondaryBeamFactor) > 0 ? Number(i.secondaryBeamFactor) : REF.beamLength / gridBeams(REF));
 /** Beams along every column line of the grid, m a floor. */
 const gridBeams = (i: Inputs) => { const g = columnGrid(i); return g.columnsY * g.lengthM + g.columnsX * g.widthM; };
 /** The outside walls of the building and the walls of its rooms, m a floor. */
@@ -183,7 +189,7 @@ export function sizedLengths(i: Inputs): { beamLength: number; wallLength: numbe
   // One room: its walls are its four sides, and its beams run only on the column lines (step 6).
   if (i.buildingType === 'room') { const g = columnGrid(i); return { beamLength: round(gridBeams(i)), wallLength: round(2 * (g.lengthM + g.widthM) * i.units) }; }
   return {
-    beamLength: round((REF.beamLength * gridBeams(i)) / gridBeams(REF)),
+    beamLength: round(gridBeams(i) * secondaryBeamFactor(i)),
     wallLength: round((REF.wallLength * planWalls(i)) / planWalls(REF)),
   };
 }

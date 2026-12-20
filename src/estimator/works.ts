@@ -9,7 +9,8 @@
  * - shuttering on every concrete face that is cast against a form
  * - paint on every plastered wall face and every ceiling
  * - a lift only when the user chooses one (a building of 6 floors or more is warned that BNBC asks for one), a
- *   second when there are more than 40 flats, and a generator with the lift
+ *   lift for every 40 homes and every 7,500 m², at least two in a high-rise building (highRise.ts), and a generator
+ *   with the lift
  * - switches leave out electrical work, water and sanitary work, finishes (paint, doors, windows and tiles) and the
  *   boundary wall, for an estimate of only what the user wants
  * - water: 5 people a flat, 135 litres a person a day, tanks for 2 days in all (underground and on the roof)
@@ -22,6 +23,7 @@
  *   in taller buildings), or as the user chooses
  * - RAJUK, design and other fees as one amount the user enters
  */
+import { isHighRise } from './highRise';
 import type { Inputs, Volumes } from './calc';
 import type { Text } from './fields';
 import { landSqft } from './land';
@@ -117,7 +119,11 @@ export const SERVICES_FLOORS = 6;
 // A missing choice is "no": a new estimate is the structure only (step 4); saved estimates got "auto" written in.
 const auto = (i: Inputs, key: string) => { const c = i[key] ?? 'no'; return c === 'yes' || (c === 'auto' && (i.buildingFloors ?? i.floors) >= SERVICES_FLOORS); };
 export const hasSubstation = (i: Inputs) => auto(i, 'withSubstation');
-export const hasFire = (i: Inputs) => auto(i, 'withFire');
+/**
+ * A high-rise building (over 33 m, highRise.ts) always has its fire fighting system counted: BNBC 2020 Part 4 asks it
+ * for sprinklers, wet risers with fire pumps and a fire lift, so it cannot be left out of its cost.
+ */
+export const hasFire = (i: Inputs) => isHighRise(i) || auto(i, 'withFire');
 /** Load tests when the user plans them: 1 in 100 piles, at least 1 [VERIFY with BNBC and the engineer]. */
 export const loadTests = (i: Inputs) => (i.pileLoadTest === true && i.pileCount > 0 ? Math.max(1, Math.ceil(i.pileCount / 100)) : 0);
 
@@ -156,7 +162,8 @@ export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   // Homes: flats, or a house on the ground floor. A parking floor has none.
   const flats = v.homes;
   const people = flats * PEOPLE_PER_FLAT;
-  const lifts = hasLift(i) ? (flats > 40 ? 2 : 1) : 0;
+  // One for every 40 homes and every 7,500 m², two in a high-rise building (highRise.ts liftCount).
+  const lifts = v.lifts ?? 0;
   const water = isOn(i, 'withWater');
   const finishes = isOn(i, 'withFinishes');
   const paint = finishes && isOn(i, 'withPaint');
@@ -202,6 +209,7 @@ export function contingencyRow(i: Inputs, pileCost: number): WorkRow | null {
 
 /** How the earthwork, sand filling and roof quantities come about, shown under their names. */
 function basisOf(id: WorkId, i: Inputs, v: Volumes, quantity: number): Text | null {
+  if (id !== 'earthwork' && id !== 'filling' && id !== 'roof') return null;
   const n = (x: number, d = 2) => String(Number(x.toFixed(d)));
   const area = n(v.footprint, 1);
   if (id === 'earthwork' && v.footprint > 0) {
@@ -224,7 +232,8 @@ export function otherWorks(i: Inputs, v: Volumes) {
   const rows: WorkRow[] = workIds.map((id) => {
     const w = WORKS[id];
     const rate = Number(i[w.rate] ?? 0) || 0;
-    return { id, name: w.name, quantity: q[id], unit: w.unit, rate, cost: q[id] * rate, interior: w.interior, ...(basisOf(id, i, v, q[id]) ? { basis: basisOf(id, i, v, q[id])! } : {}) };
+    const basis = q[id] > 0 && rate > 0 ? basisOf(id, i, v, q[id]) : null;
+    return { id, name: w.name, quantity: q[id], unit: w.unit, rate, cost: q[id] * rate, interior: w.interior, ...(basis ? { basis } : {}) };
   }).filter((r) => r.quantity > 0 && r.rate > 0);
   const total = rows.reduce((a, r) => a + r.cost, 0);
   // What the user switched off, for the list of what the cost leaves out.

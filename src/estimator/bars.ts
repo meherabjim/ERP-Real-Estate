@@ -122,9 +122,31 @@ export function stairM3(floorHeight: number) {
   return waist + steps + landings;
 }
 
-/** Concrete in the lift walls for one floor, with the pit under the lowest floor shared out. */
-export function liftWallM3(floorHeight: number, floors: number) {
+/** The inside of a stair shaft (a high-rise building's core): the two flights side by side with a 100 mm gap, across;
+ * their going with a landing at each end, along. */
+export function stairShaft(floorHeight: number) {
+  const s = FRAME.stair;
+  const risers = Math.max(2, Math.round(floorHeight / s.riser));
+  const going = (Math.ceil(risers / 2) - 1) * s.tread;
+  return { across: 2 * s.width + 0.1, along: going + 2 * s.width };
+}
+
+/**
+ * The concrete core of one floor (2026-12-20, one shared core): the lifts side by side in one bank, so the wall between
+ * two lifts is counted once; in a high-rise building (`stairs` > 0) a stair shaft against each end of the bank, so
+ * their common wall is counted once too (at most two stairs touch the bank; a stair without lifts stands alone). Wall
+ * lengths are on the wall's centre line, less one door opening a lift and a stair. `wall` is the thickness: 200 mm, or
+ * the core's in a high-rise building (highRise.ts). The lift pit under the lowest floor is shared out over `floors`.
+ * Returns the concrete, m³, and the wall length, m, which takes the place of that much brick wall.
+ */
+export function coreM3(floorHeight: number, floors: number, wall: number, lifts: number, stairs: number) {
   const l = FRAME.lift;
-  const around = 2 * (l.inside[0] + l.wall + l.inside[1] + l.wall) - l.door;
-  return around * l.wall * (floorHeight + (floors > 0 ? l.pit / floors : 0));
+  const side = l.inside[1] + wall;
+  const liftLength = lifts > 0 ? lifts * 2 * (l.inside[0] + wall + side) - (lifts - 1) * side - lifts * l.door : 0;
+  const shaft = stairShaft(floorHeight);
+  const stairLength = stairs * (2 * (shaft.across + wall + shaft.along + wall) - l.door);
+  const shared = lifts > 0 ? Math.min(stairs, 2) * side : 0;
+  const length = liftLength + stairLength - shared;
+  const pit = floors > 0 ? (liftLength * wall * l.pit) / floors : 0;
+  return { m3: length * wall * floorHeight + pit, length };
 }

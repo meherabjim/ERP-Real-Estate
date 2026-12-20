@@ -11,7 +11,12 @@ import type { Capacity } from '../src/estimator/strict';
 import { OLD_SCOPE } from './helpers';
 
 const base: Inputs = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.value])), rateBoredPile: 1800, ...OLD_SCOPE };
-/** A slim tower: one 1200 sq ft flat a floor on 5 katha, the ground at 100 kN/m². */
+/**
+ * A slim tower: one 1200 sq ft flat a floor on 5 katha, the ground at 100 kN/m². Its wall and beam lengths are the
+ * form's defaults (150 m of wall and 200 m of beam a floor, for the default 2 × 1,500 sq ft), not fitted to the floor
+ * as the page does (space.ts fitSpace): about twice as heavy as the page's same building, so it runs out of room for
+ * piles a few floors sooner. Checked 2026-12-18: the land (3 to 20 katha) changes nothing here.
+ */
 const tower = (floors: number, more: Inputs = {}): Inputs => ({ ...base, floors, units: 1, unitArea: 1200, plotKatha: 5, soilBearing: 100, ...more });
 const cap = (strict: number): Capacity => ({ complete: true, boreholes: 2, missing: [], strict_kn: strict, design_kn: strict, fs_used: 3, fs_stated: 3, load_tested: false });
 const sand = (to: number): [number, string, number][] => Array.from({ length: Math.round(to / 1.524) }, (_, k) => [1.524 * (k + 1), 'sand', 30]);
@@ -70,11 +75,15 @@ describe('pile sizes tried in turn when they do not fit', () => {
     const only = planFromReport(i, [usual])!;
     expect(only.patch.pileCount as number).toBeGreaterThan(pileRoom({ ...i, ...only.patch }));
     // The wider piles fit, so they are taken, though longer ones would fit too.
+    // 2026-12-18 sanity grid: a pile raft cheaper than the separate caps chosen is taken instead (here the longer piles
+    // under one raft), so the order of the caps is checked with that rule off.
     const all = planFromReport(i, [usual, wide, long])!;
-    expect([all.patch.pileDia, all.patch.pileLength, all.pileRaft ?? false]).toEqual([0.762, 18, false]);
+    expect([all.patch.pileDia, all.patch.pileLength, all.pileRaft ?? false]).toEqual([0.406, 30.4, true]);
     expect(all.patch.pileCount as number).toBeLessThanOrEqual(pileRoom({ ...i, ...all.patch }));
+    const capsOnly = planFromReport(i, [usual, wide, long], { raftIfCheaper: false })!;
+    expect([capsOnly.patch.pileDia, capsOnly.patch.pileLength, capsOnly.pileRaft ?? false]).toEqual([0.762, 18, false]);
     // Without them, the longer piles.
-    const longer = planFromReport(i, [usual, long])!;
+    const longer = planFromReport(i, [usual, long], { raftIfCheaper: false })!;
     expect([longer.patch.pileDia, longer.patch.pileLength, longer.pileRaft ?? false]).toEqual([0.406, 30.4, false]);
     // When the usual size fits, nothing else is looked at.
     const easy = planFromReport(tower(4), [{ ...usual, capacity: cap(600) }, wide, long])!;
@@ -93,16 +102,22 @@ describe('pile sizes tried in turn when they do not fit', () => {
     expect(c.warn!.en).toContain('one pile raft under the whole building');
   });
 
-  it('says "no foundation" for 18 floors only after all of them, with the reason', () => {
+  it('counts the closest pile raft for 18 floors when nothing fits, marked for the engineer (owner, 2026-12-18)', () => {
+    // Changed 2026-12-18 (the owner: never no foundation): this was "no foundation" with the reason. Now the pile raft
+    // closest to fitting is counted, with how many piles it has and how many fit, and [VERIFY with the engineer].
+    const a = assumedPiles(tower(18));
+    expect(a.fits).toBe(false);
+    const near = a.plan!.closest!;
+    expect(near.patch.pileCount as number).toBeGreaterThan(near.room);
     const c = chooseFoundation(tower(18), { plan: null, soil: null, report: false });
-    expect([c.kind, c.source, c.inputs.pileCount, c.inputs.capConcrete]).toEqual(['none', 'none', 0, 0]);
+    expect([c.kind, c.source, c.inputs.pileCount, c.inputs.pileRaft]).toEqual(['pile', 'assumedPiles', near.patch.pileCount, true]);
+    expect(c.inputs.capConcrete as number).toBeGreaterThan(0);
     const why = c.warn!.en;
-    expect(why).toContain('not with 762 mm piles');
-    expect(why).toContain('ft long');
-    expect(why).toContain('not under a pile raft');
-    expect(why).toMatch(/The nearest try needs \d+ piles\./);
-    expect(why).toContain('the total is incomplete');
-    expect(c.warn!.bn).toContain('পাইল র‍্যাফটেও নয়');
+    expect(why).toContain('not even under a pile raft');
+    expect(why).toContain(`${near.patch.pileCount} piles`);
+    expect(why).toContain(`where ${near.room} fit`);
+    expect(why).toContain('[VERIFY with the engineer]');
+    expect(c.warn!.bn).toContain('প্রকৌশলীর সাথে যাচাই করুন');
   });
 });
 
@@ -129,15 +144,20 @@ describe('earthquake piles on a pile raft (owner, 2026-12-18)', () => {
     expect(more).toBeGreaterThanOrEqual(less);
   });
 
-  it('can leave a taller slim tower without a foundation, as the earthquake piles no longer fit', () => {
-    // 15 floors: the raft fits only without the earthquake piles.
-    const off = assumedPiles(tower(15, { withQuakePiles: false }));
+  it('counts the closest option for a taller slim tower whose earthquake piles no longer fit', () => {
+    // Changed 2026-12-20 (the owner's order: piles past 27.4 m and up to 1,200 mm wide): 14 and 15 floors now fit with
+    // their earthquake piles too, on piles 33.5 and 36.6 m long, so the towers here are 16 and 17 floors.
+    // 17 floors: the raft fits only without the earthquake piles.
+    const off = assumedPiles(tower(17, { withQuakePiles: false }));
     expect([off.fits, off.plan!.pileRaft]).toEqual([true, true]);
-    const on = chooseFoundation(tower(15), { plan: null, soil: null, report: false });
-    expect(on.source).toBe('none');
+    // Changed 2026-12-18 (the owner: never no foundation): the closest pile raft, marked [VERIFY with the engineer].
+    const on = chooseFoundation(tower(17), { plan: null, soil: null, report: false });
+    expect([on.source, on.inputs.pileRaft]).toEqual(['assumedPiles', true]);
+    expect(on.warn!.en).toContain('[VERIFY with the engineer]');
     // 2026-12-18 BNBC loads: 14 floors too now (the heavier load); without the earthquake piles a pile raft still fits.
-    const off14 = assumedPiles(tower(14, { withQuakePiles: false }));
+    const off14 = assumedPiles(tower(16, { withQuakePiles: false }));
     expect([off14.fits, off14.plan!.pileRaft]).toEqual([true, true]);
-    expect(chooseFoundation(tower(14), { plan: null, soil: null, report: false }).source).toBe('none');
+    const on14 = chooseFoundation(tower(16), { plan: null, soil: null, report: false });
+    expect([on14.source, on14.warn!.en.includes('[VERIFY with the engineer]')]).toEqual(['assumedPiles', true]);
   });
 });

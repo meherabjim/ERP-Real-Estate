@@ -2,10 +2,10 @@
 import { Box, Building, Calculator, CalendarClock, ChartPie, House, Layers, Package, Paintbrush, Ruler, ShieldCheck, Wallet, type LucideIcon } from 'lucide-react';
 import { useApp } from '../../context/App';
 import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, type PartOptions, type Result, type ScheduleWarning } from '../../estimator/calc';
-import { sourceOf } from '../../estimator/design';
+import { noFoundationNote, sourceOf } from '../../estimator/design';
 import { PartCost, PartPicker } from '../../components/CostPart';
 import { unitName } from '../../estimator/fields';
-import { boughtAmount, costName, elementIds, flatShare, flatShareText, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
+import { boughtAmount, buildingOnlyPerSqft, costName, elementIds, flatShare, flatShareText, ELEMENTS, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
 import { BarDesignTables } from '../../components/BarDesign';
 import { OtherWorksTable } from '../../components/OtherWorks';
 import { formatNumber } from '../../lib/format';
@@ -70,12 +70,13 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
         </dl>
         <div className="relative mt-4 space-y-0.5 border-t border-white/20 pt-3 text-sm">
           <p>{tr('নির্মিত এলাকার প্রতি বর্গফুটে:', 'For each sq ft of built-up area:')} {wholeMoney(cost.perSqft)} · {formatNumber(r.volumes.area.sqft)} {tr('বর্গফুট (এক তলা × তলার সংখ্যা)', 'sq ft (one floor × number of floors)')}</p>
+          {buildingOnlyPerSqft(r) !== null && <p data-building-only>{tr('শুধু ভবনের প্রতি বর্গফুটে (সীমানা দেয়াল ও সেপটিক ট্যাংক ছাড়া):', 'Building only, per sq ft (without the boundary wall and septic tank):')} {wholeMoney(buildingOnlyPerSqft(r)!)}</p>}
           <p>{tr('কার্পেট এরিয়ার প্রতি বর্গফুটে:', 'For each sq ft of carpet area:')} {cost.perCarpetSqft === null ? tr('দেওয়া হয়নি', 'not entered') : wholeMoney(cost.perCarpetSqft)}</p>
           {flatShareText(inputs) && <p className="font-semibold" data-testid="flats">{tr(...flatShareText(inputs)!)}</p>}
         </div>
       </div>
       {source === 'none' && (
-        <Notice tone="bad">{tr('মোট খরচ অসম্পূর্ণ: কোনো ফাউন্ডেশন ধরা যায়নি, কারণ ধরে নেওয়া পাইলও ভবনের নিচে ধরে না। মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে। ফ্ল্যাট ও তলার ভাগেও ফাউন্ডেশন নেই।', 'The total is incomplete: no foundation could be counted, as even assumed piles do not fit under the building. A soil report and an engineer’s design are needed. The flat and floor shares leave it out too.')}</Notice>
+        <Notice tone="bad">{noFoundationNote(inputs)[lang]}</Notice>
       )}
       {!pilesConfirmed && <Notice tone="warn">{tr(`${inputs.pileCount}টি পাইল নিশ্চিত নয়, কাঠামোর নকশা থেকে নিতে হবে।`, `${inputs.pileCount} piles are not confirmed. The number must come from the structural design.`)}</Notice>}
       {cost.pileRateMissing && (

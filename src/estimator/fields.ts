@@ -80,9 +80,9 @@ export const SECTIONS: Section[] = [
         { type: 'select', noConfirm: true, options: {
           katha: { bn: 'কাঠা', en: 'Katha' }, sqft: { bn: 'বর্গফুট', en: 'Sq ft' }, decimal: { bn: 'শতাংশ (ডেসিমাল)', en: 'Decimal (shotok)' },
         } }),
-      f('floors', 1, 1, 20, '', 'architect', ['এখন কত তলা হবে', 'Floors built now'],
+      f('floors', 1, 1, 40, '', 'architect', ['এখন কত তলা হবে', 'Floors built now'],
         ['এখন যত তলা বানানো হবে, নিচতলাসহ। বিম, কলাম, স্ল্যাব, দেয়াল, প্লাস্টার ও টাইলস এই সংখ্যা দিয়ে গুণ হয়, কিন্তু পাইল ও পাইল ক্যাপ হয় না। ভুল হলে পুরো হিসাব ভুল হবে।', 'The floors built now, with the ground floor. Beams, columns, slabs, walls, plaster and tiles are multiplied by it, but piles and pile caps are not. If wrong, the whole estimate is wrong.'], INT),
-      f('foundationFloors', null, 0, 30, '', 'engineer', ['ফাউন্ডেশন কত তলার জন্য', 'Foundation designed for (floors)'],
+      f('foundationFloors', null, 0, 40, '', 'engineer', ['ফাউন্ডেশন কত তলার জন্য', 'Foundation designed for (floors)'],
         ['পাইল ও পাইল ক্যাপ কত তলার ভার নেওয়ার মতো হবে। খালি রাখলে এখনকার তলার সমান। পরে তলা বাড়ানোর পরিকল্পনা থাকলে বেশি দিন। 0 দিলে পাইল থাকবে না, মাটির ওপরে ফুটিং বা র‍্যাফট ধরা হবে।', 'How many floors the piles and pile caps are made to carry. Left empty, the same as the floors built now. Enter more if floors will be added later. Enter 0 for no piles, with footings or a raft on the ground instead.'],
         { ...INT, optional: true }),
       f('units', 2, 1, 20, '', 'architect', ['প্রতি তলায় ফ্ল্যাট', 'Flats per floor'],
@@ -101,7 +101,7 @@ export const SECTIONS: Section[] = [
       f('groundUnits', null, 1, 20, '', 'architect', ['নিচতলায় ফ্ল্যাটের সংখ্যা', 'Flats on the ground floor'],
         ['খালি রাখলে প্রতি তলার ফ্ল্যাটের সমান (এক তলার ভবনেও এটাই মানা হয়)। কম ফ্ল্যাট দিলে প্রতিটি বড় হয়, আর তার দাম তার আয়তন অনুযায়ী ভাগ হয়।', 'Left empty, the same as the flats per floor (a 1-floor building uses it too). Fewer flats are larger, and each pays a share by its area.'],
         { ...INT, optional: true, noConfirm: true }),
-      f('unitArea', 1500, 100, 10000, 'sq ft', 'architect', ['প্রতি ফ্ল্যাটের আয়তন', 'Area per flat'],
+      f('unitArea', 1500, 25, 10000, 'sq ft', 'architect', ['প্রতি ফ্ল্যাটের আয়তন', 'Area per flat'],
         ['একটি ফ্ল্যাটের বিক্রির আয়তন, সিঁড়ি, লিফট ও লবির ভাগসহ (প্রতি তলার মোট আয়তন = ফ্ল্যাটের সংখ্যা × এই আয়তন)। শুধু ফ্ল্যাটের ভেতরের আয়তন জানা থাকলে তার সাথে প্রায় ১৫–২০% যোগ করুন। ভুল হলে স্ল্যাব, টাইলস ও প্রতি বর্গফুট খরচ ভুল হবে।', 'The saleable area of one flat, with its share of the stairs, lift and lobby (each floor = flats × this area). If you know only the area inside the flat, add about 15–20%. If wrong, slab, tiles and cost per sq ft are wrong.']),
       f('carpetArea', null, 50, 10000, 'sq ft', 'architect', ['প্রতি ফ্ল্যাটের কার্পেট এরিয়া', 'Carpet area per flat'],
         ['ফ্ল্যাটের ভেতরের ব্যবহারযোগ্য মেঝে। শুধু প্রতি বর্গফুটের আলাদা খরচ দেখাতে লাগে।', 'The usable floor inside one flat. Only used to show a separate cost per sq ft.'], { optional: true }),
@@ -202,6 +202,11 @@ export const SECTIONS: Section[] = [
       f('foundationContingencyPct', 10, 0, 50, '%', 'engineer', ['পাইলের সম্ভাব্য বাড়তি খরচ', 'Contingency on the piles'],
         ['পাইলের সংখ্যা আর দৈর্ঘ্য মাটি ও নকশার ওপর বদলাতে পারে। পাইলের খরচের এই অংশ মোট খরচে আলাদা লাইনে যোগ হয়, যাতে বাড়তি টাকা চোখে পড়ে, পাইলের সংখ্যায় লুকিয়ে না থাকে।', 'The number and length of the piles can change with the soil and the design. This share of the pile cost is added to the total as its own line, so the extra money is in plain sight instead of hidden in the number of piles.'],
         { noConfirm: true }),
+      // The piling switch (2026-12-20, the owner's order): without a soil report the piling cost can be left out; the
+      // foundation is then not included and the total is incomplete. With a report that needs piles it is locked on.
+      f('withPiling', 'auto', 0, 0, '', 'engineer', ['পাইলিংয়ের খরচ ধরুন', 'Include piling cost'],
+        ['নিজে থেকে: নকশায় পাইল লাগলে ধরা হয়; ২ তলা পর্যন্ত ছোট ভারবাহী দেয়ালের ভবনে ধরা হয় না। হ্যাঁ: ২ তলার ছোট ভবনেও পাইল। না: মাটির রিপোর্ট না থাকলে পাইল বাদ, তখন ফাউন্ডেশন ধরা থাকে না আর মোট খরচ অসম্পূর্ণ। মাটির রিপোর্টে পাইল লাগলে সবসময় ধরা হয়।', 'Automatic: counted when the design needs piles; not for a small load-bearing building of up to 2 floors. Yes: piles for a small 2-floor building too. No: without a soil report the piles are left out; the foundation is then not included and the total is incomplete. When a soil report needs piles, they are always counted.'],
+        { type: 'select', noConfirm: true, options: CHOICE }),
       f('pileWithoutTest', false, 0, 0, '', 'engineer', ['মাটি পরীক্ষা ছাড়া পাইল ধরুন', 'Estimate piles without a soil test'],
         ['অ্যাপ নিজে দেয়: মাটির রিপোর্ট ছাড়া পাইল ধরে নেওয়া মাটিতে হিসাব হলে চালু থাকে, যাতে সংরক্ষিত এস্টিমেটেও তা বোঝা যায়।', 'Set by the app: on when the piles are worked out on the assumed soil without a soil report, so a saved estimate still says so.'],
         { type: 'checkbox', noConfirm: true, hidden: true }),
@@ -343,8 +348,8 @@ export const SECTIONS: Section[] = [
         ['যাচাই না করা দর; ব্র্যান্ড ও মাপের ওপর অনেক বদলায়। ভুল হলে ফিনিশিং খরচ ভুল হবে।', 'Unverified rate; varies a lot by brand and size. If wrong, finishing cost is wrong.'], EXAMPLE),
       f('labourPct', 25, 0, 100, '%', 'contractor', ['শ্রমিক ও অন্যান্য খরচ', 'Labour and other costs'],
         ['ঢালাই, গাঁথনি, প্লাস্টার ও টাইলসের মালামালের খরচের ওপর হার। ঠিকাদারেরা সাধারণত প্রতি বর্গফুটে ৳180–250 নেন, যা এই মালামালের প্রায় 20–30%। কোটেশন নিন।', 'A percentage of the materials for concrete, brickwork, plaster and tiles. Contractors usually ask ৳180–250 a sq ft, about 20–30% of these materials. Get a quote.'], EXAMPLE),
-      f('rateBoredPile', null, 0, 100000, '৳/m', 'contractor', ['বোরড পাইলের কাজ', 'Bored piling work'],
-        ['৫০০ মিমি (২০ ইঞ্চি) পাইলের প্রতি মিটারে বোরিং ও যন্ত্রের খরচ, কংক্রিট ও রড ছাড়া। অন্য মাপের পাইলে দর ব্যাসের অনুপাতে বাড়ে বা কমে (৬১০ মিমিতে ১.২ গুণ, ৪০৬ মিমিতে ০.৮ গুণ)। ফাঁকা থাকলে মোট খরচ কম দেখাবে।', 'Boring and rig cost per metre of a 500 mm (20 inch) pile, without concrete and steel. Other sizes go up or down with the width (1.2 times for 610 mm, 0.8 times for 406 mm). While empty, the total is too low.'], { optional: true }),
+      f('rateBoredPile', 1800, 0, 100000, '৳/m', 'contractor', ['বোরড পাইলের কাজ', 'Bored piling work'],
+        ['৫০০ মিমি (২০ ইঞ্চি) পাইলের প্রতি মিটারে বোরিং ও যন্ত্রের খরচ, কংক্রিট ও রড ছাড়া। অন্য মাপের পাইলে দর ব্যাসের অনুপাতে বাড়ে বা কমে (৬১০ মিমিতে ১.২ গুণ, ৪০৬ মিমিতে ০.৮ গুণ)। ফাঁকা থাকলে মোট খরচ কম দেখাবে।', 'Boring and rig cost per metre of a 500 mm (20 inch) pile, without concrete and steel. Other sizes go up or down with the width (1.2 times for 610 mm, 0.8 times for 406 mm). While empty, the total is too low.'], { optional: true, ...EXAMPLE }),
       f('ratePrecastPile', null, 0, 100000, '৳/m', 'contractor', ['প্রিকাস্ট পাইলের কাজ', 'Precast piling work'],
         ['প্রতি মিটারে বাড়তি তৈরি, পরিবহন ও ড্রাইভিং খরচ, কংক্রিট ও রড ছাড়া। কোটেশনে মালামাল থাকলে আলাদা করুন, নইলে দুইবার গোনা হবে।', 'Extra casting, transport and driving cost per metre, without concrete and steel. If the quote includes materials, split them out or they are counted twice.'], { optional: true }),
       f('labourConcrete', null, 0, 300, '%', 'contractor', ['কংক্রিট: শ্রমিকের হার', 'Concrete: labour rate'],
@@ -408,6 +413,22 @@ export const SECTIONS: Section[] = [
         ['খালি থাকলে 10 মিমি।', 'Empty: 10 mm.'], { optional: true, noConfirm: true }),
       f('slabBarAt', null, 75, 450, 'mm', 'engineer', ['ছাদের রডের দূরত্ব (ছোট দিকে)', 'Slab bar spacing (short span)'],
         ['খালি থাকলে 150 মিমি; লম্বা দিকে ও ওপরের রডে 50 মিমি বেশি। কখনো ছাদের পুরুত্বের 3 গুণ বা 450 মিমির বেশি নয়।', 'Empty: 150 mm; 50 mm more along the long span and for the top bars. Never more than 3 times the slab thickness or 450 mm.'], { optional: true, noConfirm: true }),
+      // The concrete core (highRise.ts, 2026-12-20, the owner's order): BNBC-based planning values as defaults
+      // [VERIFY with the engineer]; changing them changes nothing until the engineer enters a value.
+      f('coreWallMm', null, 150, 500, 'mm', 'engineer', ['লিফট ও সিঁড়ির কংক্রিট দেয়ালের পুরুত্ব', 'Thickness of the concrete lift and stair walls'],
+        ['খালি থাকলে: 33 মিটার পর্যন্ত উঁচু ভবনে 200 মিমি; উঁচু ভবনে 60 মিটার পর্যন্ত 250, 90 মিটার পর্যন্ত 300, তার ওপরে 350 মিমি। এগুলো পরিকল্পনার মান, প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Empty: 200 mm up to 33 m high; in a high-rise building 250 mm up to 60 m, 300 mm up to 90 m, 350 mm above. These are planning values; check them with the engineer.'], { optional: true, noConfirm: true }),
+      f('coreLiftWalls', 'yes', 0, 0, '', 'engineer', ['লিফটের চারপাশে কংক্রিটের দেয়াল', 'Concrete walls round the lifts'],
+        ['হ্যাঁ: প্রতিটি লিফটের চারপাশে কংক্রিটের দেয়াল (সাধারণ নিয়ম)। না: লিফটের চারপাশে ইটের দেয়াল; প্রকৌশলী বললে তবেই।', 'Yes: concrete walls round every lift (the usual rule). No: brick walls round the lifts; only if the engineer says so.'],
+        { type: 'select', noConfirm: true, options: { yes: CHOICE.yes, no: CHOICE.no } }),
+      f('coreStairWalls', 'auto', 0, 0, '', 'engineer', ['সিঁড়ির চারপাশে কংক্রিটের দেয়াল', 'Concrete walls round the stairs'],
+        ['নিজে থেকে: শুধু উঁচু ভবনে (33 মিটারের বেশি), লিফটের দেয়ালের পাশে। হ্যাঁ: সব ভবনে। না: কখনো নয়।', 'Automatic: only in a high-rise building (over 33 m), against the lift walls. Yes: in every building. No: never.'],
+        { type: 'select', noConfirm: true, options: CHOICE }),
+      // The column grid (piling.ts spanOf) and the secondary beams (space.ts secondaryBeamFactor), 2026-12-20, the owner's
+      // order: engineer's fields whose defaults keep today's results [VERIFY with the engineer].
+      f('maxColumnSpan', 5, 3, 10, 'm', 'engineer', ['কলামের মাঝে সবচেয়ে বড় দূরত্ব', 'Longest span between columns'],
+        ['কলামের সারি এমনভাবে বসে যাতে কোনো দূরত্ব এর বেশি না হয়। সাধারণত 5 মিটার। বড় দিলে কলাম ও বিম কমে, কিন্তু বিম ও স্ল্যাব ভারী হয়; প্রকৌশলীর নকশা অনুযায়ী দিন।', 'The column lines are set so that no span is longer than this. Usually 5 m. A longer span means fewer columns and beams, but deeper beams and slabs; enter what the engineer designs.'], { noConfirm: true }),
+      f('secondaryBeamFactor', null, 1, 2, '', 'engineer', ['ছোট বিমের গুণক', 'Secondary beam factor'],
+        ['কলামের সারির বিমের ওপরে ঘরের মাঝের ছোট বিম কতটা, তার গুণক। খালি থাকলে প্রায় 1.34 (নমুনা নকশার 200 মিটার বিম, কলামের সারিতে 149.5 মিটার)। 1 দিলে শুধু কলামের সারির বিম।', 'How many more beams a floor has than those on the column lines (the secondary beams between rooms). Empty: about 1.34 (the reference plan\'s 200 m of beams against 149.5 m on its column lines). 1 means beams on the column lines only.'], { optional: true, noConfirm: true }),
     ],
   },
 ];

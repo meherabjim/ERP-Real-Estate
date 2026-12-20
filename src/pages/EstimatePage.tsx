@@ -30,7 +30,7 @@ import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AutoPlan } from './estimate/AutoPlan';
-import { AUTO_KEYS, chooseFoundation, designFits, forFoundation, foundationFloorsOf, foundationTooLow, loadTestSaving, PILE_CHOICES, planFromReport, shallowSoil } from '../estimator/design';
+import { AUTO_KEYS, chooseFoundation, deepPileNote, pilingSwitch, designFits, forFoundation, foundationFloorsOf, foundationTooLow, loadTestSaving, PILE_CHOICES, planFromReport, shallowSoil } from '../estimator/design';
 import { serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, fitSpace, roomPlanText } from '../estimator/space';
 import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
@@ -159,7 +159,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // While a value is wrong the result stays on the last correct one, but a mistyped carpet area is still pointed out.
   // The fields shown in a part. Each switch is followed by its price, so the price is easy to find and change.
   const shownFields = (fields: InputField[]): InputField[] => fields
-    .filter((f) => !f.hidden && !auto.includes(f.key) && !(soil && f.key === 'pileWithoutTest') && !NEAR_SWITCH.has(f.key))
+    .filter((f) => !f.hidden && !auto.includes(f.key) && !(soil && f.key === 'pileWithoutTest') && !NEAR_SWITCH.has(f.key) && !(f.key === 'withPiling' && !pilingSwitch(fitted, source).show))
     .flatMap((f) => [f, ...(PRICE_OF[f.key] ?? []).filter((k) => (k !== 'groundUnits' || ((raw.groundUse ?? 'flats') === 'flats' && Number(parsed.floors) >= 1)) && (!FINISH_PARTS.includes(k) || raw.withFinishes === true)).map((k) => FIELD_BY_KEY[k])]);
   const roomPlan = useMemo(() => (valid ? roomPlanText(fitRooms(entered), entered) : carpetWarning(parsed)), [valid, entered, parsed]);
   // How much of the land one floor covers, with a warning above the usual RAJUK limit.
@@ -388,7 +388,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         boreholes: soilDoc.data.doc.boreholes.length, water: designWater(soilDoc.data.doc)?.depth ?? null,
         bearingTop: bearingLayer(soilDoc.data.doc)?.top ?? null, weakest: capacity?.lowest_borehole ?? shallow?.borehole ?? null,
       } : null}
-      why={[choice.why.bn, choice.why.en]}
+      why={[choice.why.bn, choice.why.en]} warn={choice.warn ? [choice.warn.bn, choice.warn.en] : null}
       rates={rates.map((x) => ({ key: x.key, name: x.name, unit: x.unit, date: x.date }))}
       guide={{ perPileKn: useDesign ? null : perPileKn, fromReport: source === 'report', soil: soilFacts, loadTest: useDesign ? null : loadTest, sizeWhy: useDesign || !planned?.tooMany ? null : pileSizeWhy(planned.tooMany, planned.patch) }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
@@ -485,6 +485,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                 {shownFields(s.fields).map((f) => (
                   <InputBox
                     key={f.key} field={shownField(f, raw)} value={raw[f.key]} error={errors[f.key]} source={defaults[f.key]} isDefault={same(parsed[f.key], defaults[f.key]?.value)} onChange={(v) => changeInput(f.key, v)}
+                    locked={f.key === 'withPiling' ? pilingSwitch(fitted, source).locked : null}
                     placeholder={f.key === 'openingArea' ? tr(`অটো: ${formatNumber(openingsFromRooms(inputs))}`, `Auto: ${formatNumber(openingsFromRooms(inputs))}`) : undefined}
                   />
                 ))}
@@ -495,6 +496,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                   {source !== 'design' && (
                     <Notice tone={source === 'none' ? 'bad' : choice.warn ? 'warn' : undefined} className="mt-4">
                       {tr('ফাউন্ডেশন: ', 'Foundation: ')}{choice.why[lang]}{choice.warn && <> {choice.warn[lang]}</>}
+                      {deepPileNote(inputs) && <strong className="mt-1 block" data-deep-piles>{deepPileNote(inputs)![lang]}</strong>}
                       {shallow && <> {tr(
                         `মাটির রিপোর্টের SPT থেকে ভারবহন ক্ষমতা: ${shallow.borehole}, ${Number(shallow.depth.toFixed(1))} মিটারে ${shallow.soil === 'sand' ? 'বালি' : shallow.soil === 'silt' ? 'পলি' : 'কাদা'}, ${shallow.factor} × N ${shallow.n} = ${shallow.bearing} কিলোনিউটন/বর্গমিটার${ownBearing ? `; আপনার দেওয়া ${formatNumber(Number(inputs.soilBearing))} ব্যবহার হচ্ছে` : ''}।`,
                         `Bearing capacity from the soil report's SPT: ${shallow.borehole}, ${shallow.soil} at ${Number(shallow.depth.toFixed(1))} m, ${shallow.factor} × N ${shallow.n} = ${shallow.bearing} kN/m²${ownBearing ? `; the ${formatNumber(Number(inputs.soilBearing))} you entered is used` : ''}.`)}</>}

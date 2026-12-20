@@ -397,15 +397,19 @@ describe('load and brick checks', () => {
     // Hand calculation, 23,586 kN, with the lift walls a 10-floor building has: 8.7 m x 0.2 m x (3 m + 0.15 m of the pit) a floor.
     // 2026-12-18 BNBC loads: brickwork at 19 kN/m³ (BNBC 2020 Part 6, Section 2.2), not 18: 1 kN more for every m³ of
     // wall and parapet.
-    expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24 + (r.volumes.wall + r.volumes.parapet) * (19 - 18), 0);
+    // 2026-12-20 (the owner's order: the core walls replace brick walls): the lift's 8.7 m of wall a floor is no longer
+    // also counted as 127 mm brick, 2.875 m high (3 m less the slab), at the hand calculation's 18 kN/m³.
+    expect(ownWeight(r)).toBeCloseTo(23586 + 10 * 8.7 * 0.2 * 3.15 * 24 - 10 * 8.7 * 2.875 * 0.127 * 18 + (r.volumes.wall + r.volumes.parapet) * (19 - 18), 0);
     // 2026-12-18 BNBC loads: 50 piles, not 48: the brickwork at 19 kN/m³ and the roof's live load (not set to 0 here).
-    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 50 }); // 46 without the lift walls; 96 when the pile value was halved
+    // 2026-12-20: 49, as the lift walls take the place of that much brick wall (the owner's order).
+    expect(pileCheck({ ...ten, liveLoad: 0, finishLoad: 0 }, r, cap)).toMatchObject({ tooFew: true, atLeast: 49 }); // 46 without the lift walls; 96 when the pile value was halved
     // 3,000 sq ft x 10 floors is 2,787.09 m2. With 2 kN/m2 for people and 1 for finishes, that adds 8,361 kN.
     // 2026-12-18 BNBC loads: finishes 1.5 kN/m², not 1, and 1.5 kN/m² of roof live load over the 278.7 m² footprint:
     // 2,787.09 × 3.5 + 278.709 × 1.5 = 10,172.88 kN.
     expect(floorLoad(ten, r)).toBeCloseTo(10172.88, 1);
     // 2026-12-18 BNBC loads: 69 piles, not 64: (25,449 + 10,173) / 523 with the heavier bricks, finishes and roof.
-    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 69 }); // was 33,263 / 523 (128 when the pile value was halved)
+    // 2026-12-20: 67, (24,846 + 10,173) / 523, as the lift walls take the place of that much brick wall (the owner's order).
+    expect(pileCheck(ten, r, cap)).toMatchObject({ tooFew: true, atLeast: 67 }); // was 33,263 / 523 (128 when the pile value was halved)
     // A larger load from the engineer is used instead, and one below the building's own weight is pointed out.
     expect(pileCheck({ ...ten, buildingLoad: 1e6 }, r, cap).load).toBe(1e6);
     expect(pileCheck({ ...ten, buildingLoad: 100 }, r, cap).loadTooLow).toBe(true);
@@ -661,13 +665,24 @@ describe('the assumed soil for piles without a report', () => {
     const each = SAMPLE_PROFILES.map((r) => Math.min(...r.holes.map((h) => sptCapacityKn(h.spt, 0.508, 18.3, 18)!)));
     expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBe(Math.trunc(Math.min(...each) * 10) / 10);
     expect(each[0]).not.toBe(each[1]);
-    // The floor only lifts soft layers: a 6 kPa floor changes little, a high one a lot. Longer than the readings: none.
+    // The floor only lifts soft layers: a 6 kPa floor changes little, a high one a lot.
     const none = assumedCapacityKn(0.508, 18.3, 0)!.kn;
     expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBeGreaterThanOrEqual(none);
     // 2026-12-18 BNBC loads: within 6%, not 5%: the capacity is now the lower of the usual and BNBC SPT methods, and
     // with BNBC's lower friction the 6 kPa floor lifts a little more (452.6 kN against 428 kN without it).
     expect(assumedCapacityKn(0.508, 18.3, 6)!.kn).toBeLessThan(none * 1.06);
     expect(assumedCapacityKn(0.508, 18.3, 40)!.kn).toBeGreaterThan(none * 1.2);
-    expect(assumedCapacityKn(0.508, 35, 6)).toBeNull();
+    // Changed 2026-12-20 (the owner's order: piles longer than 27.4 m on the assumed soil): longer than a borehole's
+    // readings, its last reading is taken to go on, every 1.524 m, and the same method gives the value. A real
+    // report's borehole is never extended: past its readings, no value.
+    const goOn = (spt: [number, string, number][], to: number) => {
+      const out = [...spt]; const last = spt[spt.length - 1];
+      while (out[out.length - 1][0] < to - 0.05) out.push([out[out.length - 1][0] + 1.524, last[1], last[2]]);
+      return out;
+    };
+    const deep = SAMPLE_PROFILES.map((r) => Math.min(...r.holes.map((h) => sptCapacityKn(goOn(h.spt, 35), 0.508, 35, 18)!)));
+    expect(assumedCapacityKn(0.508, 35, 6)!.kn).toBeCloseTo(Math.trunc(Math.min(...deep) * 10) / 10, 0);
+    expect(assumedCapacityKn(0.508, 35, 6)!.kn).toBeGreaterThan(assumedCapacityKn(0.508, 27.4, 6)!.kn);
+    expect(sptCapacityKn(SAMPLE_PROFILES[1].holes[2].spt, 0.508, 35, 18)).toBeNull();
   });
 });

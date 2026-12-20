@@ -39,11 +39,17 @@ export function parseInputs(raw: Inputs): Inputs {
   }));
 }
 
-function checkNumber(n: number | null, f: InputField, limits: Limits): Text | null {
+/**
+ * The smallest flat or house, sq ft. The field itself goes down to 25 sq ft (migration 005800) for one small room
+ * such as a guard booth; a flat or a house still needs 100.
+ */
+export const FLAT_MIN_SQFT = 100;
+
+function checkNumber(n: number | null, f: InputField, limits: Limits, atLeast = -Infinity): Text | null {
   if (n === null) return f.optional && !f.askedFirst ? null : empty;
   if (!Number.isFinite(n)) return bad;
   if (f.integer && !Number.isInteger(n)) return whole;
-  const min = limits[f.key]?.min_value ?? f.min;
+  const min = Math.max(atLeast, limits[f.key]?.min_value ?? f.min);
   const max = limits[f.key]?.max_value ?? f.max;
   if (n < min || n > max) return { bn: `${min} থেকে ${max}-এর মধ্যে দিন।`, en: `Must be between ${min} and ${max}.` };
   return null;
@@ -54,7 +60,7 @@ export function checkInputs(inputs: Inputs, limits: Limits): Record<string, Text
   for (const f of FIELDS) {
     const v = inputs[f.key];
     let error: Text | null = null;
-    if (f.type === 'number') error = checkNumber(v, f, limits);
+    if (f.type === 'number') error = checkNumber(v, f, limits, f.key === 'unitArea' && inputs.buildingType !== 'room' ? FLAT_MIN_SQFT : -Infinity);
     else if (f.type === 'select') error = isEmpty(v) ? (f.optional ? null : empty) : Object.hasOwn(f.options!, v) ? null : bad;
     else if (f.type === 'text') error = v.length > f.max ? bad : null;
     else if (f.type === 'depths') {

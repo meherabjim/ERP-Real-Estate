@@ -91,7 +91,11 @@ describe('a planned pile load test', () => {
     const i = { ...base, floors: 10, units: 4, unitArea: 1120 };
     const choices = PILE_CHOICES.map((c) => ({ ...c, capacity: cap(c.pileDia * c.pileLength * 22) }));
     const s = loadTestSaving(i, choices)!;
-    expect(s.after).toBeLessThan(s.before);
+    // 2026-12-18 sanity grid (a pile raft cheaper than the caps is taken): with the test the cheapest is a pile raft of
+    // more but much shorter piles (287 of 15.2 m against 271 of 24.4 m), so the check is the metres of pile, not the count.
+    const metres = (p: ReturnType<typeof planFromReport>) => (p!.patch.pileCount as number) * (p!.patch.pileLength as number);
+    expect(metres(planFromReport({ ...i, pileLoadTest: true }, choices))).toBeLessThan(metres(planFromReport(i, choices)));
+    expect(s.after).toBe(planFromReport({ ...i, pileLoadTest: true }, choices)!.patch.pileCount);
     expect(s.saving).toBeCloseTo(planFromReport(i, choices)!.total - planFromReport({ ...i, pileLoadTest: true }, choices)!.total, 6);
     expect(loadTestSaving({ ...i, pileLoadTest: true }, choices)).toBeNull();
   });
@@ -310,26 +314,35 @@ describe('choosing the foundation', () => {
     expect(none(building(4, { soilBearing: 20 })).source).toBe('assumedPiles');
   });
 
-  it('counts no foundation only when even the assumed piles do not fit under the building, and marks the total incomplete', () => {
+  it('counts the closest pile raft when even the assumed piles do not fit, and marks a missing foundation incomplete', () => {
     // Changed 2026-12-18: this was 12 floors of one 1200 sq ft flat. With the 10% gone from the load (2026-12-17) and,
     // when no usual pile fits, wider piles, longer piles and a pile raft tried in turn (the owner's order), 12 floors
     // now stand on 80 piles 3 widths apart. 18 floors of the same flat still find nothing that fits.
     const twelve = chooseFoundation(building(12, { units: 1, unitArea: 1200, soilBearing: 100 }), { plan: null, soil: null, report: false });
-    expect([twelve.source, twelve.inputs.pileCount]).toEqual(['assumedPiles', 80]);
+    // 2026-12-18 sanity grid: 53 piles under a pile raft, not 80 under separate caps: the cheaper of the two is taken.
+    // 2026-12-20: 51, as the lift walls now take the place of 8.7 m of brick wall a floor (the owner's order), which
+    // makes the building a little lighter.
+    expect([twelve.source, twelve.inputs.pileCount, twelve.inputs.pileRaft]).toEqual(['assumedPiles', 51, true]);
     const i = building(18, { units: 1, unitArea: 1200, soilBearing: 100 });
     const c = chooseFoundation(i, { plan: null, soil: null, report: false });
     // The cheapest assumed piles need more room than the building has at the usual spacing.
     const a = assumedPiles(i);
     expect(a.fits).toBe(false);
     expect(a.plan!.patch.pileCount as number).toBeGreaterThan(pileRoom({ ...forFoundation(i), ...a.plan!.patch }));
-    expect([c.kind, c.source, c.inputs.pileCount, c.inputs.capConcrete]).toEqual(['none', 'none', 0, 0]);
-    expect(c.warn!.en).toContain('the total is incomplete');
-    const r = calculateEstimate(c.inputs);
-    expect(sourceOf(c.inputs, r)).toBe('none');
+    // 2026-12-18 (the owner: never no foundation): the pile raft closest to fitting is counted, marked for the engineer.
+    expect([c.kind, c.source, c.inputs.pileRaft, c.inputs.pileWithoutTest]).toEqual(['pile', 'assumedPiles', true, true]);
+    expect(c.inputs.pileCount as number).toBeGreaterThan(pileRoom({ ...forFoundation(i), ...c.inputs }));
+    expect(c.warn!.en).toContain('[VERIFY with the engineer]');
+    expect(c.warn!.en).toContain('the closest option is counted');
+    expect(notIncluded(calculateEstimate(c.inputs), 'en', c.source)).not.toContain(NO_FOUNDATION.en);
+    // An estimate with no foundation (only one saved without piles or footings now) is still marked incomplete.
+    const bare = { ...c.inputs, pileCount: 0, capConcrete: 0, quakePiles: 0, pileRaft: false };
+    const r = calculateEstimate(bare);
+    expect(sourceOf(bare, r)).toBe('none');
     expect(costName(r, 'en', 'none')).toBe('Incomplete – no foundation: subtotal');
     expect(notIncluded(r, 'en', 'none').startsWith(NO_FOUNDATION.en)).toBe(true);
     // The flat's share says it leaves the foundation out.
-    expect(flatShareText(c.inputs)![1]).toContain('without the foundation');
+    expect(flatShareText(bare)![1]).toContain('without the foundation');
     // With a foundation, it is never said to be missing.
     const piled = chooseFoundation(building(6), { plan: null, soil: null, report: false });
     expect(notIncluded(calculateEstimate(piled.inputs), 'en', piled.source)).not.toContain(NO_FOUNDATION.en);
@@ -389,7 +402,8 @@ describe('a pile raft', () => {
     expect(next.capConcrete).toBe(Math.ceil(caps.m3 * 10) / 10);
     expect(caps.groups[0].a * caps.groups[0].b).toBeLessThan(1.5 * g.footprintM2);
     // Few piles keep separate caps.
-    expect(capDetail({ ...next, pileCount: 30, columnCount: g.columns })?.raft).toBeUndefined();
+    // 2026-12-18 sanity grid: the plan is now a designed pile raft (cheaper than the caps), so the caps are asked for.
+    expect(capDetail({ ...next, pileRaft: false, pileCount: 30, columnCount: g.columns })?.raft).toBeUndefined();
     // The pit is dug for the whole raft, which is larger than the building.
     const v = calculateEstimate(next).volumes;
     const raftPit = (caps.groups[0].a + 0.6) * (caps.groups[0].b + 0.6);

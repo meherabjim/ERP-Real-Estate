@@ -5,7 +5,8 @@
  * Cement and bricks are rounded up, because they are bought whole, and their cost
  * uses the rounded quantity, so quantity × rate always matches the cost shown.
  */
-import { beamDetail, FRAME, groundSlabSteel, liftWallM3, slabDetail, stairM3 } from './bars';
+import { beamDetail, coreM3, FRAME, groundSlabSteel, slabDetail, stairM3 } from './bars';
+import { concreteLiftWalls, concreteStairs, coreWallThickness, liftCount } from './highRise';
 import { builtArea, columnGrid, columnStages, footingDepthOf, foundation, LEAN } from './piling';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
 import { contingencyRow, hasLift, isOn, LIFT_FLOORS, LITRES_PER_PERSON, otherWorks, PEOPLE_PER_FLAT, stairFlights } from './works';
@@ -184,6 +185,8 @@ export function isLoadBearing(i: Inputs): boolean {
   if (s === 'loadBearing') return true;
   if (s === 'frame') return false;
   const floors = Number(i.buildingFloors ?? i.floors) || 0;
+  // On 2 floors piles are an option, off unless "Include piling cost" is 'yes' (2026-12-20): then it is a frame on piles.
+  if (floors === SMALL_JOB.floors && i.withPiling === 'yes') return false;
   return String(i.foundationType ?? 'auto') === 'auto' && floors <= SMALL_JOB.floors && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft;
 }
 /** A load-bearing building has no columns, beams, pile caps, footings or piles: the walls carry the roof. */
@@ -242,7 +245,7 @@ export const outerWall = (i: Inputs) => Number(i.outerWallThickness ?? i.wallThi
  * openings and the parts under the beams. `units` is the number of flats on it, or a parking floor. Another number of
  * flats than the typical floor changes the room walls only: the outer walls stay.
  */
-function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number): StoreyWalls {
+function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number, core = 0): StoreyWalls {
   let length: number;
   let open: number;
   if (units === 'parking') {
@@ -258,6 +261,9 @@ function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number): S
   // thickness, the rest at the inner one. A parking floor's guard room and toilet are inner walls. [DECIDE] Room walls
   // still use the metres per room; the plan's room-size formula (section 9, point 3) is left for later.
   const outer = units === 'parking' ? 0 : Math.min(outerWallLength(i, perimeter), length);
+  // The concrete core's walls (bars.ts coreM3) stand where inner brick walls would be (2026-12-20): that length of
+  // inner wall is left out, at most all of it.
+  length -= Math.min(Math.max(0, core), length - outer);
   const inner = length - outer;
   const thickOut = outerWall(i);
   // A wall stops at the underside of the slab, or of the beam where there is one above it.
@@ -297,6 +303,13 @@ export function calculateVolumes(i: Inputs) {
   const loadBearing = isLoadBearing(i);
   // Smaller columns on upper floors (piling.ts, columnStages).
   const stages = columnStages(i);
+  // The lifts (highRise.ts liftCount), for the whole building's homes and floor, and the core wall thickness.
+  const whole = { ...i, floors: i.buildingFloors ?? i.floors };
+  const lifts = liftCount(hasLift(i), i, homeCount(whole), whole.floors * i.units * builtArea(i) * SQFT_TO_M2);
+  const coreWall = coreWallThickness(i, FRAME.lift.wall);
+  // One shared core a floor (bars.ts coreM3): the lift bank, and in a high-rise building the stairs against it.
+  // Which shafts are concrete is the engineer's choice (highRise.ts concreteLiftWalls, concreteStairs; defaults as before).
+  const core = coreM3(i.columnHeight, i.buildingFloors ?? i.floors, coreWall, concreteLiftWalls(i) ? lifts : 0, concreteStairs(i));
   const concrete = {
     pile: pileVolume(i.pileCount, i.pileDia, i.pileLength, i.pileShape),
     cap: i.capConcrete as number,
@@ -310,8 +323,9 @@ export function calculateVolumes(i: Inputs) {
     slab: slabVolume(area.m2, i.slabThickness),
     // Flights by the stair rule (works.ts stairFlights): none for 1 floor unless asked, plus the stair to the roof.
     stair: stairFlights(i) * stairM3(i.columnHeight),
-    // A part of the building (partEstimate) keeps the lift walls of the whole building's floors.
-    liftWall: hasLift(i) ? i.floors * liftWallM3(i.columnHeight, i.buildingFloors ?? i.floors) : 0,
+    // A part of the building (partEstimate) keeps the lift walls of the whole building's floors. One shaft a lift, in one
+    // bank; in a high-rise building (highRise.ts) thicker core walls, and core walls round every stair too.
+    liftWall: i.floors * core.m3,
     /** The RCC band on load-bearing walls (step 6), set with the walls below. */
     band: 0,
   };
@@ -320,11 +334,11 @@ export function calculateVolumes(i: Inputs) {
   const parapet = ground ? perimeter * PARAPET.height * PARAPET.thickness : 0;
   // The walls of a typical floor, and of the ground floor when it is used differently (parking, a house, or another
   // number of flats).
-  const typical = storeyWalls(i, i.units, perimeter);
+  const typical = storeyWalls(i, i.units, perimeter, core.length);
   const groundStorey = hasGroundStorey(i);
   const use = groundUse(i);
   const low = groundStorey && !(use === 'flats' && groundHomes(i) === i.units)
-    ? storeyWalls(i, use === 'parking' ? 'parking' : use === 'house' ? i.units : groundHomes(i), perimeter) : null;
+    ? storeyWalls(i, use === 'parking' ? 'parking' : use === 'house' ? i.units : groundHomes(i), perimeter, core.length) : null;
   const upper = i.floors - (low ? 1 : 0);
   const storeys = (f: (w: StoreyWalls) => number) => upper * f(typical) + (low ? f(low) : 0);
   // The RCC band on load-bearing walls: on every floor, as wide as the wall, so it takes the place of that brickwork.
@@ -367,7 +381,7 @@ export function calculateVolumes(i: Inputs) {
     + (2 * Math.max(0, i.beamDepth - i.slabThickness) + i.beamWidth) * i.beamLength * i.floors
     + Math.max(0, area.m2 - i.beamWidth * i.beamLength * i.floors)
     + stairFlights(i) * 12 * (stairM3(i.columnHeight) / 2.3)
-    + (concrete.liftWall > 0 ? (2 * concrete.liftWall) / FRAME.lift.wall : 0)
+    + (concrete.liftWall > 0 ? (2 * concrete.liftWall) / coreWall : 0)
     + (ground && !loadBearing ? 2 * gb.depth * gb.length : 0)
     // The band's two sides.
     + 2 * STRIP.band * bandLength
@@ -401,6 +415,9 @@ export function calculateVolumes(i: Inputs) {
     doorArea: storeys((w) => w.openings),
     /** Homes, and washrooms and kitchens with fittings, in the whole building. */
     homes: homeCount(i),
+    /** The lifts (highRise.ts) and the thickness of their walls, m (the core's in a high-rise building). */
+    lifts,
+    coreWall,
     wetRooms: flatsBuilt * wetRoom + (parkingFloor ? PARKING.washrooms : 0),
     /** The ground floor's use, when it differs from the floors above. */
     ground: low ? { use, homes: groundHomes(i) } : null,

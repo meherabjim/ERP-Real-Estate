@@ -34,7 +34,7 @@ export function MaterialsTable({ inputs, result }: { inputs: Inputs; result: Res
         <tbody>
           {rows.map((r, k) => (
             <tr key={r.id}>
-              <td><b className="font-semibold">{r.name[lang]}</b><span className="block text-xs text-muted">{r.work[lang]}</span></td>
+              <td className="min-w-36"><b className="font-semibold">{r.name[lang]}</b><span className="block text-xs text-muted">{r.work[lang]}</span></td>
               {ids.map((id) => <td key={id} className="num">{amount(id, k)}</td>)}
               <td className="num">{wholeMoney(money[k])}</td>
             </tr>
