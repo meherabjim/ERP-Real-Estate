@@ -977,3 +977,20 @@ Tests: tests/phase5-bill.test.ts.
   on the numbering. No migration.
 - estimator/billExcel.ts: the Excel file (ExcelJS, MIT, loaded only when asked) with formulas: amount = quantity × rate,
   each quantity linked to its measurement sheet cell, SUM subtotals and the grand total. Rates are unchanged.
+
+## Full round, phase 6: checks on a trial copy of the live data (2026-12-21)
+
+Build af493d2 on a copy of the live data (port 5197), the copy's own defaults and rates, no soil report. Each case was
+saved, reopened (same total), and its bill of quantities total equals the estimate total.
+
+| Case | Total | Per sq ft | Built area | Foundation | Piles | Self-check | Months |
+|---|---|---|---|---|---|---|---|
+| a) 1 room 100 sq ft, 1 floor | ৳2,10,638 | ৳1,555 | 135 sq ft | brick strip footing | 0 | 3/5 (steel low, bricks high) | 1 |
+| b) 2F 2×1200, 5 katha | ৳66,83,748 | ৳1,392 | 4,800 sq ft | footings | 0 | 5/5 | 5 |
+| c) 6F 2×1200, 10 katha | ৳2,48,95,785 | ৳1,729 | 14,400 sq ft | assumed piles, pile caps | 52 × 457 mm × 24.4 m | 7/8 (quake high) | 7 |
+| d) 20F 2×1200, 10 katha, piling automatic | ৳9,79,54,579 | ৳2,041 | 48,000 sq ft | assumed piles, pile raft | 99 × 508 mm × 33.5 m | 7/8 (steel high) | 22 |
+| e) as d, piling "No" | ৳9,79,54,579 | ৳2,041 | 48,000 sq ft | as d: piles are needed, so they stay counted, with the warning | 99 | 7/8 | 22 |
+
+For c: the report PDF (Bangla and English) and the drawings PDF are in docs/pdf-check (not committed), and the Excel
+bill was opened. The compare of version 1 (6 floors) and version 2 (7 floors) showed every changed item; the totals
+moved from ৳2,48,95,785 to ৳2,90,91,197.
