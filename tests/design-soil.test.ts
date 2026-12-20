@@ -41,3 +41,84 @@ describe('4A: the safety factors', () => {
       .toEqual([{ fs_used: 2.5, fs_clay: 2.5, fs_sand: 2.5 }]);
   });
 });
+
+import { existsSync, readFileSync } from 'node:fs';
+import { calculateEstimate, type Inputs } from '../src/estimator/calc';
+import { planFromReport, type PileChoice } from '../src/estimator/design';
+import { parseInputs } from '../src/estimator/inputs';
+import { fitSpace } from '../src/estimator/space';
+import { pileValueKn, type Capacity } from '../src/estimator/strict';
+import { readSoilPages, untestedShare } from '../src/soil/readPdf';
+import { toItems } from '../src/soil/pdfText';
+import { storeysWarning } from '../src/soil/safety';
+
+// A 20" pile of 70 ton in the report: about 690 kN with the report's safety factor of 2.5 already in it.
+const cap: Capacity = { complete: true, boreholes: 6, missing: [], strict_kn: 690, fs_used: 2.5, from_spt: false, load_tested: false };
+
+describe('4B: half the capacity without a pile load test', () => {
+  it('reads the rule', () => {
+    expect(untestedShare('d. Pile load test should be performed. If Pile load test is not performed then the value of pile capacity should be considered half.')).toBe(0.5);
+    expect(untestedShare('If load test is not done, take one-third of the value.')).toBeCloseTo(1 / 3, 9);
+    expect(untestedShare('Pile load test should be performed.')).toBeNull();
+  });
+  it('uses half without a test, the report value with one', () => {
+    expect(pileValueKn(cap, { pileUntestedShare: 0.5 })).toBeCloseTo(345, 6);
+    // A planned load test: the rule no longer applies (the safety factor then comes down to 2.0, as before).
+    expect(pileValueKn(cap, { pileUntestedShare: 0.5, pileLoadTest: true })).toBeCloseTo(690 * 2.5 / 2, 6);
+    expect(pileValueKn({ ...cap, load_tested: true }, { pileUntestedShare: 0.5 })).toBe(690);
+    // A report without the rule: unchanged.
+    expect(pileValueKn(cap, {})).toBe(690);
+  });
+  it('more piles when the capacity is halved', async () => {
+    const rows = await db.rpc<any[]>(admin, 'estimate_defaults');
+    const start: Inputs = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), landUnit: 'katha' };
+    const i = fitSpace(parseInputs({ ...start, floors: 20, units: 2, unitArea: 1200, plotKatha: 10 }), false);
+    const choices: PileChoice[] = [{ pileDia: 0.508, pileLength: 18.3, capacity: cap, clayShare: 1 }];
+    const full = planFromReport(i, choices)!;
+    const half = planFromReport({ ...i, pileUntestedShare: 0.5 }, choices)!;
+    expect(full.perPileKn).toBeCloseTo(690, 6);
+    expect(half.perPileKn).toBeCloseTo(345, 6);
+    expect(half.patch.pileCount as number).toBeGreaterThan(1.6 * (full.patch.pileCount as number));
+    expect(calculateEstimate({ ...i, ...half.patch }).cost.total).toBeGreaterThan(calculateEstimate({ ...i, ...full.patch }).cost.total);
+  });
+});
+
+describe('4C: the report against the estimate', () => {
+  it('warns when the floors differ from the report\'s storeys', () => {
+    expect(storeysWarning(10, 20)?.[1]).toBe('The soil report was made for a 10-storey building, but the estimate\'s foundation is for 20 floors. More floors put more load on each pile. Ask the soil consultant whether the report\'s advice holds for this building.');
+    expect(storeysWarning(10, 10)).toBeNull();
+    expect(storeysWarning(null, 20)).toBeNull();
+  });
+});
+
+// The two real reports, as anonymised copies outside the repository (tests/soil-pdf.test.ts reads the same files).
+const DIR = process.env.SOIL_PDFS ?? 'F:/erp-test-temp/soil-pdfs';
+describe.skipIf(!existsSync(`${DIR}/8b1f94d1.pdf`))('4C, 4D: the real reports', () => {
+  for (const [file, holes, pages] of [['8b1f94d1.pdf', 6, 49], ['d4fedb23.pdf', 5, 0]] as const) {
+    it(`reads ${file} page by page: every borehole, storeys, pile length, the no-test rule`, async () => {
+      const data = readFileSync(`${DIR}/${file}`);
+      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise;
+      if (pages) { expect(doc.numPages).toBe(pages); expect(data.length).toBeGreaterThan(10_000_000); }
+      const read: ReturnType<typeof toItems>[] = [];
+      const t0 = Date.now();
+      let longest = 0;
+      for (let n = 1; n <= doc.numPages; n++) {
+        const t = Date.now();
+        read.push(toItems(await (await doc.getPage(n)).getTextContent()));
+        longest = Math.max(longest, Date.now() - t);
+      }
+      await doc.destroy();
+      // One page at a time: no single step long enough to freeze the screen.
+      expect(longest).toBeLessThan(3000);
+      const r = readSoilPages(read);
+      expect(r.file.report.boreholes.map((b) => b.code)).toEqual(Array.from({ length: holes }, (_, k) => `BH-${k + 1}`));
+      expect(r.file.report.storeys).toBe(10);
+      expect(new Set(r.file.report.conclusions.map((c) => c.depth_m)).size).toBe(1);
+      expect(r.file.report.conclusions[0].depth_m).toBeCloseTo(file === '8b1f94d1.pdf' ? 18.288 : 19.812, 3);
+      expect(r.facts.untested_share).toBe(0.5);
+      expect(storeysWarning(r.file.report.storeys, 20)).not.toBeNull();
+      expect(Date.now() - t0).toBeLessThan(60_000);
+    }, 120_000);
+  }
+});

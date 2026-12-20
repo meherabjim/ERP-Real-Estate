@@ -35,6 +35,7 @@ import type { DrawingReading } from '../estimator/dxf';
 import { ModelCard } from './estimate/ModelCard';
 import { DrawingCard } from './estimate/DrawingCard';
 import { BillCard } from './estimate/BillCard';
+import { storeysWarning } from '../soil/safety';
 import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
 import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
@@ -179,9 +180,12 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The rooms and lengths that fit, and the foundation and where it comes from (workOut.ts, design.ts chooseFoundation):
   // the signed design, piles from the report, footings, a raft, piles on the assumed soil friction, or none when even
   // those do not fit. The report's bearing capacity is used unless the user entered their own (ownBearing).
+  // The chosen report's rule for piles without a load test (design round 4B).
+  const knOf = (x: number) => tr(`${formatNumber(Math.round(x))} কিলোনিউটন`, `${formatNumber(Math.round(x))} kN`);
+  const untestedShare = soil ? reports.find((x) => x.id === soil)?.untested_share ?? null : null;
   const { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, bearingSource, choice } = useMemo(() => workOut(entered, {
-    design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null, start: standard,
-  }), [entered, design, soil, plan.data, soilDoc.data, standard]);
+    design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null, start: standard, untestedShare,
+  }), [entered, design, soil, plan.data, soilDoc.data, standard, untestedShare]);
   const inputs = choice.inputs;
   const source = choice.source;
   // The piles in use, from the report or on the assumed friction.
@@ -202,10 +206,10 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // comparing versions in the bill of quantities (phase 5).
   const computeSaved = useCallback((values: Inputs) => {
     try {
-      const w = reopen(values, { design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null }, standard);
+      const w = reopen(values, { design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null, untestedShare }, standard);
       return { inputs: w.choice.inputs, result: calculateEstimate(w.choice.inputs) };
     } catch { return null; }
-  }, [design, soil, plan.data, soilDoc.data, standard]);
+  }, [design, soil, plan.data, soilDoc.data, standard, untestedShare]);
   // The building model (phase 3): the drawing read here, the soil report's sketch, the values entered, the defaults.
   const [drawing, setDrawing] = useState<DrawingReading | null>(null);
   const plotSketch = soil ? reports.find((x) => x.id === soil)?.plot_sketch ?? null : null;
@@ -234,7 +238,9 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     return settlementWarning(doc, footingDepthOf(inputs), width);
   }, [soilDoc.data, caps, inputs]);
   const rawN = useMemo(() => (soilDoc.data?.doc ? rawSptNote(soilDoc.data.doc) : null), [soilDoc.data]);
-  const extraSoil: [string, string][] = [...(settlement ? [settlement] : []), ...(rawN ? [rawN] : [])];
+  // The report made for another number of storeys (design round 4C).
+  const storeysNote = soil ? storeysWarning(reports.find((x) => x.id === soil)?.storeys, foundationFloors) : null;
+  const extraSoil: [string, string][] = [...(storeysNote ? [storeysNote] : []), ...(settlement ? [settlement] : []), ...(rawN ? [rawN] : [])];
   // One pile's value from SPT readings by the usual method and by BNBC 2020 (the lower is used).
   const sptBoth = capacity?.from_spt && capacity.spt_usual_kn != null && capacity.spt_bnbc_kn != null
     ? { usual: capacity.spt_usual_kn, bnbc: capacity.spt_bnbc_kn }
@@ -543,6 +549,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                   )}
                   {!useDesign && planned?.tooMany && (
                     <Notice className="mt-4">{tr(...pileSizeWhy(planned.tooMany, planned.patch))}</Notice>
+                  )}
+                  {!useDesign && source === 'report' && perPileKn && Number(inputs.pileUntestedShare) > 0 && inputs.pileLoadTest !== true && (
+                    <Notice className="mt-4" data-testid="untested-share">{tr(
+                      `রিপোর্টে লেখা: পাইল লোড টেস্ট না হলে পাইলের ক্ষমতার ${Math.round(Number(inputs.pileUntestedShare) * 100)}% ধরতে হবে। লোড টেস্ট হবে না, তাই রিপোর্টের মান ${knOf(perPileKn / Number(inputs.pileUntestedShare))}-এর বদলে একটি পাইলে ${knOf(perPileKn)} ধরা হয়েছে।`,
+                      `The report says: without a pile load test, take ${Math.round(Number(inputs.pileUntestedShare) * 100)}% of the pile capacity. No load test is planned, so ${knOf(perPileKn)} a pile is used instead of the report's ${knOf(perPileKn / Number(inputs.pileUntestedShare))}.`)}</Notice>
                   )}
                   {!useDesign && loadTest && (
                     <Notice className="mt-4">

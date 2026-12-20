@@ -140,6 +140,11 @@ export default function SoilUpload({ project, projects = [], needProject = false
         }
       }
       if (chosen.file) await uploadFile(backend, chosen.file, 'soil_report', created.current);
+      // The report's rule for piles without a load test (design round 4B). Not keeping it never stops the report being added.
+      if (chosen.facts?.untested_share) {
+        try { await backend.rpc('set_soil_untested_share', { p_id: created.current, p_share: chosen.facts.untested_share }); }
+        catch (e) { console.warn('The rule for piles without a load test could not be kept.', e); }
+      }
       // The plot from the report's location sketch, for the building model (full round, phase 3). Not reading it never
       // stops the report being added.
       if (chosen.file && chosen.file.type === 'application/pdf') {

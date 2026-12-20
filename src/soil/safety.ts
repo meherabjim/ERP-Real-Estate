@@ -40,3 +40,16 @@ export function safetyValue(text: string): number | null {
   const n = Number(text.trim().replace(',', '.'));
   return ok(n) ? n : null;
 }
+
+/**
+ * A warning when the estimate's foundation carries more or fewer floors than the soil report was made for (design
+ * round 4C): its pile values and recommendations are for that building. Null when they agree or either is unknown.
+ */
+export function storeysWarning(reportStoreys: number | null | undefined, floors: number): [string, string] | null {
+  const s = Number(reportStoreys);
+  if (!(s > 0) || !(floors > 0) || Math.round(s) === Math.round(floors)) return null;
+  return [
+    `মাটির রিপোর্টটি ${s} তলা ভবনের জন্য করা, কিন্তু এস্টিমেটে ফাউন্ডেশন ${floors} তলার। ${floors > s ? 'বেশি তলায় পাইলের ভার বেশি। ' : ''}রিপোর্টের পরামর্শ এই ভবনে খাটে কি না মাটি পরীক্ষার প্রতিষ্ঠানকে জিজ্ঞেস করুন।`,
+    `The soil report was made for a ${s}-storey building, but the estimate's foundation is for ${floors} floors. ${floors > s ? 'More floors put more load on each pile. ' : ''}Ask the soil consultant whether the report's advice holds for this building.`,
+  ];
+}

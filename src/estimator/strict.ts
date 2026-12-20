@@ -100,10 +100,21 @@ export function pileValueKn(capacity: Capacity | null | undefined, i: Inputs): n
   if (!capacity?.complete || capacity.strict_kn == null) return null;
   if (capacity.load_tested) return capacity.strict_kn;
   const used = capacity.from_spt ? SPT_FS : Math.max(Number(capacity.fs_used) || 0, Number(capacity.fs_stated) || 0);
-  if (!(used > 0)) return capacity.strict_kn;
+  if (!(used > 0)) return capacity.strict_kn * untestedFactor(capacity, i);
   const own = capacity.from_spt ? Number(i.pileSafetyFactor) || SPT_FS : used;
   const fs = i.pileLoadTest === true ? Math.min(own, TESTED_FS) : own;
-  return (capacity.strict_kn * used) / fs;
+  return (capacity.strict_kn * used) / fs * untestedFactor(capacity, i);
+}
+
+/**
+ * The report's own rule for piles without a load test (design round 4B, 2026-12-20): when the report says to take half
+ * the capacity unless a pile load test is done, and no test is planned (pileLoadTest) or in the report, the value is
+ * halved. pileUntestedShare is the estimator's working value from the chosen report (soil_reports.untested_share).
+ */
+export function untestedFactor(capacity: Capacity | null | undefined, i: Inputs): number {
+  const share = Number(i.pileUntestedShare);
+  if (!(share > 0 && share < 1) || i.pileLoadTest === true || capacity?.load_tested) return 1;
+  return share;
 }
 
 export function pileCheck(i: Inputs, r: Result, capacity: Capacity | null) {

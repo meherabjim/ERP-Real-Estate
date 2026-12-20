@@ -48,7 +48,14 @@ export interface ReadResult {
 }
 
 export type LabStatus = 'done' | 'not_done';
-export interface ReadFacts { consultant: string; site: string; lab_status: Partial<Record<LabKey, LabStatus>> }
+export interface ReadFacts {
+  consultant: string; site: string; lab_status: Partial<Record<LabKey, LabStatus>>;
+  /**
+   * The share of the pile capacity to use when no pile load test is done, when the report says so ("If pile load test
+   * is not performed then the value of pile capacity should be considered half": 0.5). Null when it says nothing.
+   */
+  untested_share: number | null;
+}
 export type LabKey = 'ucs' | 'consolidation' | 'direct_shear' | 'grain_size' | 'atterberg' | 'specific_gravity';
 
 const NUM = /^-?\d+(?:\.\d+)?$/;
@@ -307,7 +314,15 @@ function readFacts(pages: PdfPages): ReadFacts {
     const m = rx.exec(whole);
     if (m) lab_status[key] = /^\d+$/.test(m[1]) && Number(m[1]) > 0 ? 'done' : 'not_done';
   }
-  return { consultant, site: location.slice(0, 200), lab_status };
+  return { consultant, site: location.slice(0, 200), lab_status, untested_share: untestedShare(whole) };
+}
+
+/** The report's rule for piles without a load test (design round 4B): half, a third or a quarter of the capacity. */
+export function untestedShare(whole: string): number | null {
+  const m = /load\s*test\s*(?:is|are)\s*not\s*(?:performed|done|carried\s*out)[^.]{0,120}?\b(half|one[\s-]*third|one[\s-]*fourth|one[\s-]*quarter|50\s*%)/i.exec(whole);
+  if (!m) return null;
+  const w = m[1].toLowerCase().replace(/[\s-]+/g, ' ');
+  return w === 'half' || w.startsWith('50') ? 0.5 : w === 'one third' ? 1 / 3 : 0.25;
 }
 
 /** What one profile read: the report, the pages it matched, and its own flags. */

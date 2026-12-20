@@ -34,6 +34,8 @@ export interface SoilReport extends Omit<SoilDoc, 'boreholes' | 'conclusions'> {
   shown?: boolean;
   /** The plot read from the report's location sketch when it was added (soilSketch.ts); null if none. */
   plot_sketch?: import('./soilSketch').PlotReading | null;
+  /** The share of the pile capacity to use without a pile load test, when the report says so (design round 4B). */
+  untested_share?: number | null;
 }
 export interface LoadTest {
   id: string; report_id: string; pile_type: 'bored' | 'precast'; diameter_m: number; length_m: number; test_load_kn: number;

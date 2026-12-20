@@ -27,9 +27,13 @@ export interface WorkContext {
   doc: Pick<SoilDoc, 'boreholes'> | null;
   /** The values a new estimate starts from (the configured defaults). */
   start: Inputs;
+  /** The chosen report's share of the pile capacity without a load test (design round 4B), if it states one. */
+  untestedShare?: number | null;
 }
 
-export function workOut(saved: Inputs, c: WorkContext) {
+export function workOut(given: Inputs, c: WorkContext) {
+  // The report's rule for piles without a load test, as a working value (never saved: not a field).
+  const saved = c.report && Number(c.untestedShare) > 0 ? { ...given, pileUntestedShare: Number(c.untestedShare) } : given;
   const foundationFloors = foundationFloorsOf(saved);
   const useDesign = designFits(c.design, foundationFloors);
   // The values the app works out itself (not asked for unless a signed design is used) start from the defaults every
