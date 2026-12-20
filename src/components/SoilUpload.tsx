@@ -12,6 +12,7 @@ import type { Project } from '../lib/models';
 import { pdfPages, pdfSketch } from '../soil/pdfText';
 import { readSoilPages, type LabKey, type ReadFacts, type ReadResult } from '../soil/readPdf';
 import { readSoilFile, type SoilFile } from '../soil/transfer';
+import { completeSafety, needsSafety, SAFETY_KEYS, safetyValue, type SafetyKey } from '../soil/safety';
 import { formatNumber } from '../lib/format';
 import { Dialog, Notice } from './ui';
 
@@ -43,6 +44,10 @@ export default function SoilUpload({ project, projects = [], needProject = false
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<[number, number] | null>(null);
+  /** The safety factors still to be entered (prefilled with what was read), or null when none are missing. */
+  const [fs, setFs] = useState<Record<SafetyKey, string> | null>(null);
+  /** The factors taken from the report's one safety factor. */
+  const [fsFilled, setFsFilled] = useState<SafetyKey[]>([]);
   /** If only the file upload fails, trying again uses the report that was already created. */
   const created = useRef<string | null>(null);
 
@@ -50,10 +55,12 @@ export default function SoilUpload({ project, projects = [], needProject = false
     setError(null);
     setBusy(true);
     created.current = null;
+    setFs(null);
+    setFsFilled([]);
     try {
       if (file.name.toLowerCase().endsWith('.json')) {
         if (file.size > 5 * 1024 * 1024) throw new BackendError('file_size');
-        setChosen({ file: null, data: readSoilFile(await file.text()), name: file.name });
+        setChosen(withSafety({ file: null, data: readSoilFile(await file.text()), name: file.name }));
       } else {
         checkUpload(file, 'soil_report');
         const pdf = file.type === 'application/pdf';
@@ -73,10 +80,10 @@ export default function SoilUpload({ project, projects = [], needProject = false
         if (known) {
           const data = readSoilFile(JSON.stringify(known));
           data.report.consultant ||= facts?.consultant ?? '';
-          setChosen({ file, data, name: file.name, facts });
+          setChosen(withSafety({ file, data, name: file.name, facts }));
         } else if (pdf) {
           const found = read && read.file.report.boreholes.length > 0;
-          setChosen({ file, data: found ? read!.file : null, name: file.name, read, facts });
+          setChosen(withSafety({ file, data: found ? read!.file : null, name: file.name, read, facts }));
         } else setChosen({ file, data: null, name: file.name });
       }
     } catch (e) {
@@ -85,6 +92,18 @@ export default function SoilUpload({ project, projects = [], needProject = false
     }
     setProgress(null);
     setBusy(false);
+  }
+
+  /**
+   * Pile values need the three safety factors (design round 4A): one stated factor is used for all three, and any still
+   * missing get fields in this dialog, prefilled with what was read.
+   */
+  function withSafety(c: Chosen): Chosen {
+    if (!c.data || !needsSafety(c.data.report)) return c;
+    const done = completeSafety(c.data.report);
+    setFsFilled(done.filled);
+    if (done.missing.length) setFs(Object.fromEntries(SAFETY_KEYS.map((k) => [k, done.report[k] === null ? '' : String(done.report[k])])) as Record<SafetyKey, string>);
+    return { ...c, data: { ...c.data, report: done.report } };
   }
 
   async function save() {
@@ -97,10 +116,17 @@ export default function SoilUpload({ project, projects = [], needProject = false
       if (!target && site.trim().length < 3) throw new BackendError('site_required');
       const place = { project_id: target || null, site_name: target ? '' : site.trim() };
       const consultant = chosen.facts?.consultant ?? '';
+      // The safety factors typed here replace the ones read.
+      let data = chosen.data;
+      if (fs && data) {
+        const typed = Object.fromEntries(SAFETY_KEYS.map((k) => [k, safetyValue(fs[k])])) as Record<SafetyKey, number | null>;
+        if (SAFETY_KEYS.some((k) => typed[k] === null)) throw new BackendError('fs_required');
+        data = { ...data, report: { ...data.report, ...typed } };
+      }
       if (!created.current) {
-        const id = chosen.data
+        const id = data
           ? await backend.rpc<string>('import_soil_report', {
-            p_project: target || null, p_doc: { ...chosen.data.report, ...place }, p_questions: chosen.data.questions,
+            p_project: target || null, p_doc: { ...data.report, ...place }, p_questions: data.questions,
           })
           : await backend.rpc<string>('save_soil_report_both', {
             p_id: null, p_revision: null, p_doc: { title: 'মাটির রিপোর্ট', title_en: 'Soil report', consultant, ...place, boreholes: [], conclusions: [] },
@@ -126,6 +152,11 @@ export default function SoilUpload({ project, projects = [], needProject = false
       refresh();
       onDone(created.current);
     } catch (e) {
+      // Never a refusal without a field to put it right: the safety factors are asked for here.
+      if (e instanceof BackendError && e.code === 'fs_required' && chosen?.data && !fs) {
+        const r = chosen.data.report;
+        setFs(Object.fromEntries(SAFETY_KEYS.map((k) => [k, r[k] === null ? '' : String(r[k])])) as Record<SafetyKey, string>);
+      }
       setError(explain(e));
       setBusy(false);
     }
@@ -208,6 +239,24 @@ export default function SoilUpload({ project, projects = [], needProject = false
               )}</Notice>
             )}
           </div>
+        )}
+        {fsFilled.length > 0 && !fs && !busy && (
+          <Notice>{tr(`রিপোর্টে একটিই নিরাপত্তা গুণক (${chosen?.data?.report.fs_used ?? ''}) লেখা, তাই সব পাইলে সেটিই ধরা হয়েছে।`, `The report states one safety factor (${chosen?.data?.report.fs_used ?? ''}), so it is used for every pile.`)}</Notice>
+        )}
+        {fs && !busy && (
+          <fieldset className="space-y-2 rounded-lg border border-line p-3 text-sm" data-testid="fs-fields">
+            <legend className="px-1 font-medium">{tr('রিপোর্টের নিরাপত্তা গুণক (পাইলের মানের জন্য লাগবে)', 'The report\'s safety factors (needed for its pile values)')}</legend>
+            <p className="text-muted">{tr('যা পড়া গেছে তা বসানো আছে। রিপোর্ট দেখে বাকিগুলো দিন।', 'What could be read is filled in. Enter the rest from the report.')}</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {SAFETY_KEYS.map((k) => (
+                <label key={k} className="block">
+                  <span className="mb-1 block">{k === 'fs_used' ? tr('টেবিলে ব্যবহৃত', 'Used in the tables') : k === 'fs_clay' ? tr('কাদা মাটিতে', 'For clay') : tr('বালি মাটিতে', 'For sand')}</span>
+                  <input className="input" id={`soil-${k}`} inputMode="decimal" value={fs[k]} aria-invalid={safetyValue(fs[k]) === null}
+                    onChange={(e) => { created.current = null; setFs({ ...fs, [k]: e.target.value }); }} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
         )}
         {project === undefined && (projects.length > 0 || needProject) && (
           <label className="block text-sm">
