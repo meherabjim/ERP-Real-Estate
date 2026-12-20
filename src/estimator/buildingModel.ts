@@ -46,6 +46,9 @@ export const BuildingModelSchema = z.object({
     needsConfirmation: z.boolean(),
     /** The outline from the soil report's sketch, in feet, when it was read. */
     outline: z.array(z.object({ x: z.number(), y: z.number() })).nullable(),
+    /** The sketch's boreholes and roads in the outline's feet (design round 4C), when it was read. */
+    boreholes: z.array(z.object({ code: z.string(), x: z.number(), y: z.number() })).nullable(),
+    roads: z.array(z.object({ x: z.number(), y: z.number(), widthFt: z.number().nullable() })).nullable(),
   }),
   floors: sourced(z.number().int().min(1)),
   flatsPerFloor: sourced(z.number().int().min(1)),
@@ -139,7 +142,8 @@ export function buildingModel(s: ModelSources): BuildingModel {
   const grid = columnGrid(i);
   const stairCount = hasStair(i) ? Math.max(0, Math.round(Number(i.stairCount ?? 1) || 0)) : 0;
   const model: BuildingModel = {
-    plot: { areaSqft: area, lengthFt: length, widthFt: width, shape, needsConfirmation: Boolean(sketch?.needsConfirmation), outline: sketch ? sketch.outline : null },
+    plot: { areaSqft: area, lengthFt: length, widthFt: width, shape, needsConfirmation: Boolean(sketch?.needsConfirmation), outline: sketch ? sketch.outline : null,
+      boreholes: sketch?.boreholes ?? null, roads: sketch?.roads ?? null },
     floors: { value: floors, source: own('floors') },
     flatsPerFloor,
     flatAreaSqft: flatArea,

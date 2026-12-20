@@ -140,6 +140,13 @@ describe('reading a location sketch', () => {
     expect(r.areaSqft).toBeGreaterThan(13300);
     expect(r.areaSqft).toBeLessThan(13700);
     expect(r.misclosureFt / r.sides.reduce((a, s) => a + s.feet, 0)).toBeLessThan(0.05);
+    // Design round 4C: the six borehole marks, once each, inside the outline's frame; the two road labels.
+    expect(r.boreholes!.map((b) => b.code)).toEqual(['BH-1', 'BH-2', 'BH-3', 'BH-4', 'BH-5', 'BH-6']);
+    for (const b of r.boreholes!) {
+      expect(b.x).toBeGreaterThan(0); expect(b.x).toBeLessThan(125);
+      expect(b.y).toBeGreaterThan(0); expect(b.y).toBeLessThan(125);
+    }
+    expect(r.roads!.length).toBe(2);
   }, 60000);
 });
 

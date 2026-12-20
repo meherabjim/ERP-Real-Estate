@@ -38,6 +38,13 @@ export interface PlotReading {
   notToScale: boolean;
   needsConfirmation: boolean;
   reasons: Text[];
+  /**
+   * The boreholes on the sketch (design round 4C), in feet in the outline's frame (from the first corner, at the
+   * sketch's own scale; a sketch not to scale places them roughly). Missing for plots read before.
+   */
+  boreholes?: { code: string; x: number; y: number }[];
+  /** The roads written on the sketch, where they are and their width in feet when it is written. */
+  roads?: { x: number; y: number; widthFt: number | null }[];
 }
 
 const t = (bn: string, en: string): Text => ({ bn, en });
@@ -243,7 +250,31 @@ export function readPlot(sketch: Sketch): PlotReading | null {
     reasons.push(t(`প্লটের ভেতরে একটি দাগ (${marks}) প্লটকে ভাগ করেছে; পুরো জায়গা প্লট, না এক অংশ, তা নিশ্চিত করুন।`,
       `A line inside the plot (${marks}) divides it; confirm whether the plot is the whole outline or one part.`));
   }
-  return { sides, outline, areaSqft: area, misclosureFt, notToScale: sketch.notToScale, needsConfirmation: reasons.length > 0, reasons };
+  // Page points into the outline's feet: from the first corner, at the sketch's scale (design round 4C).
+  const origin = sides[0].from;
+  const toFeet = (p: Pt) => ({ x: (p.x - origin.x) * scale, y: (p.y - origin.y) * scale });
+  const codes = sketch.labels.map((l) => ({ at: l.at, m: /B\.?\s*H\.?\s*[-–]?\s*(\d+)/i.exec(l.text) })).filter((l) => l.m);
+  // A borehole mark is often two rings with one centre: keep one point per centre.
+  const marks: Pt[] = [];
+  for (const c of sketch.circles) if (!marks.some((m) => dist(m, c.at) < SNAP)) marks.push(c.at);
+  // Each written code goes to its nearest mark, nearest pairs first; a mark with no code is kept only when the
+  // sketch writes no codes at all (then the marks are numbered in page order).
+  const pairs = marks.flatMap((m, i) => codes.map((l, j) => ({ i, j, d: dist(l.at, m) }))).filter((p) => p.d < 60).sort((a, b) => a.d - b.d);
+  const codeOf = new Map<number, string>();
+  const usedCode = new Set<number>();
+  for (const p of pairs) {
+    if (codeOf.has(p.i) || usedCode.has(p.j)) continue;
+    codeOf.set(p.i, `BH-${Number(codes[p.j].m![1])}`);
+    usedCode.add(p.j);
+  }
+  const boreholes = scale > 0 ? marks.flatMap((m, i) => codeOf.has(i) ? [{ code: codeOf.get(i)!, ...toFeet(m) }]
+    : codes.length === 0 ? [{ code: `BH-${i + 1}`, ...toFeet(m) }] : [])
+    .sort((a, b) => Number(a.code.slice(3)) - Number(b.code.slice(3))) : [];
+  const roads = scale > 0 ? sketch.labels.filter((l) => /\broad\b|রাস্তা/i.test(l.text)).map((l) => {
+    const width = /(\d+)\s*['’′]\s*(?:-?\s*(\d+)\s*["”″])?\s*(?:wide|width)?/i.exec(l.text);
+    return { ...toFeet(l.at), widthFt: width ? Number(width[1]) + (width[2] ? Number(width[2]) / 12 : 0) : null };
+  }) : [];
+  return { sides, outline, areaSqft: area, misclosureFt, notToScale: sketch.notToScale, needsConfirmation: reasons.length > 0, reasons, boreholes, roads };
 }
 
 /** Many points all about as far from their middle: a circle drawn with short straight lines (a borehole mark). */

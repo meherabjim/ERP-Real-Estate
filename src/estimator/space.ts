@@ -203,5 +203,10 @@ export const withRoomsFitted = (i: Inputs): Inputs => ({ ...i, ...fitRooms(i).co
 /** The rooms that fit, and the wall and beam lengths for them. With a signed design, its lengths are kept. */
 export function fitSpace(i: Inputs, keepLengths: boolean): Inputs {
   const rooms = withRoomsFitted(i);
-  return keepLengths ? rooms : { ...rooms, autoWall: false, ...sizedLengths(rooms) };
+  if (keepLengths) return rooms;
+  const sized = sizedLengths(rooms);
+  // A wall length measured on a chosen plan or an architect's drawing (design round, 2026-12-20) replaces the one
+  // worked out from the size; without one, nothing changes.
+  const planned = Number(rooms.planWallLength);
+  return { ...rooms, autoWall: false, ...sized, ...(planned > 0 ? { wallLength: Math.round(planned * 10) / 10 } : {}) };
 }
