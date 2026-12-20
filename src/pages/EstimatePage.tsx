@@ -36,7 +36,9 @@ import { ModelCard } from './estimate/ModelCard';
 import { BuildingView } from './estimate/BuildingView';
 import { BillCard } from './estimate/BillCard';
 import { storeysWarning } from '../soil/safety';
-import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
+import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, pileWorking, PILE_CHOICES } from '../estimator/design';
+import { PileWorkingTable } from './estimate/PileWorkingTable';
+import { hasUntestedRule, testedFs } from '../estimator/strict';
 import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
 import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
@@ -200,7 +202,13 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const planned = choice.plan;
   const perPileKn = planned?.perPileKn ?? null;
   // What a pile load test would save, from the soil report's piles (not for assumed piles or a signed design).
-  const loadTest = useMemo(() => (source === 'report' && plan.data ? loadTestSaving(forFoundation(fitted), plan.data) : null), [source, plan.data, fitted]);
+  // The report's piles with and without a load test (combined round, phase 1), and what a test would save.
+  const working = useMemo(() => (source === 'report' && plan.data && !useDesign ? pileWorking(forFoundation(fitted), plan.data) : []), [source, plan.data, fitted, useDesign]);
+  const loadTest = useMemo(() => {
+    if (working.length < 2 || fitted.pileLoadTest === true) return null;
+    const saving = working[0].total - working[1].total;
+    return saving > 0 ? { before: working[0].piles, after: working[1].piles, saving } : null;
+  }, [working, fitted.pileLoadTest]);
   /** The values the app works out itself, so they are not asked for. */
   const auto: string[] = useDesign ? [] : [...AUTO_KEYS];
   const check = useData(
@@ -415,7 +423,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     <>
     <EstimateReport
       title={printedPart === 'building' ? (part === 'start' ? `${tr(PART_NAMES.start[0], PART_NAMES.start[1])} · ${shownTitle}` : shownTitle) : `${tr(PART_NAMES[printedPart][0], PART_NAMES[printedPart][1])} · ${shownTitle}`} refNo={saved?.ref_no ?? ''} valid={valid} inputs={inputs} result={result}
-      capacity={capacity} part={printedPart} built={built} partOptions={partOptions} roomPlan={roomPlan} soilWarnings={[...flags.map((f) => [f.text[0], f.text[1]] as [string, string]), ...extraSoil]}
+      capacity={capacity} review={choice.closest === true} part={printedPart} built={built} partOptions={partOptions} roomPlan={roomPlan} soilWarnings={[...flags.map((f) => [f.text[0], f.text[1]] as [string, string]), ...extraSoil]}
       address={linkedProject ? typed(lang === 'en' ? linkedProject.location_en || linkedProject.location : linkedProject.location) : ''}
       soilInfo={soil && soilDoc.data?.doc ? {
         boreholes: soilDoc.data.doc.boreholes.length, water: designWater(soilDoc.data.doc)?.depth ?? null,
@@ -594,10 +602,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                       `রিপোর্টে লেখা: পাইল লোড টেস্ট না হলে পাইলের ক্ষমতার ${Math.round(Number(inputs.pileUntestedShare) * 100)}% ধরতে হবে। লোড টেস্ট হবে না, তাই রিপোর্টের মান ${knOf(perPileKn / Number(inputs.pileUntestedShare))}-এর বদলে একটি পাইলে ${knOf(perPileKn)} ধরা হয়েছে।`,
                       `The report says: without a pile load test, take ${Math.round(Number(inputs.pileUntestedShare) * 100)}% of the pile capacity. No load test is planned, so ${knOf(perPileKn)} a pile is used instead of the report's ${knOf(perPileKn / Number(inputs.pileUntestedShare))}.`)}</Notice>
                   )}
+                  {working.length > 1 && <PileWorkingTable rows={working} chosen={inputs.pileLoadTest === true} />}
                   {!useDesign && loadTest && (
                     <Notice className="mt-4">
-                      {tr(`পরামর্শ: পাইল লোড টেস্ট করলে নিরাপত্তা গুণক রিপোর্টের মান থেকে 2.0-তে নামানো যায়। তখন পাইল ${loadTest.before}টি থেকে কমে প্রায় ${loadTest.after}টি লাগবে, টেস্টের খরচ বাদেও প্রায় ${wholeMoney(loadTest.saving)} কম। চাইলে ওপরে "পাইল লোড টেস্ট করা হবে" চালু করুন।`,
-                        `Tip: with a pile load test the safety factor can come down from the report's to 2.0. About ${loadTest.after} piles would then do instead of ${loadTest.before}, about ${wholeMoney(loadTest.saving)} less even after the test's cost. To use it, turn on "A pile load test will be done" above.`)}
+                      {hasUntestedRule(capacity, inputs)
+                        ? tr(`পরামর্শ: পাইল লোড টেস্ট করলে রিপোর্টের "টেস্ট না হলে ${Math.round(Number(inputs.pileUntestedShare) * 100)}%" নিয়ম উঠে যায়। তখন পাইল ${loadTest.before}টি থেকে কমে প্রায় ${loadTest.after}টি লাগবে, টেস্টের খরচ বাদেও প্রায় ${wholeMoney(loadTest.saving)} কম। চাইলে ওপরে "পাইল লোড টেস্ট করা হবে" চালু করুন।`,
+                          `Tip: a pile load test lifts the report's rule of ${Math.round(Number(inputs.pileUntestedShare) * 100)}% for untested piles. About ${loadTest.after} piles would then do instead of ${loadTest.before}, about ${wholeMoney(loadTest.saving)} less even after the test's cost. To use it, turn on "A pile load test will be done" above.`)
+                        : tr(`পরামর্শ: পাইল লোড টেস্ট করলে নিরাপত্তা গুণক রিপোর্টের মান থেকে ${testedFs(inputs)}-এ নামানো যায়। তখন পাইল ${loadTest.before}টি থেকে কমে প্রায় ${loadTest.after}টি লাগবে, টেস্টের খরচ বাদেও প্রায় ${wholeMoney(loadTest.saving)} কম। চাইলে ওপরে "পাইল লোড টেস্ট করা হবে" চালু করুন।`,
+                          `Tip: with a pile load test the safety factor can come down from the report's to ${testedFs(inputs)}. About ${loadTest.after} piles would then do instead of ${loadTest.before}, about ${wholeMoney(loadTest.saving)} less even after the test's cost. To use it, turn on "A pile load test will be done" above.`)}
                     </Notice>
                   )}
                 </>
@@ -653,7 +665,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
                   `বর্তমান নিয়ম ও দরে আবার হিসাব করা হয়েছে। সেভ করার সময় মোট ছিল ${wholeMoney(moved.before)}${saved?.totals?.savedOn ? ` (${formatDate(saved.totals.savedOn)})` : ''}, এখন ${wholeMoney(moved.after)}।`,
                   `Recalculated with current rules/rates. The total when saved was ${wholeMoney(moved.before)}${saved?.totals?.savedOn ? ` (${formatDate(saved.totals.savedOn)})` : ''}; now it is ${wholeMoney(moved.after)}.`)}</Notice>
               )}
-              <div className={valid ? '' : 'opacity-60'}><Results result={result} inputs={inputs} pilesConfirmed onPercents={() => setAsking('percents')}
+              <div className={valid ? '' : 'opacity-60'}><Results result={result} inputs={inputs} pilesConfirmed review={choice.closest === true} onPercents={() => setAsking('percents')}
                 part={part} built={built} options={partOptions} onPart={choosePart} onBuilt={changeBuilt} onNewFloors={(n) => changeInputs({ floors: built + n })}
                 onOptions={setPartOptions} onFoundationFloors={(n) => changeInput('foundationFloors', n)} /></div>
             </>

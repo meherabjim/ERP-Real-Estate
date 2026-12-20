@@ -63,8 +63,12 @@ describe('4B: half the capacity without a pile load test', () => {
   });
   it('uses half without a test, the report value with one', () => {
     expect(pileValueKn(cap, { pileUntestedShare: 0.5 })).toBeCloseTo(345, 6);
-    // A planned load test: the rule no longer applies (the safety factor then comes down to 2.0, as before).
-    expect(pileValueKn(cap, { pileUntestedShare: 0.5, pileLoadTest: true })).toBeCloseTo(690 * 2.5 / 2, 6);
+    // A planned load test lifts the report's rule and nothing more (combined round, 2026-12-21, owner: the test is credited
+    // once; before, the factor also came down to 2.0, giving 690 × 2.5 / 2).
+    expect(pileValueKn(cap, { pileUntestedShare: 0.5, pileLoadTest: true })).toBeCloseTo(690, 6);
+    // A report without the rule: the test lowers the factor to 2.0, or to the estimate's own tested factor.
+    expect(pileValueKn(cap, { pileLoadTest: true })).toBeCloseTo(690 * 2.5 / 2, 6);
+    expect(pileValueKn(cap, { pileLoadTest: true, loadTestSafetyFactor: 2.25 })).toBeCloseTo(690 * 2.5 / 2.25, 6);
     expect(pileValueKn({ ...cap, load_tested: true }, { pileUntestedShare: 0.5 })).toBe(690);
     // A report without the rule: unchanged.
     expect(pileValueKn(cap, {})).toBe(690);
@@ -122,3 +126,49 @@ describe.skipIf(!existsSync(`${DIR}/8b1f94d1.pdf`))('4C, 4D: the real reports', 
     }, 120_000);
   }
 });
+
+// Combined round, phase 1 (2026-12-21): report A, 20 floors, with and without a pile load test. The checked data of
+// report A (../soil-report-data, outside the repository) is imported into a test database.
+import { pileWorking } from '../src/estimator/design';
+import { loadWorkContext } from '../src/estimator/workContext';
+import { workOut } from '../src/estimator/workOut';
+const REPORT_A = '../soil-report-data/report-A-ibrahimpur.json';
+describe.skipIf(!existsSync(REPORT_A))('report A, 20 floors: piles with and without a load test', () => {
+  it('a test halves nothing twice; without one nothing fits, the closest is counted and needs review', async () => {
+    const file = JSON.parse(readFileSync(REPORT_A, 'utf8'));
+    const id = await db.rpc<string>(admin, 'import_soil_report', { p_project: null, p_doc: { ...file.report, site_name: 'Trial site' }, p_questions: file.questions ?? [] });
+    await db.rpc(admin, 'set_soil_untested_share', { p_id: id, p_share: 0.5 });
+    const b = { rpc: (n: string, a: Record<string, unknown>) => db.rpc(admin, n, a), select: async () => [] } as never;
+    const ctx = await loadWorkContext(b, null, id);
+    const rows = await db.rpc<any[]>(admin, 'estimate_defaults');
+    const start: Inputs = { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), landUnit: 'katha' };
+    const run = (pileLoadTest: boolean) => workOut(parseInputs({ ...start, floors: 20, units: 2, unitArea: 1200, plotKatha: 10, groundUse: 'parking', pileLoadTest }),
+      { ...ctx, start: parseInputs(start), untestedShare: 0.5 });
+    // Every size: without a test exactly half the value with one.
+    for (const c of ctx.plan!) {
+      const without = pileValueKn(c.capacity, { pileUntestedShare: 0.5 });
+      if (without) expect(pileValueKn(c.capacity, { pileUntestedShare: 0.5, pileLoadTest: true })! / without).toBeCloseTo(2, 9);
+    }
+    const tested = run(true); const untested = run(false);
+    expect(tested.choice.closest).toBeFalsy();
+    expect(tested.choice.inputs.pileCount).toBe(154);
+    // Without a test: no size fits; the closest pile raft is counted, with the options, never the 398 that cannot fit.
+    expect(untested.choice.closest).toBe(true);
+    expect(untested.choice.warn?.en).toMatch(/needs the engineer's review. Options: wider or longer piles, a pile load test/);
+    expect(untested.choice.inputs.pileRaft).toBe(true);
+    const w = pileWorking(forFoundationOf(untested.fitted), ctx.plan!);
+    expect(w.map((x) => [x.loadTest, x.fits])).toEqual([[false, false], [true, true]]);
+    expect(w[1].piles).toBe(154);
+    expect(w[0].share).toBe(0.5);
+    expect(w[1].share).toBe(1);
+    // For one pile size, half the value needs about twice the piles.
+    const one = ctx.plan!.filter((c) => c.pileDia === 0.508 && c.pileLength === 18.3);
+    const f = forFoundationOf(tested.fitted);
+    const a = planFromReport({ ...f, pileUntestedShare: 0.5, pileLoadTest: true }, one)!;
+    const z = planFromReport({ ...f, pileUntestedShare: 0.5, pileLoadTest: false }, one)!;
+    const ratio = Number((z.closest?.patch ?? z.patch).pileCount) / Number((a.closest?.patch ?? a.patch).pileCount);
+    expect(ratio).toBeGreaterThan(1.6);
+    expect(ratio).toBeLessThan(2.4);
+  }, 300_000);
+});
+import { forFoundation as forFoundationOf } from '../src/estimator/design';

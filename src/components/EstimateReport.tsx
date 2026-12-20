@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
 import { bricksPerM3, partEstimate, type CostPart, type PartOptions, openingsFromRooms, scheduleWarnings, type Inputs, type Result } from '../estimator/calc';
 import { SECTIONS, shownField, unitName } from '../estimator/fields';
-import { brickCheck, floorLoad, ownWeight, pileCheck, pileValueKn, SPT_FS, TESTED_FS, type Capacity } from '../estimator/strict';
+import { brickCheck, floorLoad, hasUntestedRule, ownWeight, pileCheck, pileValueKn, SPT_FS, TESTED_FS, testedFs, type Capacity } from '../estimator/strict';
 import { deepPileNote, DESIGN, noFoundationNote, foundationFloorsOf, QUAKE } from '../estimator/design';
 import { COMBINATIONS, LOADS } from '../estimator/loads';
 import { clayShareOf, footingDepthOf, groupFactor } from '../estimator/piling';
@@ -46,7 +46,9 @@ export interface ReportSoil {
 export interface ReportRate { key: string; name: string; unit: string; date: string | null }
 
 export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, partOptions = {}, guide, roomPlan = null, soilWarnings = [],
-  address = '', soilInfo = null, why = null, warn = null, rates = [] }: {
+  address = '', soilInfo = null, why = null, warn = null, rates = [], review = false }: {
+  /** The foundation counted does not fit under the building: the total needs the engineer's review (combined round). */
+  review?: boolean;
   title: string; refNo: string; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
@@ -152,7 +154,9 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
   const assumed = source === 'assumedPiles' ? assumedCapacityKn(Number(inputs.pileDia), Number(inputs.pileLength), Number(inputs.pileFriction ?? 6)) : null;
   const sptBoth = capacity?.from_spt && capacity.spt_usual_kn != null && capacity.spt_bnbc_kn != null
     ? { usual: capacity.spt_usual_kn, bnbc: capacity.spt_bnbc_kn } : assumed ? { usual: assumed.usual, bnbc: assumed.bnbc } : null;
-  const fs = inputs.pileLoadTest === true || capacity?.load_tested ? TESTED_FS
+  // The factor the pile value is used at (strict.ts pileValueKn): a planned test lowers it only when the report has no
+  // rule of its own for untested piles.
+  const fs = capacity?.load_tested ? TESTED_FS : inputs.pileLoadTest === true && !hasUntestedRule(capacity, inputs) ? testedFs(inputs)
     : capacity?.complete && !capacity.from_spt ? Number(capacity.fs_stated ?? capacity.fs_used) || SPT_FS : Number(inputs.pileSafetyFactor) || SPT_FS;
   const share = clayShareOf(inputs);
   const ratesDate = rates.map((x) => x.date).filter((x): x is string => Boolean(x)).sort()[0] ?? null;
@@ -206,6 +210,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
           <p className="mt-1 text-[24pt] leading-none font-bold text-night">{wholeMoney(p ? p.total : cost.total)}</p>
           {scopeText(inputs, lang) && <p className="mt-2 text-[8.5pt] font-semibold text-night">{scopeText(inputs, lang)}</p>}
           {farTotalText(inputs) && <p className="mt-2 text-[8.5pt] font-semibold text-bad" data-far>{tr(...farTotalText(inputs)!)}</p>}
+          {review && <p className="mt-2 text-[8.5pt] font-semibold text-bad" data-review>{tr('প্রকৌশলীর পর্যালোচনা দরকার: যত পাইল লাগে তা ভবনের নিচে ধরে না, তাই এই মোট চূড়ান্ত নয়।', 'Needs engineer review: the piles needed do not fit under the building, so this total is not final.')}</p>}
           {p && p.pileRateMissing && <p className="mt-2 text-[8.5pt] text-bad">{tr('পাইলিং কাজের দর নেই, তাই এই খরচ আসলের চেয়ে কম।', 'The piling rate is missing, so this cost is too low.')}</p>}
           {!p && cost.piles > 0 && (
             <p className="mt-2 text-[8.5pt] text-muted">

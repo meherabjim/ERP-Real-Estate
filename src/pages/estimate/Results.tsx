@@ -15,8 +15,10 @@ import { Card, Notice, TableScroll } from '../../components/ui';
 import { PileShare } from './Inputs';
 import { SelfCheckTable } from '../../components/SelfCheck';
 
-export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, built, options, onPart, onBuilt, onNewFloors, onOptions, onFoundationFloors }: {
+export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, built, options, onPart, onBuilt, onNewFloors, onOptions, onFoundationFloors, review = false }: {
   result: Result; inputs: Inputs; pilesConfirmed: boolean; onPercents: () => void;
+  /** The foundation counted does not fit under the building (design.ts closest): the total needs the engineer's review. */
+  review?: boolean;
   part: CostPart; built: number; options: PartOptions; onPart: (p: CostPart) => void; onBuilt: (n: number) => void; onNewFloors: (n: number) => void;
   onOptions: (o: PartOptions) => void; onFoundationFloors: (n: number | null) => void;
 }) {
@@ -63,6 +65,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
         <p className="mt-1 text-4xl font-bold tracking-tight">{wholeMoney(cost.total)}</p>
         {scopeText(inputs, lang) && <p className="mt-1 text-sm font-semibold opacity-90" data-testid="scope">{scopeText(inputs, lang)}</p>}
         {farTotalText(inputs) && <p className="relative mt-2 rounded-lg bg-bad px-3 py-2 text-sm font-semibold text-white" role="alert" data-testid="far">{tr(...farTotalText(inputs)!)}</p>}
+        {review && <p className="relative mt-2 rounded-lg bg-bad px-3 py-2 text-sm font-semibold text-white" role="alert" data-testid="review">{tr('প্রকৌশলীর পর্যালোচনা দরকার: যত পাইল লাগে তা ভবনের নিচে ধরে না, তাই এই মোট চূড়ান্ত নয়। নিচে ফাউন্ডেশনের অংশে উপায়গুলো দেখুন।', 'Needs engineer review: the piles needed do not fit under the building, so this total is not final. See the options in the foundation part below.')}</p>}
         <dl className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {tiles.map(({ icon: Icon, name, value }) => (
             <div key={name} className="rounded-xl bg-white/12 px-3 py-2.5 ring-1 ring-white/15">

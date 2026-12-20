@@ -15,7 +15,7 @@
 import { calculateEstimate, homeCount, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB, STRIP } from './calc';
 import { capDetail, capSize, columnGrid, DETAIL, pileRoom, FOOTING, footingDetail, footingSize, groupFactor, pilesFor, pilesPerColumn, clayShareOf } from './piling';
 import type { Text } from './fields';
-import { finishWeight, floorLoad, liveWeight, ownWeight, pileValueKn, type Capacity } from './strict';
+import { finishWeight, floorLoad, hasUntestedRule, liveWeight, ownWeight, pileValueKn, SPT_FS, testedFs, untestedFactor, type Capacity } from './strict';
 import { factoredLoad, LOADS } from './loads';
 import { assumedCapacityKn, SAMPLE_PROFILES } from './assumedSoil';
 
@@ -536,7 +536,23 @@ function chooseFoundationAsIs(i: Inputs, o: {
     const c = o.plan ? fromReport(why) : guessed(why);
     return needed && c.kind === 'pile' ? { ...c, needed } : c;
   };
-  const fromReport = (why: Text): FoundationChoice => ({ kind: 'pile', source: 'report', plan: o.plan, patch: { ...o.plan!.patch, pileWithoutTest: false }, inputs: withFoundation(i, { ...o.plan!.patch, pileWithoutTest: false }), why, warn: null });
+  const fromReport = (why: Text): FoundationChoice => {
+    const near = o.plan!.closest;
+    if (near) {
+      // No size fits under the building, not even under a pile raft (combined round, 2026-12-21): the layout that comes
+      // closest is counted, never one far past the room, and the total needs the engineer's review.
+      const patch = { ...near.patch, pileWithoutTest: false };
+      const n = String(near.patch.pileCount); const room = String(near.room);
+      const mm = mmOf(Number(near.patch.pileDia)); const len = String(Number(Number(near.patch.pileLength).toFixed(1)));
+      return {
+        kind: 'pile', source: 'report', plan: { patch: near.patch, total: near.total, perPileKn: near.perPileKn, pileRaft: true }, patch, inputs: withFoundation(i, patch), why, closest: true,
+        warn: tx(
+          `রিপোর্টের পাইলের মানে কোনো মাপের পাইলই ব্যাসের ৩ গুণ দূরে দূরে ভবনের নিচে ধরে না, পাইল র‍্যাফটেও নয়। তাই সবচেয়ে কাছের উপায় ধরা হয়েছে: একটি পাইল র‍্যাফটের নিচে ${n}টি পাইল, ${mm} মিমি চওড়া, ${len} মিটার লম্বা, যেখানে ধরে ${room}টি। মোট খরচ প্রকৌশলীর পর্যালোচনা ছাড়া চূড়ান্ত নয়। উপায়: আরও চওড়া বা আরও লম্বা পাইল, পাইল লোড টেস্ট, পাইল কাছাকাছি রাখা, বা প্রকৌশলীর নকশায় অন্য ফাউন্ডেশন।`,
+          `With the report's pile values no pile size fits under the building 3 widths apart, not even under a pile raft. So the closest option is counted: ${n} piles, ${mm} mm wide and ${len} m long, under one pile raft, where ${room} fit. The total needs the engineer's review. Options: wider or longer piles, a pile load test, piles closer together, or another foundation in the engineer's design.`),
+      };
+    }
+    return { kind: 'pile', source: 'report', plan: o.plan, patch: { ...o.plan!.patch, pileWithoutTest: false }, inputs: withFoundation(i, { ...o.plan!.patch, pileWithoutTest: false }), why, warn: null };
+  };
   // Piles on the assumed friction, or nothing when they do not fit.
   const guessed = (why: Text): FoundationChoice => {
     const a = assumedPiles(i);
@@ -916,4 +932,57 @@ export function extraPileChoices(deepest: number): (PileChoice & { stage: number
     ...dias.flatMap((pileDia) => longer.map((pileLength) => ({ pileDia, pileLength, capacity: null, stage: 2 }))),
     ...LARGE_PILES.flatMap((pileDia) => [...lengths, ...longer].map((pileLength) => ({ pileDia, pileLength, capacity: null, stage: 3 }))),
   ];
+}
+
+/** One way of piling the building, worked out to show on the page (combined round, phase 1). */
+export interface PileWorking {
+  loadTest: boolean;
+  pileDia: number; pileLength: number;
+  /** The report's value for this size (its table, or its SPT readings) and the borehole that gives the lowest. */
+  reportKn: number | null; fromSpt: boolean; borehole: string | null;
+  /** The report's safety factor and the one used; the share for untested piles (1 when it does not apply). */
+  fsReport: number | null; fsUsed: number | null; share: number;
+  perPileKn: number;
+  /** The estimate's total with this foundation. */
+  total: number;
+  /** The building's load on its foundation, kN (under a pile raft the soil carries part of it). */
+  loadKn: number;
+  piles: number; pileRaft: boolean;
+  /** Pile centres 3 widths apart, m; how many fit under the building at that spacing. */
+  spacingM: number; room: number; fits: boolean;
+  /** Plan area of the caps (or the pile raft) and of the building, m². */
+  capAreaM2: number; footprintM2: number;
+}
+
+/** The report's piles with and without a planned load test, as counted (the closest layout when nothing fits). */
+export function pileWorking(i: Inputs, choices: PileChoice[]): PileWorking[] {
+  const out: PileWorking[] = [];
+  for (const loadTest of [false, true]) {
+    const at: Inputs = { ...i, pileLoadTest: loadTest };
+    const p = planFromReport(at, choices);
+    if (!p) continue;
+    const patch = p.closest?.patch ?? p.patch;
+    const perPileKn = p.closest?.perPileKn ?? p.perPileKn;
+    const next: Inputs = { ...at, ...patch };
+    const D = Number(patch.pileDia) || 0;
+    const c = choices.find((x) => Math.abs(x.pileDia - D) < 1e-6 && Math.abs(x.pileLength - Number(patch.pileLength)) < 1e-6);
+    const cap = c?.capacity ?? null;
+    const used = cap && !cap.from_spt ? Math.max(Number(cap.fs_used) || 0, Number(cap.fs_stated) || 0) || null : null;
+    const own = cap?.from_spt ? Number(at.pileSafetyFactor) || SPT_FS : used;
+    const fsUsed = cap?.load_tested || own === null ? own : loadTest && !hasUntestedRule(cap, at) ? Math.min(own, testedFs(at)) : own;
+    const share = untestedFactor(cap, at);
+    const caps = capDetail(next);
+    const g = columnGrid(next);
+    const r = calculateEstimate(next);
+    const d = preliminaryDesign(next, r, perPileKn, D);
+    const room = pileRoom(next);
+    out.push({
+      loadTest, pileDia: D, pileLength: Number(patch.pileLength), reportKn: cap?.strict_kn ?? null, fromSpt: Boolean(cap?.from_spt),
+      borehole: cap?.lowest_borehole ?? null, fsReport: used, fsUsed, share: Math.round(share * 1000) / 1000, perPileKn, total: p.closest?.total ?? p.total,
+      loadKn: Math.round(d.load), piles: Number(patch.pileCount), pileRaft: patch.pileRaft === true,
+      spacingM: DETAIL.cap.spacing * D, room, fits: !p.closest && Number(patch.pileCount) <= room,
+      capAreaM2: caps ? caps.groups.reduce((s, x) => s + x.caps * x.a * x.b, 0) : 0, footprintM2: g.footprintM2,
+    });
+  }
+  return out;
 }
