@@ -33,7 +33,7 @@ import { reopen, startValues, totalChange, totalsSnapshot, valuesToSave, workOut
 import { buildingModel } from '../estimator/buildingModel';
 import type { DrawingReading } from '../estimator/dxf';
 import { ModelCard } from './estimate/ModelCard';
-import { DrawingCard } from './estimate/DrawingCard';
+import { BuildingView } from './estimate/BuildingView';
 import { BillCard } from './estimate/BillCard';
 import { storeysWarning } from '../soil/safety';
 import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
@@ -221,6 +221,12 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The building model (phase 3): the drawing read here, the soil report's sketch, the values entered, the defaults.
   const [drawing, setDrawing] = useState<DrawingReading | null>(null);
   const plotSketch = soil ? reports.find((x) => x.id === soil)?.plot_sketch ?? null : null;
+  // Design round 4E: an architect's drawing read here gives the estimate its wall length (the quantities follow it).
+  useEffect(() => {
+    if (!drawing?.ok || !(drawing.wallLengthM > 0)) return;
+    const walls = Math.round(drawing.wallLengthM * 10) / 10;
+    if (Number(draft.raw?.planWallLength) !== walls) changeInputs({ planWallLength: walls });
+  }, [drawing]); // eslint-disable-line react-hooks/exhaustive-deps
   const model = useMemo(() => buildingModel({ entered, start: standard, inputs, result, bearingSource, plotSketch, drawing }),
     [entered, standard, inputs, result, bearingSource, plotSketch, drawing]);
   // Borehole details come only from the selected report.
@@ -515,8 +521,16 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       </Card>
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
+        {/* The building view (design round): first on a narrow screen, above the values; on a wide screen at the top of
+            the right column, kept in view while the results scroll under it (it folds away). */}
+        {!blocked && (
+          <div className="min-w-0 lg:sticky lg:top-18 lg:z-10 lg:col-start-2 lg:row-start-1">
+            <BuildingView inputs={inputs} result={result} model={model} drawing={drawing} title={title} waterTableM={summary?.design?.value ?? summary?.groundwater ?? null}
+              isAdmin={me!.role === 'super_admin' && !backend.viewing} onUsePlan={changeInputs} />
+          </div>
+        )}
         {/* On a wide screen the values stay in view beside the long results, with their own scroll. */}
-        <section className="slim-scroll min-w-0 space-y-3 lg:sticky lg:top-18 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:pe-1" aria-label={tr('মান দিন', 'Enter values')}>
+        <section className="slim-scroll min-w-0 space-y-3 lg:sticky lg:top-18 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:pe-1" aria-label={tr('মান দিন', 'Enter values')}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-semibold"><SlidersHorizontal size={20} className="text-accent" aria-hidden />{tr('মান দিন', 'Enter values')}</h2>
             <button type="button" className="btn" onClick={() => setAsking('rates')}><RefreshCw size={16} aria-hidden />{tr('এখনকার দর বসান', 'Use current rates')}</button>
@@ -628,7 +642,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
             </Fragment>
           ))}
         </section>
-        <section className="min-w-0 space-y-4" aria-label={tr('ফলাফল', 'Results')}>
+        <section className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-2" aria-label={tr('ফলাফল', 'Results')}>
           <h2 className="flex items-center gap-2 text-lg font-semibold"><ChartColumn size={20} className="text-accent" aria-hidden />{tr('ফলাফল', 'Results')}</h2>
           {blocked ? <Notice tone="bad" role="alert">{tr(blocked[0], blocked[1])}</Notice> : (
             <>
@@ -651,8 +665,6 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       <>
 
       <ModelCard model={model} drawing={drawing} onDrawing={setDrawing} />
-
-      <DrawingCard inputs={inputs} result={result} model={model} title={title} />
 
       <BillCard inputs={inputs} result={result} title={title} estimateId={saved?.id ?? null} compute={computeSaved} />
 
