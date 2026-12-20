@@ -177,6 +177,13 @@ export function flatShareText(i: Inputs): [string, string] | null {
   const f = flatShare(i);
   if (!f) return null;
   const sq = Math.round(f.area).toLocaleString('en-IN');
+  // A single room is a room, not a flat (design round 6.3, 2026-12-20).
+  if (i.buildingType === 'room') {
+    return [
+      `মোট ${f.flats}টি রুম, ভেতরে ${sq} বর্গফুট; পুরো খরচ প্রায় ${wholeMoney(f.perFlat)}।`,
+      `${f.flats} ${f.flats === 1 ? 'room' : 'rooms'}, ${sq} sq ft inside; about ${wholeMoney(f.perFlat)} in all.`,
+    ];
+  }
   return [
     `মোট ${f.flats}টি ফ্ল্যাট${f.house ? ' ও নিচতলায় একটি বাসা' : ''}। প্রতিটি ${sq} বর্গফুটের ফ্ল্যাটে প্রায় ${wholeMoney(f.perFlat)} ${f.noFoundation ? '(ফাউন্ডেশন ছাড়া: কোনো ফাউন্ডেশন ধরা যায়নি, তাই এই ভাগে তা নেই)' : '(পাইল ও ভিতসহ পুরো ভবনের খরচ আয়তন অনুযায়ী ভাগ করে)'}।`,
     `${f.flats} ${f.flats === 1 ? 'flat' : 'flats'} in all${f.house ? ', and a house on the ground floor' : ''}. Each flat of ${sq} sq ft costs about ${wholeMoney(f.perFlat)} ${f.noFoundation ? '(without the foundation: none could be counted, so this share leaves it out)' : '(the whole building, piles and foundation included, shared by floor area)'}.`,

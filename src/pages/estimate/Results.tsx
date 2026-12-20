@@ -37,7 +37,8 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
     { icon: Ruler, name: tr('প্রতি বর্গফুটে', 'Per sq ft'), value: wholeMoney(cost.perSqft) },
     { icon: Layers, name: tr('মোট আয়তন', 'Built-up area'), value: tr(`${formatNumber(r.volumes.area.sqft)} বর্গফুট`, `${formatNumber(r.volumes.area.sqft)} sq ft`) },
     share
-      ? { icon: House, name: tr(`প্রতি ফ্ল্যাট (${formatNumber(share.flats)}টি)`, share.flats === 1 ? 'Per flat (1 flat)' : `Per flat (${formatNumber(share.flats)} flats)`), value: wholeMoney(share.perFlat) }
+      ? { icon: House, name: inputs.buildingType === 'room' ? tr(`প্রতি রুম (${formatNumber(share.flats)}টি)`, share.flats === 1 ? 'Per room (1 room)' : `Per room (${formatNumber(share.flats)} rooms)`)
+        : tr(`প্রতি ফ্ল্যাট (${formatNumber(share.flats)}টি)`, share.flats === 1 ? 'Per flat (1 flat)' : `Per flat (${formatNumber(share.flats)} flats)`), value: wholeMoney(share.perFlat) }
       : { icon: House, name: tr('তলা', 'Floors'), value: formatNumber(inputs.floors) },
     { icon: CalendarClock, name: tr('নির্মাণের সময়', 'Time to build'), value: tr(`প্রায় ${formatNumber(months)} মাস`, `about ${formatNumber(months)} months`) },
   ];

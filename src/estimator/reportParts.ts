@@ -129,17 +129,43 @@ export function paymentPlan(i: Inputs, r: Result): Payment[] {
   }).filter((x) => x.total > 0);
 }
 
+/**
+ * Each floor's share of the column concrete and of the column steel, from that floor's own column size (design round
+ * 6.2, 2026-12-20): smaller columns higher up take less of both; the starter bars go to the ground floor. Equal shares
+ * when the columns have no bar detail.
+ */
+export function columnFloorWeights(i: Inputs, r: Result): { concrete: number[]; steel: number[] } {
+  const floors = Math.max(1, Math.round(Number(i.floors) || 1));
+  const equal = Array.from({ length: floors }, () => 1 / floors);
+  const col = r.quantities.foundation.column;
+  if (!col || !col.stages.length) return { concrete: equal, steel: equal };
+  const concrete: number[] = [];
+  const steel: number[] = [];
+  for (const s of col.stages) for (let k = 0; k < s.floors; k += 1) { concrete.push(s.width * s.depth); steel.push(s.kgPerFloor); }
+  if (concrete.length !== floors) return { concrete: equal, steel: equal };
+  steel[0] += col.bars.filter((b) => b.role === 'starter').reduce((a, b) => a + b.kg, 0);
+  const norm = (xs: number[]) => { const all = xs.reduce((a, b) => a + b, 0); return all > 0 ? xs.map((x) => x / all) : equal; };
+  return { concrete: norm(concrete), steel: norm(steel) };
+}
+
+/** A floor's part (k from 1) of the columns' materials: the steel by its steel share, the rest by its concrete share. */
+export function columnPart(amounts: Record<MaterialId, number>, w: { concrete: number[]; steel: number[] }, k: number): Record<MaterialId, number> {
+  return Object.fromEntries(MATERIAL_IDS.map((m) => [m, (amounts[m] ?? 0) * (m === 'steel' ? w.steel[k - 1] : w.concrete[k - 1])])) as Record<MaterialId, number>;
+}
+
 /** Materials shown in the floor-by-floor bill of quantities. */
 export const BOQ_MATERIALS = ['cement', 'sand', 'stone', 'steel', 'bricks'] as const;
 export interface BoqRow { id: string; name: Text; amounts: Record<MaterialId, number>; cost: number }
 
 /**
  * The bill of quantities floor by floor, from boq.ts materialsByPart: the foundation (piles, caps or footings, grade
- * beams and the ground floor slab), each floor (the frame and tiles shared equally, the walls and plaster by each floor's brickwork),
+ * beams and the ground floor slab), each floor (the columns by that floor's column size, the rest of the frame and tiles
+ * shared equally, the walls and plaster by each floor's brickwork),
  * and the roof (the parapet's share of the walls). Materials with waste and their cost at the estimate's rates; the
  * labour and other work are in the cost section. The walls and their plaster are shared by each floor's own brickwork,
- * so a ground floor used differently (parking, a house, other flats) gets its own (2026-12-21); the frame and tiles are
- * an equal share a floor, a simplification [VERIFY with the engineer: the columns get smaller higher up].
+ * so a ground floor used differently (parking, a house, other flats) gets its own (2026-12-21). The columns' concrete and
+ * steel follow each floor's own column size (columnFloorWeights, design round 6.2); beams, slabs, stairs, core walls and
+ * tiles are an equal share a floor.
  */
 export function floorBoq(i: Inputs, r: Result): BoqRow[] {
   const parts = materialsByPart(i, r);
@@ -148,6 +174,8 @@ export function floorBoq(i: Inputs, r: Result): BoqRow[] {
   const foundation = zero();
   const roof = zero();
   const common = zero();
+  let columns: Record<MaterialId, number> | null = null;
+  const cw = columnFloorWeights(i, r);
   const walls = zero();
   const v = r.volumes;
   const parapetShare = v.wall + v.parapet > 0 ? v.parapet / (v.wall + v.parapet) : 0;
@@ -156,6 +184,7 @@ export function floorBoq(i: Inputs, r: Result): BoqRow[] {
     if (PART_PHASE[p.id] === 'piling' || PART_PHASE[p.id] === 'foundation') add(foundation, p.amounts, 1);
     else if (p.id === 'wall') { add(roof, p.amounts, parapetShare); add(walls, p.amounts, 1 - parapetShare); }
     else if (p.id === 'plaster') add(walls, p.amounts, 1);
+    else if (p.id === 'column') columns = p.amounts;
     else add(common, p.amounts, 1 / floors);
   }
   // Each floor's share of the walls and plaster: by its brickwork (calc.ts storeyWalls).
@@ -170,6 +199,7 @@ export function floorBoq(i: Inputs, r: Result): BoqRow[] {
     const floor = zero();
     add(floor, common, 1);
     add(floor, walls, shareOf(k));
+    if (columns) add(floor, columnPart(columns, cw, k), 1);
     const parking = k === 1 && v.ground?.use === 'parking';
     const name = k === 1
       ? parking ? t('নিচতলা (পার্কিং)', 'Ground floor (parking)') : t('নিচতলা', 'Ground floor')

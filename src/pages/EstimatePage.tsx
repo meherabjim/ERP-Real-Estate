@@ -102,14 +102,22 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const [saved, setSaved] = useState(loaded);
   // A soil report uploaded for a new estimate stays with it while the person moves around the app. After a reload or a
   // new login the unsaved estimate keeps its values but not the report, which is taken off the list below.
-  const [draft, setDraft] = useState<Partial<Draft>>(() => {
+  const earlier = (): Partial<Draft> => {
     const inMemory = drafts.get(draftKey);
     if (inMemory) return inMemory;
     const kept = storedDraft(draftKey) ?? {};
     if (loaded || !kept.soil) return kept;
     const { soil: _, ...rest } = kept;
     return rest;
+  };
+  // A new estimate never starts from an old unsaved one without asking (design round 6.1, 2026-12-20: a 20-floor draft
+  // came back on its own). A saved estimate's own unsaved changes come back as before.
+  const [offered, setOffered] = useState<Partial<Draft> | null>(() => {
+    if (loaded) return null;
+    const old = earlier();
+    return Object.keys(old.raw ?? {}).length > 0 || old.name ? old : null;
   });
+  const [draft, setDraft] = useState<Partial<Draft>>(() => (loaded ? earlier() : {}));
   const [copyFallback, setCopyFallback] = useState<string | null>(null);
   const [asking, setAsking] = useState<'discard' | 'rates' | 'soil' | 'prices' | 'percents' | null>(null);
 
@@ -258,10 +266,12 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
     forgetUnsaved();
   }, [loaded, draft.soil]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    // While the old draft is offered it is kept as it is, so closing the page does not lose it.
+    if (offered && !dirty) return;
     if (dirty) drafts.set(draftKey, draft);
     else drafts.delete(draftKey);
     keepDraft(draftKey, dirty ? draft : null);
-  }, [dirty, draft, draftKey]);
+  }, [dirty, draft, draftKey, offered]);
   useEffect(() => {
     if (!dirty) return undefined;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -425,6 +435,21 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         {dirty && <button type="button" className="btn" onClick={() => setAsking('discard')}><RotateCcw size={16} aria-hidden />{tr('পরিবর্তন বাদ দিন', 'Discard')}</button>}
         <ActionButton className="btn btn-primary" disabled={!dirty && Boolean(saved)} onClick={save}><Save size={16} aria-hidden />{tr('সেভ করুন', 'Save')}</ActionButton>
       </PageHeader>
+      {offered && (
+        <Notice tone="warn" className="mb-3" data-testid="old-draft">
+          <p>{(() => {
+            const o = offered.raw ?? {};
+            const parts = [o.floors != null && tr(`${o.floors} তলা`, `${o.floors} floors`), o.units != null && tr(`প্রতি তলায় ${o.units}টি ফ্ল্যাট`, `${o.units} flats a floor`),
+              o.unitArea != null && tr(`${o.unitArea} বর্গফুট`, `${o.unitArea} sq ft`), o.plotKatha != null && tr(`${o.plotKatha} কাঠা`, `${o.plotKatha} katha`)].filter(Boolean).join(', ');
+            return tr(`আগের একটি সেভ না করা এস্টিমেট রাখা আছে${offered.name ? ` ("${offered.name}")` : ''}${parts ? `: ${parts}` : ''}। সেটি চালিয়ে যাবেন, না নতুন শুরু করবেন?`,
+              `An earlier unsaved estimate is kept${offered.name ? ` ("${offered.name}")` : ''}${parts ? `: ${parts}` : ''}. Continue it, or start a new one?`);
+          })()}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="btn btn-primary" onClick={() => { setDraft(offered); setOffered(null); }}>{tr('আগেরটি চালিয়ে যান', 'Continue the earlier one')}</button>
+            <button type="button" className="btn" onClick={() => { drafts.delete(draftKey); if (!dirty) keepDraft(draftKey, null); setOffered(null); }}>{tr('নতুন শুরু করুন', 'Start a new one')}</button>
+          </div>
+        </Notice>
+      )}
       {/* The building at a glance, as a client would first ask about it. */}
       <ul className="flex flex-wrap gap-2 text-sm" aria-label={tr('ভবনের সারাংশ', 'The building at a glance')}>
         {([

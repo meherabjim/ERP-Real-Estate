@@ -101,7 +101,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
     [tr('কার্পেট এরিয়ার প্রতি বর্গফুটে', 'Per sq ft of carpet area'), cost.perCarpetSqft === null ? tr('দেওয়া হয়নি', 'Not entered') : wholeMoney(cost.perCarpetSqft)],
     [tr('শুরু থেকে শেষ', 'Start to finish'), tr(`${r.labour.elapsedDays} কর্মদিবস`, `${r.labour.elapsedDays} working days`)],
     ...(flats ? [
-      [tr('মোট ফ্ল্যাট', 'Flats in all'), tr(`${flats.flats}টি${flats.house ? ' ও একটি বাসা' : ''}`, `${flats.flats}${flats.house ? ' and a house' : ''}`)],
+      [inputs.buildingType === 'room' ? tr('মোট রুম', 'Rooms in all') : tr('মোট ফ্ল্যাট', 'Flats in all'), tr(`${flats.flats}টি${flats.house ? ' ও একটি বাসা' : ''}`, `${flats.flats}${flats.house ? ' and a house' : ''}`)],
       [tr(`প্রতি ফ্ল্যাটে (${formatNumber(flats.area)} বর্গফুট)`, `Each flat (${formatNumber(flats.area)} sq ft)`), wholeMoney(flats.perFlat)],
     ] as [string, string][] : []),
   ];
@@ -363,7 +363,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
           ))}</tbody>
           <tfoot><tr><td>{tr('মোট', 'Total')}</td><td colSpan={5} /><td className="num">{money(boq.reduce((a, x) => a + x.cost, 0))}</td></tr></tfoot>
         </table>
-        <p className="mt-1 text-xs text-muted">{tr('অপচয়সহ মালামাল, এস্টিমেটের দরে। শ্রমিক ও অন্যান্য কাজ খরচের অংশে। প্রতিটি তলায় সমান ভাগ ধরা (নিচতলায় পার্কিং থাকলে আসলে কম)।', 'Materials with waste, at the estimate’s rates. Labour and other work are in the cost section. Each floor takes an equal share (less on a parking ground floor in reality).')}</p>
+        <p className="mt-1 text-xs text-muted">{tr('অপচয়সহ মালামাল, এস্টিমেটের দরে। শ্রমিক ও অন্যান্য কাজ খরচের অংশে। কলামের রড ও ঢালাই প্রতিটি তলার নিজের কলামের মাপে (ওপরে কলাম ছোট হলে কম); দেয়াল ও প্লাস্টার প্রতিটি তলার ইটের কাজ অনুযায়ী; বিম, ছাদ, সিঁড়ি ও টাইলস সব তলায় সমান ভাগ।', 'Materials with waste, at the estimate’s rates. Labour and other work are in the cost section. Column steel and concrete follow each floor’s own column size (less where the columns get smaller higher up); walls and plaster follow each floor’s brickwork; beams, slabs, stairs and tiles are an equal share a floor.')}</p>
       </Section>
 
       <Section id="cost" n={num()} title={tr('মালামাল ও খরচ', 'Materials and cost')}>

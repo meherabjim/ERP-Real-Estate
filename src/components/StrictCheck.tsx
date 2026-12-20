@@ -2,7 +2,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useApp } from '../context/App';
 import type { Inputs } from '../estimator/calc';
-import { formatDate, formatNumber } from '../lib/format';
+import { daysBetween, formatDate, formatNumber, today } from '../lib/format';
 import { Notice, TableScroll } from './ui';
 
 export interface ReportSummary {
@@ -52,10 +52,25 @@ export interface RateRow {
   own: boolean;
 }
 
+/** Rates older than this are pointed out to the admin (design round 6.4). The rates themselves are never changed. */
+export const RATE_STALE_DAYS = 30;
+/** The configured rates last dated more than RATE_STALE_DAYS ago (not the ones entered in this estimate). */
+export const staleRates = (rates: RateRow[], on: string = today()) =>
+  rates.filter((r) => !r.own && r.date && daysBetween(r.date.slice(0, 10), on) > RATE_STALE_DAYS);
+
 /** Today's market rates, in the values column. The admin can change them for every new estimate. */
 export function RateSources({ inputs, rates, onRates }: { inputs: Inputs; rates: RateRow[]; onRates?: () => void }) {
   const { tr } = useApp();
+  const stale = staleRates(rates);
   return (
+    <>
+    {stale.length > 0 && (
+      <Notice tone="warn" data-testid="stale-rates">
+        {tr(`${stale.length}টি দর ${RATE_STALE_DAYS} দিনের বেশি পুরোনো: ${stale.map((r) => `${r.name} (${formatDate(r.date)})`).join(', ')}। বাজার দেখে দর হালনাগাদ করুন।`,
+          `${stale.length} ${stale.length === 1 ? 'rate is' : 'rates are'} more than ${RATE_STALE_DAYS} days old: ${stale.map((r) => `${r.name} (${formatDate(r.date)})`).join(', ')}. Check the market and update ${stale.length === 1 ? 'it' : 'them'}.`)}
+        {onRates && <button type="button" className="btn mt-2 flex" onClick={onRates}>{tr('দর বদলান', 'Change rates')}</button>}
+      </Notice>
+    )}
     <details id="part-market-rates" className="group card p-0!">
       <summary className="flex min-h-12 list-none items-center gap-2 px-4 py-2 font-semibold [&::-webkit-details-marker]:hidden">
         {tr('আজকের বাজারদর', 'Today’s market rates')}
@@ -82,5 +97,6 @@ export function RateSources({ inputs, rates, onRates }: { inputs: Inputs; rates:
         </TableScroll>
       </div>
     </details>
+    </>
   );
 }

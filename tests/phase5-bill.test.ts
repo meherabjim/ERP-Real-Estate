@@ -8,7 +8,7 @@ import ExcelJS from 'exceljs';
 import { calculateEstimate, MATERIAL_IDS, type Inputs } from '../src/estimator/calc';
 import { chooseFoundation } from '../src/estimator/design';
 import { parseInputs } from '../src/estimator/inputs';
-import { floorBoq } from '../src/estimator/reportParts';
+import { columnFloorWeights, floorBoq } from '../src/estimator/reportParts';
 import { fitSpace } from '../src/estimator/space';
 import { billOfQuantities, compareBills, PWD_SOR, versionsFromAudit, type Bill } from '../src/estimator/bill';
 import { billWorkbook } from '../src/estimator/billExcel';
@@ -90,7 +90,12 @@ it('one section a floor, with the ground floor and the roof parapet', () => {
   // The columns' measurement lines are each column size × floors.
   const col = bill.sections[1].items.find((x) => x.part === 'column')!;
   expect(col.measure.building).toBeCloseTo(r.volumes.concrete.column, 9);
-  expect(col.measure.share).toBeCloseTo(1 / 6, 12);
+  // Each floor's share follows its own column size (design round 6.2, 2026-12-20; it was an equal 1/6 before).
+  const cw = columnFloorWeights(i, r);
+  expect(col.measure.share).toBeCloseTo(cw.concrete[0], 12);
+  const top = bill.sections[6].items.find((x) => x.part === 'column')!;
+  expect(col.measure.share).toBeGreaterThan(top.measure.share);
+  expect(col.material!).toBeGreaterThan(top.material!);
 });
 
 it('no PWD code is made up', () => {

@@ -10,7 +10,7 @@
  * bill adds up to the estimate's total to the taka.
  */
 import { materialsByPart, type PartId, type PartRow } from './boq';
-import { floorBoq } from './reportParts';
+import { columnFloorWeights, columnPart, floorBoq } from './reportParts';
 import { columnStages } from './piling';
 import { stairFlights, type WorkId } from './works';
 import { gradeBeamSize, MATERIAL_IDS, PARAPET, pileVolume, STRIP, wasteOf, type Inputs, type MaterialId, type Result } from './calc';
@@ -150,6 +150,10 @@ export function billOfQuantities(i: Inputs, r: Result): Bill {
   const all = groundOwn ? sw.typical * (floors - 1) + (sw.ground as number) : sw.typical * floors;
   const wallShare = (k: number) => (all > 0 ? (k === 1 && groundOwn ? (sw.ground as number) : sw.typical) / all : 1 / floors);
   const parapetShare = v.wall + v.parapet > 0 ? v.parapet / (v.wall + v.parapet) : 0;
+  // The columns follow each floor's own column size (design round 6.2): the concrete share for the quantity and the
+  // cement, sand and stone, the steel share for the steel.
+  const cw = columnFloorWeights(i, r);
+  const floorOf = (section: string) => Number(section.replace('floor-', ''));
   const shareIn = (id: PartId, section: string): number => {
     if (FOUNDATION_PARTS.includes(id)) return section === 'foundation' ? 1 : 0;
     if (section === 'foundation') return 0;
@@ -157,6 +161,7 @@ export function billOfQuantities(i: Inputs, r: Result): Bill {
     const k = Number(section.replace('floor-', ''));
     if (id === 'wall') return (1 - parapetShare) * wallShare(k);
     if (id === 'plaster') return wallShare(k);
+    if (id === 'column') return cw.concrete[k - 1] ?? 1 / floors;
     return 1 / floors;
   };
   const shareText = (id: PartId, section: string, share: number): Text | null => {
@@ -164,6 +169,7 @@ export function billOfQuantities(i: Inputs, r: Result): Bill {
     const pctText = `${(share * 100).toFixed(1)}%`;
     if (section === 'roof') return t(`প্যারাপেটের অংশ (${pctText})`, `The parapet's part (${pctText})`);
     if (id === 'wall' || id === 'plaster') return t(`এই তলার ইটের কাজের ভাগ (${pctText})`, `This floor's share by its brickwork (${pctText})`);
+    if (id === 'column') return t(`এই তলার কলামের মাপ অনুযায়ী ভাগ (${pctText})`, `This floor's share by its own column size (${pctText})`);
     return t(`সব তলায় সমান ভাগ: ${floors}টির একটি (${pctText})`, `An equal share: 1 of ${floors} floors (${pctText})`);
   };
 
@@ -183,12 +189,13 @@ export function billOfQuantities(i: Inputs, r: Result): Bill {
       if (!(share > 0)) continue;
       const m = measureOf(i, r, p.id);
       const building = m.lines.reduce((a, x) => a + x.qty, 0);
-      const material = p.cost * share;
-      const labour = labourOf(p) * share;
+      const own = p.id === 'column' && s.id.startsWith('floor-') ? columnPart(p.amounts, cw, floorOf(s.id)) : null;
+      const material = own ? MATERIAL_IDS.reduce((a, k) => a + own[k] * rates[k], 0) : p.cost * share;
+      const labour = p.cost > 0 ? labourOf(p) * (material / p.cost) : 0;
       // The ground floor slab is named for what it is, not to be taken for the ground floor's own section.
       const name = p.id === 'groundSlab' ? t('ইটের সোলিংয়ের ওপর নিচতলার মেঝে', 'Ground floor slab on brick soling') : p.name;
       s.items.push(made(`${s.id}/${p.id}`, p.id, name, p.work, m.unit, building * share, material + labour, material, labour,
-        wasteMoney(p.amounts) * share, { lines: m.lines, building, share, shareText: shareText(p.id, s.id, share) }));
+        own ? wasteMoney(own) : wasteMoney(p.amounts) * share, { lines: m.lines, building, share, shareText: shareText(p.id, s.id, share) }));
     }
     // The boring of the piles, at the piling contractor's rate a metre (calc.ts pilingWork), after the piles.
     if (s.id === 'foundation' && r.cost.pilingWork > 0) {
