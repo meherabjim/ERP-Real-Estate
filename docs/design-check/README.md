@@ -2,8 +2,8 @@
 
 Taken on the trial copy (port 5197), Bangla, 1440 px wide. Each case has the four building-view tabs
 (`-plot`, `-plan`, `-3d`, `-section`), the parking floor where there is one (`-parking`), the total card (`-totals`)
-and a `.json` with the summary line, the plan checks and the total. The 20-floor parking case also has the PDF and
-the DXF exactly as the buttons download them.
+and a `.json` with the summary line, the plan checks and the total. The 20-floor parking case also has the PDF as the button
+downloads it (its DXF is kept outside the repository).
 
 The two soil-report cases use the anonymised copy of report A. Its sketch gives about 18.8 katha while 10 katha is
 entered, so the plot tab draws the sketch and warns; the estimate keeps counting with the 10 katha entered.
