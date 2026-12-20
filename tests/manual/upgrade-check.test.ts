@@ -1,7 +1,7 @@
 // Tries an update on copies that have no encryption key, and saves only counts. It deletes nothing.
 // Skipped unless COPIES is the path of an update-trial-<date> folder holding real/database.
 // 3100: the audit log records logins; the old audit records, personal data access records and unsent messages are cleared once,
-// and nothing else changes.
+// and nothing else changes. Since 3100 is applied on live (20 Dec 2026), no table may lose rows any more.
 // 3000: a phone number and an NID photo are enough, and the admin approves or rejects an application in one step
 // (only the workflow buttons change). This version also checks migrations 2700 to 2900 (2900: users can read a published project's soil report that the admin shows): a soil report without a project belongs to one estimate, a landowner can add a soil report,
 // the engineer's bars in an estimate, steel by bar size in construction, and deleting users (nobody is deleted by the update). Only the estimate fields, document types, construction items
@@ -49,6 +49,7 @@ for (const name of ['real']) {
     const keptBefore = await keptRights();
     const deletedBefore = (await db.query<any>('select count(*)::int as n from public.profiles where deleted_at is not null')).rows[0].n;
     const before = await read(db);
+    const loginBefore = (await db.query<any>('select count(*)::int as n from public.login_log')).rows[0].n;
     const estimates = (await walls()).map((e) => oldWall(e.inputs));
     const audit = (await db.query<{ x: string }>('select md5(a::text) as x from public.audit_log a')).rows.map((r) => r.x);
     await updateDatabase(db, shim, migrations);
@@ -59,10 +60,11 @@ for (const name of ['real']) {
     const same = (await walls()).map((e) => calculateEstimate(e.inputs).volumes.wallLength);
     writeFileSync(join(base, `${name}-result.json`), JSON.stringify({ tables: Object.keys(before).length, changed, fewer, auditLost: audit.filter((x) => !now.has(x)).length,
       permissionsSame: rightsBefore === await rights(), oldRoles: (await db.query<any>(`select count(*)::int as n from public.profiles where role in ('investor','contractor','tenant')`)).rows[0].n, estimates: estimates.length, wallsSame: JSON.stringify(same) === JSON.stringify(estimates) }));
-    const CLEARED = ['public.audit_log', 'public.pii_access_log', 'app.outbox'];
-    expect(fewer.filter((t) => !CLEARED.includes(t))).toEqual([]);
-    for (const t of CLEARED) expect((await db.query<any>(`select count(*)::int as n from ${t}`)).rows[0].n).toBe(0);
-    expect((await db.query<any>('select count(*)::int as n from public.login_log')).rows[0].n).toBe(0);
+    // 20 Dec 2026 (owner): the "audit log and login log are empty" checks belonged to migration 3100, which cleared them once
+    // and is already applied on live. Now no table may lose rows, no old audit row may disappear, and the login log may only grow.
+    expect(fewer).toEqual([]);
+    expect(audit.filter((x) => !now.has(x))).toEqual([]);
+    expect((await db.query<any>('select count(*)::int as n from public.login_log')).rows[0].n).toBeGreaterThanOrEqual(loginBefore);
     expect(await keptRights()).toBe(keptBefore);
     expect(changed.filter((c) => !/^(public\.(estimator_inputs|document_types|build_items|audit_log|pii_access_log|workflow_transitions)|app\.outbox) /.test(c))).toEqual([]);
     const keys = async (t: string, k: string[]) => (await db.query<{ key: string }>(`select key from public.${t} where key = any($1::text[]) order by key`, [k])).rows.map((r) => r.key);
