@@ -4,7 +4,7 @@
  * recommended, so the user does not have to guess the numbers.
  */
 import type { Inputs } from './calc';
-import { USUAL_COVERAGE, USUAL_FAR } from './inputs';
+import { coverageLimit, farLimit } from './inputs';
 import { landSqft } from './land';
 import { fitRooms } from './space';
 
@@ -55,7 +55,7 @@ export function smallestFlat(i: Inputs): number {
 export function autoPlan(i: Inputs): AutoPlan | null {
   const land = landSqft(i);
   if (land === null) return null;
-  const buildable = round10((land * USUAL_COVERAGE) / 100);
+  const buildable = round10((land * coverageLimit(i)) / 100);
   const smallest = smallestFlat(i);
   const options: PlanOption[] = [];
   for (let n = 1; n <= MAX_FLATS; n++) {
@@ -65,7 +65,7 @@ export function autoPlan(i: Inputs): AutoPlan | null {
   }
   const best = options.filter((o) => o.roomy).at(-1) ?? options[0];
   if (best) best.best = true;
-  const floors = Math.max(1, Math.floor((USUAL_FAR * land) / buildable + 1e-9));
+  const floors = Math.max(1, Math.floor((farLimit(i) * land) / buildable + 1e-9));
   return { land, buildable, smallest, floors, options };
 }
 

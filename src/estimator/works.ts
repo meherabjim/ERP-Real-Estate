@@ -30,7 +30,7 @@ import { landSqft } from './land';
 
 export type WorkId = 'earthwork' | 'filling' | 'shuttering' | 'roof' | 'paint' | 'doors' | 'plumbing' | 'electrical'
   | 'lift' | 'generator' | 'water' | 'septic' | 'boundary' | 'pileHead' | 'integrity' | 'loadTest' | 'carting'
-  | 'substation' | 'fire' | 'fees' | 'contingency';
+  | 'substation' | 'fire' | 'fees' | 'contingency' | 'points' | 'dpc' | 'tinRoof' | 'shutter';
 
 export interface WorkRow {
   id: WorkId; name: Text; quantity: number; unit: string; rate: number; cost: number; interior: boolean;
@@ -48,6 +48,11 @@ export const WORKS: Record<WorkId, { name: Text; unit: string; rate: string; int
   doors: { name: t('দরজা ও জানালা', 'Doors and windows'), unit: 'm²', rate: 'rateDoors', interior: true },
   plumbing: { name: t('স্যানিটারি ও পানির লাইন', 'Sanitary fittings and plumbing'), unit: 'rooms', rate: 'ratePlumbing', interior: true },
   electrical: { name: t('বিদ্যুতের কাজ (গড় দর)', 'Electrical work (average rate)'), unit: 'sq ft', rate: 'rateElectrical', interior: true },
+  // Electric points entered one by one (a room or a shop: lights, fans, sockets), instead of the average rate on the floor area.
+  dpc: { name: t('ডিপিসি (দেয়ালের নিচে পানিরোধী ঢালাই)', 'DPC (damp-proof course under the walls)'), unit: 'm²', rate: 'rateDpc', interior: false },
+  tinRoof: { name: t('টিনের ছাদ (কাঠামোসহ)', 'Tin roof (with its frame)'), unit: 'm²', rate: 'rateTinMs', interior: false },
+  shutter: { name: t('রোলিং শাটার', 'Rolling shutter'), unit: 'sq ft', rate: 'rateShutter', interior: false },
+  points: { name: t('বিদ্যুতের পয়েন্ট (বাতি, পাখা, সকেট)', 'Electric points (lights, fans, sockets)'), unit: 'pcs', rate: 'ratePoint', interior: true },
   lift: { name: t('লিফট', 'Lift'), unit: 'pcs', rate: 'rateLift', interior: false },
   generator: { name: t('জেনারেটর', 'Generator'), unit: 'pcs', rate: 'rateGenerator', interior: false },
   water: { name: t('পানির ট্যাংক (মাটির নিচে ও ছাদে)', 'Water tanks (underground and roof)'), unit: 'm³', rate: 'rateWaterTank', interior: false },
@@ -71,7 +76,10 @@ export const PEOPLE_PER_FLAT = 5;
 export const LITRES_PER_PERSON = 135;
 export const WATER_DAYS = 2;
 const GATE = 4;
+/** Above this floor height (plinth), m, the left-out sand filling gets a note (combined round, 2026-12-21). */
+export const FILL_NOTE_M = 0.15;
 const FT = 0.3048;
+const SQFT_M2 = FT * FT;
 
 /**
  * A switch that is on only when it was turned on (step 4 of the estimate plan): a missing switch is off, so nothing is
@@ -195,25 +203,33 @@ export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   const people = flats * PEOPLE_PER_FLAT;
   // One for every 40 homes and every 7,500 m², two in a high-rise building (highRise.ts liftCount).
   const lifts = v.lifts ?? 0;
+  // Each item has its own switch (owner's rule of 2026-12-21): the old "finishes" switch no longer hides paint and doors,
+  // and the water tanks and the septic tank are no longer tied to the water lines. Saved estimates got the old
+  // effect written in (20260101006600_combined_round.sql).
   const water = isOn(i, 'withWater');
-  const finishes = isOn(i, 'withFinishes');
-  const paint = finishes && isOn(i, 'withPaint');
-  const doors = finishes && isOn(i, 'withDoors');
+  const paint = isOn(i, 'withPaint');
+  const doors = isOn(i, 'withDoors');
+  const points = isOn(i, 'withElectrical') ? Math.max(0, Math.round(Number(i.electricPoints) || 0)) : 0;
   const land = landSqft(i);
   const plot = land ? 4 * Math.sqrt(land) * FT - GATE : 0;
   return {
     earthwork: ground && isOn(i, 'withEarthwork') ? v.excavation : 0,
     filling: ground && isOn(i, 'withFilling') ? v.fill : 0,
     shuttering: isOn(i, 'withShuttering') ? v.formwork : 0,
-    roof: ground && isOn(i, 'withRoof') ? v.footprint : 0,
+    roof: ground && isOn(i, 'withRoof') && !(v.tinRoofArea > 0) ? v.footprint : 0,
     paint: paint ? v.plasterArea + v.ceilingArea : 0,
-    doors: doors ? v.doorArea : 0,
+    // A shop's shutters are a work of their own, not doors.
+    doors: doors ? Math.max(0, v.doorArea - (v.shutterSqft ?? 0) * SQFT_M2) : 0,
+    dpc: v.dpcArea ?? 0,
+    tinRoof: v.tinRoofArea ?? 0,
+    shutter: v.shutterSqft ?? 0,
     plumbing: water ? v.wetRooms : 0,
-    electrical: isOn(i, 'withElectrical') ? v.area.sqft : 0,
+    electrical: isOn(i, 'withElectrical') && !points ? v.area.sqft : 0,
+    points,
     lift: ground ? lifts : 0,
     generator: ground && hasGenerator(i) ? 1 : 0,
-    water: ground && water ? (people * LITRES_PER_PERSON * WATER_DAYS) / 1000 : 0,
-    septic: ground && water ? people : 0,
+    water: ground && isOn(i, 'withWaterTank') ? (people * LITRES_PER_PERSON * WATER_DAYS) / 1000 : 0,
+    septic: ground && isOn(i, 'withSeptic') ? people : 0,
     boundary: ground && isOn(i, 'withBoundary') ? Math.max(0, plot) : 0,
     pileHead: ground && isOn(i, 'withPileHead') ? i.pileCount : 0,
     integrity: ground && isOn(i, 'withIntegrity') ? i.pileCount : 0,
@@ -255,6 +271,11 @@ function basisOf(id: WorkId, i: Inputs, v: Volumes, quantity: number): Text | nu
   if (id !== 'earthwork' && id !== 'filling' && id !== 'roof') return null;
   const n = (x: number, d = 2) => String(Number(x.toFixed(d)));
   const area = n(v.footprint, 1);
+  // Load-bearing walls: only a trench along the walls, no grade beams (combined round).
+  if (id === 'earthwork' && v.strip) {
+    return t(`দেয়ালের নিচে ${n(v.strip.length, 1)} মিটার লম্বা নালা, ফুটিংয়ের গভীরতা পর্যন্ত (লিন কংক্রিটসহ)।`,
+      `A trench ${n(v.strip.length, 1)} m long under the walls, down to the footing's depth (with the lean concrete).`);
+  }
   if (id === 'earthwork' && v.footprint > 0) {
     return t(`ভবনের নিচে ${area} বর্গমিটার, গড়ে ${n(quantity / v.footprint)} মিটার গভীর: ভিত, গ্রেড বিম ও মেঝের নিচের স্তরের জন্য।`,
       `${area} m² under the building, on average ${n(quantity / v.footprint)} m deep: for the foundation, the grade beams and the layers under the floor.`);
@@ -274,7 +295,8 @@ export function otherWorks(i: Inputs, v: Volumes) {
   const q = workQuantities(i, v);
   const rows: WorkRow[] = workIds.map((id) => {
     const w = WORKS[id];
-    const rate = Number(i[w.rate] ?? 0) || 0;
+    // A tin roof on a wood frame has its own rate.
+    const rate = Number(i[id === 'tinRoof' && i.tinFrame === 'wood' ? 'rateTinWood' : w.rate] ?? 0) || 0;
     const basis = q[id] > 0 && rate > 0 ? basisOf(id, i, v, q[id]) : null;
     return { id, name: w.name, quantity: q[id], unit: w.unit, rate, cost: q[id] * rate, interior: w.interior, ...(basis ? { basis } : {}) };
   }).filter((r) => r.quantity > 0 && r.rate > 0);
@@ -285,14 +307,18 @@ export function otherWorks(i: Inputs, v: Volumes) {
     ...(!hasLift(i) && (i.buildingFloors ?? i.floors) >= LIFT_FLOORS ? [t('লিফট', 'Lift')] : []),
     ...(i.withGenerator === 'no' ? [t('জেনারেটর', 'Generator')] : []),
     ...(!isOn(i, 'withElectrical') ? [t('বিদ্যুতের কাজ', 'Electrical work')] : []),
-    ...(!isOn(i, 'withWater') ? [t('পানি ও স্যানিটারি (পাইপ, ফিটিংস, ট্যাংক, সেপটিক)', 'Water and sanitary work (pipes, fittings, tanks, septic tank)')] : []),
-    ...(!isOn(i, 'withFinishes') ? [t('ফিনিশিং (রং, দরজা-জানালা)', 'Finishes (paint, doors and windows)')] : []),
-    ...(isOn(i, 'withFinishes') && !isOn(i, 'withPaint') ? [t('রং', 'Paint')] : []),
-    ...(isOn(i, 'withFinishes') && !isOn(i, 'withDoors') ? [t('দরজা-জানালা', 'Doors and windows')] : []),
+    ...(!isOn(i, 'withWater') ? [t('পানি ও স্যানিটারি লাইন (পাইপ, ফিটিংস)', 'Water and sanitary lines (pipes, fittings)')] : []),
+    ...(!isOn(i, 'withWaterTank') ? [t('পানির ট্যাংক', 'Water tanks')] : []),
+    ...(!isOn(i, 'withSeptic') ? [t('সেপটিক ট্যাংক', 'Septic tank')] : []),
+    ...(!isOn(i, 'withPaint') ? [t('রং', 'Paint')] : []),
+    ...(!isOn(i, 'withDoors') ? [t('দরজা-জানালা', 'Doors and windows')] : []),
     ...(!isOn(i, 'withTiles') ? [t('টাইলস (মেঝে সাধারণ সিমেন্টের ধরা হয়েছে)', 'Tiles (the floors are priced as plain cement)')] : []),
     ...(!isOn(i, 'withBoundary') ? [t('সীমানা দেয়াল', 'Boundary wall')] : []),
     ...(!isOn(i, 'withEarthwork') ? [t('ভিতের মাটি কাটা', 'Excavation for the foundation')] : []),
-    ...(!isOn(i, 'withFilling') ? [t('নিচতলার মেঝের নিচে বালি ভরাট', 'Sand filling under the ground floor')] : []),
+    // With the floor raised more than 0.15 m, the note says how much (combined round: sand filling is off by default).
+    ...(!isOn(i, 'withFilling') ? [Number(i.fillDepth) > FILL_NOTE_M
+      ? t(`নিচতলার মেঝের নিচে বালি ভরাট (মেঝে ${Number(i.fillDepth)} মিটার উঁচু ধরা; জমি নিচু হলে "বালি ভরাট" চালু করুন)`, `Sand filling under the ground floor (the floor is raised ${Number(i.fillDepth)} m; switch on "Sand filling" if the land is low)`)
+      : t('নিচতলার মেঝের নিচে বালি ভরাট', 'Sand filling under the ground floor')] : []),
     ...(i.withStair === 'no' && (i.buildingFloors ?? i.floors) >= STAIR_FLOORS ? [t('সিঁড়ি', 'Stairs')] : []),
     ...(!isOn(i, 'withRoofStair') ? [t('ছাদে ওঠার সিঁড়ি', 'Stair to the roof')] : []),
     ...(!hasSubstation(i) && (i.buildingFloors ?? i.floors) >= SERVICES_FLOORS ? [t('বিদ্যুৎ সাবস্টেশন', 'Electric substation')] : []),

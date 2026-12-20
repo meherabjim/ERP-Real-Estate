@@ -43,7 +43,9 @@ function make(group: Group, floors: number, units: number, unitArea: number, kat
   const raw: Inputs = {
     ...base, floors, units, unitArea, bedrooms, washrooms: more.buildingType === 'room' ? 0 : unitArea < 900 ? 1 : 2, groundUse: 'flats', groundUnits: null, landUnit: 'katha', plotKatha: katha,
     soilBearing: soil, withQuakePiles: quake, withLift: floors >= 6 ? 'yes' : 'no',
-    withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true, ...more,
+    withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true,
+    // Combined round (2026-12-21, owner's answer): the grid keeps the old piling rule, and the old finishes and water.
+    withPiling: 'auto', withPaint: true, withDoors: true, withWaterTank: true, withSeptic: true, ...more,
   };
   const what = more.buildingType === 'room' ? `room ${unitArea} sq ft` : `${units} × ${unitArea}`;
   return { group, name: `${group} ${floors}F ${what} on ${katha} katha, ${soil} kN/m²${quake ? ', seismic' : ''}`, key: `${group}|${units}|${katha}|${soil}|${quake}`, floors, area: units * unitArea, soil, quake, raw };

@@ -8,7 +8,7 @@
  * page's top taken as north).
  */
 import { columnGrid } from '../piling';
-import { coverageText, farText, USUAL_COVERAGE, USUAL_FAR } from '../inputs';
+import { coverageLimit, coverageText, farLimit, farText } from '../inputs';
 import { landSqft } from '../land';
 import type { Inputs } from '../calc';
 import type { BuildingModel } from '../buildingModel';
@@ -109,7 +109,9 @@ export function siteView(i: Inputs, model: BuildingModel, rules: DesignRules, la
 
   const items: VItem[] = [];
   const notes: View['notes'] = [];
-  const sb = setbacksFor(rules, katha ?? 0, roadWidthFt);
+  // The narrow-road rule's width is the admin's default (narrowRoadFt, combined round), 20 ft unless changed.
+  const narrowFt = Number(i.narrowRoadFt) > 0 ? Number(i.narrowRoadFt) : NARROW_ROAD_FT;
+  const sb = setbacksFor(rules, katha ?? 0, roadWidthFt, narrowFt);
   let fits = true;
   if (pts) {
     // Turn the plot so its front edge runs left to right at the bottom.
@@ -200,20 +202,20 @@ export function siteView(i: Inputs, model: BuildingModel, rules: DesignRules, la
   const cov = coverageText(i);
   const far = farText(i);
   const coveragePct = cov?.pct ?? (plotSqft ? Math.round((floorSqft / plotSqft) * 1000) / 10 : null);
-  const coverageHigh = coveragePct !== null && coveragePct > USUAL_COVERAGE;
+  const coverageHigh = coveragePct !== null && coveragePct > coverageLimit(i);
   const farHigh = Boolean(far?.high);
   if (model.plot.shape === 'assumedRectangle') notes.push({ text: T('জমির দৈর্ঘ্য ও প্রস্থ দেওয়া নেই, তাই আয়তন থেকে একটি আয়তক্ষেত্র ধরে নেওয়া হয়েছে।', 'The plot sides are not given, so a rectangle is assumed from the area.') });
   if (model.plot.needsConfirmation) notes.push({ text: T('জমি মাটির রিপোর্টের নকশা থেকে; মাপ নিশ্চিত করা দরকার।', 'The plot is from the soil report sketch; its sizes need confirming.') });
   if (coveragePct !== null) notes.push({ warn: coverageHigh, text: T(
-    `ভবন জমির ${num('bn', coveragePct, 1)}% ঢাকে${coverageHigh ? `, সাধারণ সীমা ${num('bn', USUAL_COVERAGE, 1)}% এর বেশি` : ''}।`,
-    `The building covers ${coveragePct}% of the plot${coverageHigh ? `, more than the usual ${USUAL_COVERAGE}%` : ''}.`) });
+    `ভবন জমির ${num('bn', coveragePct, 1)}% ঢাকে${coverageHigh ? `, সাধারণ সীমা ${num('bn', coverageLimit(i), 1)}% এর বেশি` : ''}।`,
+    `The building covers ${coveragePct}% of the plot${coverageHigh ? `, more than the usual ${coverageLimit(i)}%` : ''}.`) });
   if (far) notes.push({ warn: farHigh, text: T(
-    `ফ্লোর এরিয়া রেশিও ${num('bn', far.far, 2)}${farHigh ? `, সাধারণ সীমা ${num('bn', USUAL_FAR, 1)} এর বেশি` : ''}।`,
-    `Floor area ratio ${far.far}${farHigh ? `, more than the usual ${USUAL_FAR}` : ''}.`) });
+    `ফ্লোর এরিয়া রেশিও ${num('bn', far.far, 2)}${farHigh ? `, সাধারণ সীমা ${num('bn', farLimit(i), 1)} এর বেশি` : ''}।`,
+    `Floor area ratio ${far.far}${farHigh ? `, more than the usual ${farLimit(i)}` : ''}.`) });
   if (pts && !fits) notes.push({ warn: true, text: T('ভবনটি ছাড়ের (সেটব্যাক) ভেতরে আঁটে না: লাল অংশ দেখুন।', 'The building does not fit inside the setbacks: see the part in red.') });
-  if (roadWidthFt !== null && roadWidthFt < NARROW_ROAD_FT) notes.push({ text: T(
-    `রাস্তা ${num('bn', NARROW_ROAD_FT)} ফুটের কম, তাই সামনে আরও ${num('bn', sb.roadExtraM, 2)} মি ছাড়া হয়েছে।`,
-    `The road is narrower than ${NARROW_ROAD_FT} ft, so the front setback is ${Math.round(sb.roadExtraM * 100) / 100} m more.`) });
+  if (roadWidthFt !== null && roadWidthFt < narrowFt) notes.push({ text: T(
+    `রাস্তা ${num('bn', narrowFt)} ফুটের কম, তাই সামনে আরও ${num('bn', sb.roadExtraM, 2)} মি ছাড়া হয়েছে।`,
+    `The road is narrower than ${narrowFt} ft, so the front setback is ${Math.round(sb.roadExtraM * 100) / 100} m more.`) });
   notes.push({ text: T('ছাড়ের মাপ সাধারণ নিয়ম থেকে; স্থপতির সাথে যাচাই করুন।', 'The setbacks are the usual values; check with the architect.') });
 
   const legend: View['legend'] = [

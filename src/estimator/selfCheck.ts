@@ -166,7 +166,7 @@ export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
   apart('solingBricks', ['প্রতি বর্গফুটে সোলিংয়ের ইট', 'Soling bricks per sq ft'], r.quantities.brickParts.soling);
   apart('parapetBricks', ['প্রতি বর্গফুটে প্যারাপেটের ইট', 'Parapet bricks per sq ft'], r.quantities.brickParts.parapet);
   // The usual cost includes finishing, wiring and plumbing; without them it is not comparable.
-  if (isOn(i, 'withFinishes') && isOn(i, 'withElectrical') && isOn(i, 'withWater')) {
+  if (isOn(i, 'withPaint') && isOn(i, 'withDoors') && isOn(i, 'withElectrical') && isOn(i, 'withWater')) {
     add('cost', ['প্রতি বর্গফুটে মোট খরচ', 'Whole cost per sq ft'], ['টাকা', 'taka'], 0, {
       high: floors <= 2 ? small : piles ? ['পাইলের খরচ বেশি হতে পারে (নিচে দেখুন), অথবা দর বেশি ধরা আছে।', 'The piles may cost a lot (see below), or the rates are high.'] : ['দর বা কাজের তালিকা দেখুন; লিফট, সাবস্টেশন বা অন্য কাজ যোগ হয়েছে কি না।', 'Check the rates and the list of works: a lift, substation or other work may be added.'],
       low: noFoundation ? missing : ['খরচ স্বাভাবিকের চেয়ে কম; কোনো কাজ বা দর বাদ পড়েছে কি না দেখুন।', 'Less than usual; check whether some work or rate is left out.'],

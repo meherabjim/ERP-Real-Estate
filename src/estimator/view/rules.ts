@@ -38,10 +38,10 @@ const FT = 0.3048;
  * The setbacks for a plot, in metres: the table's row for its size, and in front half of what a narrow road lacks of
  * 20 ft (the road can later be widened to 6 m) [VERIFY with the architect].
  */
-export function setbacksFor(rules: DesignRules, katha: number, roadWidthFt: number | null): SetbackRow & { roadExtraM: number } {
+export function setbacksFor(rules: DesignRules, katha: number, roadWidthFt: number | null, narrowFt = NARROW_ROAD_FT): SetbackRow & { roadExtraM: number } {
   const rows = [...rules.setbacks].sort((a, b) => a.maxKatha - b.maxKatha);
   const row = rows.find((r) => katha <= r.maxKatha + 1e-9) ?? rows[rows.length - 1] ?? DEFAULT_RULES.setbacks[0];
-  const roadExtraM = roadWidthFt !== null && roadWidthFt > 0 && roadWidthFt < NARROW_ROAD_FT ? ((NARROW_ROAD_FT - roadWidthFt) * FT) / 2 : 0;
+  const roadExtraM = roadWidthFt !== null && roadWidthFt > 0 && roadWidthFt < narrowFt ? ((narrowFt - roadWidthFt) * FT) / 2 : 0;
   return { ...row, frontM: row.frontM + roadExtraM, roadExtraM };
 }
 

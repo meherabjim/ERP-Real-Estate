@@ -2,7 +2,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useApp } from '../context/App';
 import { bricksPerM3, partEstimate, type CostPart, type PartOptions, openingsFromRooms, scheduleWarnings, type Inputs, type Result } from '../estimator/calc';
-import { SECTIONS, shownField, unitName } from '../estimator/fields';
+import { SECTIONS, shownField, unitName, type Text } from '../estimator/fields';
 import { brickCheck, floorLoad, hasUntestedRule, ownWeight, pileCheck, pileValueKn, SPT_FS, TESTED_FS, testedFs, type Capacity } from '../estimator/strict';
 import { deepPileNote, DESIGN, noFoundationNote, foundationFloorsOf, QUAKE } from '../estimator/design';
 import { COMBINATIONS, LOADS } from '../estimator/loads';
@@ -23,6 +23,7 @@ import { BarDesignTables } from './BarDesign';
 import { OtherWorksTable } from './OtherWorks';
 import { useCompany } from '../lib/company';
 import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
+import { layoutNotes } from '../estimator/room';
 import { coverageText, farTotalText, landText } from '../estimator/inputs';
 import { formatDate, formatNumber, today } from '../lib/format';
 
@@ -46,9 +47,9 @@ export interface ReportSoil {
 export interface ReportRate { key: string; name: string; unit: string; date: string | null }
 
 export default function EstimateReport({ title, refNo, project, soil, valid, inputs, result: r, capacity, part = 'building', built = 1, partOptions = {}, guide, roomPlan = null, soilWarnings = [],
-  address = '', soilInfo = null, why = null, warn = null, rates = [], review = false }: {
-  /** The foundation counted does not fit under the building: the total needs the engineer's review (combined round). */
-  review?: boolean;
+  address = '', soilInfo = null, why = null, warn = null, rates = [], review = null }: {
+  /** Why the total is not final (design.ts reviewText): no foundation fits, or piling is off on weak soil. */
+  review?: Text | null;
   title: string; refNo: string; project: string; soil: string; valid: boolean; inputs: Inputs; result: Result;
   capacity: Capacity | null;
   /** The guide for the site, printed after the piling estimate. */
@@ -210,7 +211,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
           <p className="mt-1 text-[24pt] leading-none font-bold text-night">{wholeMoney(p ? p.total : cost.total)}</p>
           {scopeText(inputs, lang) && <p className="mt-2 text-[8.5pt] font-semibold text-night">{scopeText(inputs, lang)}</p>}
           {farTotalText(inputs) && <p className="mt-2 text-[8.5pt] font-semibold text-bad" data-far>{tr(...farTotalText(inputs)!)}</p>}
-          {review && <p className="mt-2 text-[8.5pt] font-semibold text-bad" data-review>{tr('প্রকৌশলীর পর্যালোচনা দরকার: যত পাইল লাগে তা ভবনের নিচে ধরে না, তাই এই মোট চূড়ান্ত নয়।', 'Needs engineer review: the piles needed do not fit under the building, so this total is not final.')}</p>}
+          {review && <p className="mt-2 text-[8.5pt] font-semibold text-bad" data-review>{review[lang]}</p>}
           {p && p.pileRateMissing && <p className="mt-2 text-[8.5pt] text-bad">{tr('পাইলিং কাজের দর নেই, তাই এই খরচ আসলের চেয়ে কম।', 'The piling rate is missing, so this cost is too low.')}</p>}
           {!p && cost.piles > 0 && (
             <p className="mt-2 text-[8.5pt] text-muted">
@@ -228,6 +229,7 @@ export default function EstimateReport({ title, refNo, project, soil, valid, inp
         {coverageText(inputs) && <p className={coverageText(inputs)!.high ? 'font-semibold text-bad' : ''}>{tr(...coverageText(inputs)!.text)}</p>}
         {roomPlan && <p>{tr(roomPlan[0], roomPlan[1])}</p>}
         {[...highRiseWarnings(inputs), ...serviceWarnings(inputs), ...wallWarnings(inputs)].map((w) => <p key={w.en} className="font-semibold text-bad">{w[lang]}</p>)}
+        {layoutNotes(inputs).map((w) => <p key={w.en} className="font-semibold text-night">{w[lang]}</p>)}
         {soilWarnings.map((w) => <p key={w[1]} className="font-semibold text-bad">{tr(w[0], w[1])}</p>)}
         {source === 'none' && (
           <p className="font-semibold text-bad">{noFoundationNote(inputs)[lang]}</p>

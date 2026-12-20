@@ -4,7 +4,7 @@ import { useApp } from '../../context/App';
 import { autoPlan, usesOption } from '../../estimator/autoplan';
 import type { Inputs } from '../../estimator/calc';
 import { foundationLine, type FoundationSource } from '../../estimator/design';
-import { USUAL_COVERAGE, USUAL_FAR } from '../../estimator/inputs';
+import { coverageLimit, farLimit } from '../../estimator/inputs';
 import { forcedNote, hasFire, hasLift, hasSubstation, LIFT_FLOORS, SERVICES_FLOORS } from '../../estimator/works';
 import { Badge } from '../../components/ui';
 
@@ -27,8 +27,8 @@ export function AutoPlan({ inputs, source, onUse }: { inputs: Inputs; source: Fo
     <div className="mt-4 space-y-3 rounded-lg border border-line bg-sunken p-3 text-sm" id="auto-plan">
       <p className="flex items-center gap-2 font-semibold"><Sparkles size={16} className="text-accent" aria-hidden />{tr('জমি দেখে নিজে থেকে পরামর্শ', 'Suggested from the land')}</p>
       <p>{tr(
-        `জমি ${n(plan.land)} বর্গফুট। সাধারণ নিয়মে জমির প্রায় ${USUAL_COVERAGE}% ঢাকা যায়, তাই প্রতি তলায় প্রায় ${n(plan.buildable)} বর্গফুট। ${rooms} রাখতে প্রতিটি ফ্ল্যাট কমপক্ষে প্রায় ${n(plan.smallest)} বর্গফুট হতে হবে। সাধারণ নিয়মে মোট মেঝে জমির প্রায় ${USUAL_FAR} গুণ, তাই এই মাপের প্রায় ${plan.floors}টি তলা (নিচের পার্কিং গোনা হয় না)।`,
-        `The land is ${n(plan.land)} sq ft. Usually about ${USUAL_COVERAGE}% of it can be covered, so about ${n(plan.buildable)} sq ft a floor. To hold ${rooms}, each flat must be at least about ${n(plan.smallest)} sq ft. With the usual floor area ratio of about ${USUAL_FAR}, that is about ${plan.floors} ${plan.floors === 1 ? 'floor' : 'floors'} of this size (a parking ground floor is not counted).`,
+        `জমি ${n(plan.land)} বর্গফুট। সাধারণ নিয়মে জমির প্রায় ${coverageLimit(inputs)}% ঢাকা যায়, তাই প্রতি তলায় প্রায় ${n(plan.buildable)} বর্গফুট। ${rooms} রাখতে প্রতিটি ফ্ল্যাট কমপক্ষে প্রায় ${n(plan.smallest)} বর্গফুট হতে হবে। সাধারণ নিয়মে মোট মেঝে জমির প্রায় ${farLimit(inputs)} গুণ, তাই এই মাপের প্রায় ${plan.floors}টি তলা (নিচের পার্কিং গোনা হয় না)।`,
+        `The land is ${n(plan.land)} sq ft. Usually about ${coverageLimit(inputs)}% of it can be covered, so about ${n(plan.buildable)} sq ft a floor. To hold ${rooms}, each flat must be at least about ${n(plan.smallest)} sq ft. With the usual floor area ratio of about ${farLimit(inputs)}, that is about ${plan.floors} ${plan.floors === 1 ? 'floor' : 'floors'} of this size (a parking ground floor is not counted).`,
       )}</p>
       {plan.options.length === 0 ? (
         <p className="font-medium text-bad">{tr('এই জমিতে এই ঘরগুলো নিয়ে একটি ফ্ল্যাটও ধরে না। ঘর কমান বা আরও জমি নিন।', 'Not even one flat with these rooms fits on this land. Use fewer rooms or more land.')}</p>

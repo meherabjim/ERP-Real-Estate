@@ -370,6 +370,24 @@ export interface FoundationChoice {
    * not asked for: the piling switch cannot leave them out (2026-12-21).
    */
   needed?: Text;
+  /**
+   * Piling switched off with no soil report although the building is too heavy for the ground (owner's answer of
+   * 2026-12-21): a raft on the assumed soil is counted, no piles, and the total is flagged red.
+   */
+  soilTest?: boolean;
+}
+
+/** The red line under the total when it is not final: no foundation fits (closest), or piling is off on weak soil. */
+export function reviewText(c: Pick<FoundationChoice, 'closest' | 'soilTest'>): Text | null {
+  if (c.soilTest) {
+    return tx('মাটি পরীক্ষা করানো দরকার: মাটির রিপোর্ট নেই আর পাইলিং বন্ধ, কিন্তু এই ভার ধরে নেওয়া মাটিতে র‍্যাফটেও বেশি। সম্ভবত পাইল লাগবে; পাইলের খরচ এই মোটে নেই।',
+      'Soil test recommended: there is no soil report and piling is off, but this load is too much for the assumed soil even on a raft. Piles are likely needed; their cost is not in this total.');
+  }
+  if (c.closest) {
+    return tx('প্রকৌশলীর পর্যালোচনা দরকার: যত পাইল লাগে তা ভবনের নিচে ধরে না, তাই এই মোট চূড়ান্ত নয়। ফাউন্ডেশনের অংশে উপায়গুলো দেখুন।',
+      'Needs engineer review: the piles needed do not fit under the building, so this total is not final. See the options in the foundation part.');
+  }
+  return null;
 }
 
 const tx = (bn: string, en: string): Text => ({ bn, en });
@@ -466,21 +484,43 @@ export function pilingSwitch(i: Inputs, source: FoundationSource, needed: Text |
 }
 
 export function chooseFoundation(i: Inputs, o: Parameters<typeof chooseFoundationAsIs>[1]): FoundationChoice {
-  const c = chooseFoundationAsIs(i, o);
-  // "Include piling cost: no" never leaves the foundation out (owner, 2026-12-21). It only matters for piles on the
-  // assumed soil: a soil report's piles and a signed design are always counted (the switch is locked).
-  if (!pilingOff(i) || c.kind !== 'pile' || c.source !== 'assumedPiles') return c;
-  // Piles the building needs: "no" is refused, the piles stay counted, and the warning says why.
-  if (c.needed) {
-    return { ...c, warn: join([tx(`"পাইলিংয়ের খরচ ধরুন" বন্ধ করা যায় না: পাইল লাগবে, কারণ ${c.needed.bn}। পাইল ধরা হয়েছে।`,
-      `"Include piling cost" cannot be off here: piles are needed, because ${c.needed.en}. The piles are counted.`), ...(c.warn ? [c.warn] : [])]) };
+  const c = pilingOffChoice(i, o);
+  // From 3 floors, piling off and no soil report: a soil test is recommended (no cost), unless the flag already says so.
+  const floors = Number(foundationFloorsOf(i) || i.buildingFloors || i.floors) || 0;
+  if (pilingOff(i) && !o.report && !o.design && floors >= SOIL_TEST_FLOORS && !c.soilTest && c.source !== 'strip') {
+    return { ...c, warn: join([...(c.warn ? [c.warn] : []), SOIL_TEST_NOTE]) };
   }
-  // Piles that are not needed (chosen as the foundation type): the footings or raft the ground carries instead.
-  const ground = chooseFoundationAsIs({ ...i, foundationType: 'footing' }, o);
-  if (ground.kind === 'pile' || ground.kind === 'none') return c;
-  return { ...ground, why: join([tx('"পাইলিংয়ের খরচ ধরুন" বন্ধ, আর এই ভবনে পাইল না হলেও চলে, তাই মাটির ওপরের ফাউন্ডেশন ধরা হয়েছে।',
-    '"Include piling cost" is off and this building does not need piles, so the foundation on the ground is counted.'), ground.why])!, warn: ground.warn };
+  return c;
 }
+
+/** Floors from which a soil test is recommended when piling is off and there is no soil report (owner, 2026-12-21). */
+export const SOIL_TEST_FLOORS = 3;
+
+function pilingOffChoice(i: Inputs, o: Parameters<typeof chooseFoundationAsIs>[1]): FoundationChoice {
+  const c = chooseFoundationAsIs(i, o);
+  // "Include piling cost: no" (the default from the combined round, 2026-12-21) only matters for piles on the assumed
+  // soil: a soil report's piles and a signed design are always counted (the switch is locked). Without a report the
+  // switch is never forced (owner's rule of 2026-12-21): the footings or raft the ground carries are counted, and when
+  // the building is too heavy even for a raft, a raft is still counted on the assumed soil, flagged red (owner's
+  // answer), with no pile cost. "auto" keeps the old rule (piles when the design needs them).
+  if (!pilingOff(i) || c.kind !== 'pile' || c.source !== 'assumedPiles') return c;
+  const off = tx('"পাইলিংয়ের খরচ ধরুন" বন্ধ, তাই পাইল ধরা হয়নি।', '"Include piling cost" is off, so no piles are counted.');
+  const ground = chooseFoundationAsIs({ ...i, foundationType: 'footing' }, o);
+  if (ground.kind !== 'pile' && ground.kind !== 'none') {
+    return { ...ground, why: join([off, c.needed ? tx(`মাটির ওপরের ফাউন্ডেশন ধরা হয়েছে; তবে পাইল লাগতে পারে, কারণ ${c.needed.bn}।`, `The foundation on the ground is counted; piles may still be needed, because ${c.needed.en}.`)
+      : tx('এই ভবনে পাইল না হলেও চলে, তাই মাটির ওপরের ফাউন্ডেশন ধরা হয়েছে।', 'This building does not need piles, so the foundation on the ground is counted.'), ground.why])!,
+      warn: ground.warn };
+  }
+  const raft = chooseFoundationAsIs({ ...i, foundationType: 'mat', raftAnyway: true }, o);
+  if (raft.kind !== 'mat') return c;
+  const q = Number(i.soilBearing) || 0;
+  return { ...raft, soilTest: true, why: join([off, tx(`ধরে নেওয়া মাটিতে (${q} কিলোনিউটন/বর্গমিটার) একটি র‍্যাফট ধরা হয়েছে, যদিও এই ভার তার জন্য বেশি।`, `A raft is counted on the assumed soil (${q} kN/m²), although this load is too much for it.`)])!,
+    warn: tx(`মাটি পরীক্ষা করানো দরকার; সম্ভবত পাইল লাগবে${c.needed ? `, কারণ ${c.needed.bn}` : ''}। পাইলের খরচ এই মোটে নেই।`, `Soil test recommended; piles are likely needed${c.needed ? `, because ${c.needed.en}` : ''}. Their cost is not in this total.`) };
+}
+
+/** The note for a building of 3 floors or more with piling off and no soil report (owner's rule of 2026-12-21; no cost). */
+export const SOIL_TEST_NOTE: Text = tx('মাটি পরীক্ষা করানোর পরামর্শ: ৩ তলা বা তার বেশি ভবনে মাটির রিপোর্ট ছাড়া ফাউন্ডেশন নিশ্চিত নয়।',
+  'Soil test recommended: for a building of 3 floors or more the foundation is not certain without a soil report.');
 
 function chooseFoundationAsIs(i: Inputs, o: {
   plan: PilePlan | null; soil: ShallowSoil | null; report: boolean; design?: boolean;

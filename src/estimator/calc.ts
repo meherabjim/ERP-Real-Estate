@@ -9,6 +9,7 @@ import { beamDetail, coreM3, FRAME, groundSlabSteel, slabDetail, stairM3 } from 
 import { concreteLiftWalls, concreteStairs, coreWallThickness, liftCount } from './highRise';
 import { builtArea, columnGrid, columnStages, footingDepthOf, foundation, LEAN } from './piling';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
+import { roomOpenings, roomPlan } from './room';
 import { contingencyRow, hasLift, isOn, LIFT_FLOORS, LITRES_PER_PERSON, otherWorks, PEOPLE_PER_FLAT, stairFlights } from './works';
 
 export { LIFT_FLOORS };
@@ -136,8 +137,10 @@ export const OPENING_SIZES = { main: 1.89, bedroomDoor: 1.68, washroomDoor: 1.47
 /** Door and window area on one floor, worked out from the rooms. 3 bedrooms, 3 washrooms, 1 kitchen and 2 balconies give 28.86 m2 a flat. */
 export const openingsFromRooms = (i: Inputs): number => {
   const s = OPENING_SIZES;
-  // One room (step 6): one door and one window the size of a bedroom's, both in its outer walls [VERIFY].
-  if (i.buildingType === 'room') return i.units * (s.main + s.bedroomWindow);
+  // Rooms (combined round): each room's doors, windows and shop shutter as entered (room.ts roomOpenings), all in its
+  // outer walls; by default one door of 0.9 × 2.1 m and two windows of 1.2 × 1.2 m, a shop a shutter and no window.
+  const room = roomPlan(i);
+  if (room) return roomOpenings(i, room).area;
   return i.units * (s.main + s.living + i.bedrooms * (s.bedroomDoor + s.bedroomWindow) + i.washrooms * (s.washroomDoor + s.ventilator)
     + i.kitchens * (s.kitchenDoor + s.kitchenWindow) + i.balconies * s.balconyDoor);
 };
@@ -199,6 +202,36 @@ export const LOAD_BEARING_PATCH: Inputs = { columnCount: 0, beamLength: 0, capCo
  */
 export const STRIP = { dig: 0.9, brickHeight: 0.6, widthPerThickness: 2, leanWider: 0.15, trenchWider: 0.3, band: 0.15, bandKgPerM: 4.3 };
 
+/**
+ * Lintels over the doors, windows and shutters (combined round, 2026-12-21: always counted) [VERIFY with an engineer]:
+ * RCC as wide as the wall and 150 mm deep, resting 150 mm on the wall at each end, with about 4.3 kg of bars a metre
+ * (4 bars of 10 mm and 8 mm rings, as the band). Where the openings' widths are not known (flats, from their area), the
+ * lintels' length is the openings' area over an average opening height of 1.5 m, with a quarter added for the ends.
+ */
+export const LINTEL = { depth: 0.15, bearing: 0.15, kgPerM: 4.3, averageHeight: 1.5, endsShare: 0.25 };
+/** The damp-proof course: 25 mm of concrete on the ground floor's walls (combined round) [VERIFY with an engineer]. */
+export const DPC = { thickness: 0.025 };
+/** A tin roof reaches 0.3 m past the walls all round [VERIFY]. */
+export const TIN_EAVES = 0.3;
+
+/** The simple mode (phase 4): room mode, or one floor of at most 400 sq ft. Only then can the roof be tin. */
+export function isSimple(i: Inputs): boolean {
+  return i.buildingType === 'room' || ((Number(i.buildingFloors ?? i.floors) || 0) <= 1 && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft);
+}
+export const tinRoof = (i: Inputs) => isSimple(i) && i.roofType === 'tin';
+
+/** Lintel length of all the openings on one floor, m. */
+function lintelLength(i: Inputs, openings: number): number {
+  const room = roomPlan(i);
+  const L = LINTEL;
+  if (room) {
+    const o = roomOpenings(i, room);
+    const each = (w: number) => (w > 0 ? w + 2 * L.bearing : 0);
+    return room.count * ((o.doors) * each(o.widths.door) + o.windows * each(o.widths.window) + (o.shutterWidth > 0 ? each(o.shutterWidth) : 0));
+  }
+  return (openings / L.averageHeight) * (1 + L.endsShare);
+}
+
 interface StoreyWalls {
   length: number; gross: number; openings: number; net: number;
   /** The average thickness of the wall left after the openings (outer and inner walls by their own faces). */
@@ -210,6 +243,8 @@ interface StoreyWalls {
    * slab, but the outer walls are always under the outer beams, whose concrete is counted too. Used for the load only.
    */
   inBeams: number;
+  /** The lintels over this floor's openings: their length, m, and concrete, m³ (they take the place of brickwork). */
+  lintel: number; lintelM3: number;
 }
 
 /**
@@ -218,7 +253,7 @@ interface StoreyWalls {
  */
 export const outerOpeningsFromRooms = (i: Inputs): number => {
   const s = OPENING_SIZES;
-  if (i.buildingType === 'room') return i.units * (s.main + s.bedroomWindow);
+  if (i.buildingType === 'room') return openingsFromRooms(i);
   return i.units * (s.living + i.bedrooms * s.bedroomWindow + i.washrooms * s.ventilator + i.kitchens * s.kitchenWindow + i.balconies * s.balconyDoor);
 };
 
@@ -246,10 +281,15 @@ export const outerWall = (i: Inputs) => Number(i.outerWallThickness ?? i.wallThi
  * flats than the typical floor changes the room walls only: the outer walls stay.
  */
 function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number, core = 0): StoreyWalls {
+  const room = units === 'parking' ? null : roomPlan(i);
   let length: number;
   let open: number;
   if (units === 'parking') {
     length = PARKING.wall; open = PARKING.openings;
+  } else if (room) {
+    // Rooms (combined round): the walls on their centre line, all at the outer thickness, and the rooms' own doors,
+    // windows and shutters; the stored wall length and the walls a bedroom are not used.
+    length = room.centreLine; open = openingsFromRooms(i);
   } else if (units === i.units) {
     length = i.autoWall ? wallFromRooms(i) : i.wallLength; open = openingArea(i);
   } else {
@@ -260,7 +300,7 @@ function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number, co
   // Step 5: the outer walls (the building's perimeter less its columns, at most the whole length) at the outer
   // thickness, the rest at the inner one. A parking floor's guard room and toilet are inner walls. [DECIDE] Room walls
   // still use the metres per room; the plan's room-size formula (section 9, point 3) is left for later.
-  const outer = units === 'parking' ? 0 : Math.min(outerWallLength(i, perimeter), length);
+  const outer = units === 'parking' ? 0 : room ? length : Math.min(outerWallLength(i, perimeter), length);
   // The concrete core's walls (bars.ts coreM3) stand where inner brick walls would be (2026-12-20): that length of
   // inner wall is left out, at most all of it.
   length -= Math.min(Math.max(0, core), length - outer);
@@ -287,8 +327,12 @@ function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number, co
   const beamShare = Math.min(1, i.beamWidth / thickness);
   const underBeams = Math.min(Math.min(i.wallUnderBeam ?? 0, length, i.beamLength) * beamOverlap * beamShare, gross - openings);
   const inBeams = i.wallUnderBeam == null ? Math.min(outer, i.beamLength) * beamOverlap * Math.min(thickOut, i.beamWidth) : 0;
-  return { length, gross, openings, net: gross - openings - underBeams, thickness,
-    solid: outer * thickOut + inner * i.wallThickness, openingM3: outerOpen * thickOut + innerOpen * i.wallThickness, inBeams };
+  // The lintels over the openings (always counted, combined round), in place of that brickwork.
+  const lintel = openings > 0 ? lintelLength(i, openings) : 0;
+  const lintelFace = Math.min(lintel * LINTEL.depth, Math.max(0, gross - openings - underBeams));
+  return { length, gross, openings, net: gross - openings - underBeams - lintelFace, thickness,
+    solid: outer * thickOut + inner * i.wallThickness, openingM3: outerOpen * thickOut + innerOpen * i.wallThickness, inBeams,
+    lintel, lintelM3: lintelFace * thickness };
 }
 
 export function calculateVolumes(i: Inputs) {
@@ -297,6 +341,9 @@ export function calculateVolumes(i: Inputs) {
   const ground = !i.noGround;
   const footprint = area.floor * SQFT_TO_M2;
   const grid = columnGrid(i);
+  // A tin roof (simple mode, phase 4): no roof slab, ceiling or parapet; the sheets on their frame are a work of their own.
+  const tin = tinRoof(i);
+  const slabArea = Math.max(0, area.m2 - (tin ? footprint : 0));
   const perimeter = 2 * (grid.lengthM + grid.widthM);
   const gb = gradeBeamSize(i);
   // Load-bearing walls (step 6): no grade beams; a strip footing under the walls and an RCC band on them instead.
@@ -320,7 +367,7 @@ export function calculateVolumes(i: Inputs) {
     // Beam length is measured between column faces, so beams and columns do not overlap either.
     column: stages.reduce((a, s) => a + boxVolume(i.columnCount * s.floors, s.width, s.depth, i.columnHeight - i.slabThickness), 0),
     beam: boxVolume(i.floors, i.beamLength, i.beamWidth, Math.max(0, i.beamDepth - i.slabThickness)),
-    slab: slabVolume(area.m2, i.slabThickness),
+    slab: slabVolume(slabArea, i.slabThickness),
     // Flights by the stair rule (works.ts stairFlights): none for 1 floor unless asked, plus the stair to the roof.
     stair: stairFlights(i) * stairM3(i.columnHeight),
     // A part of the building (partEstimate) keeps the lift walls of the whole building's floors. One shaft a lift, in one
@@ -331,7 +378,7 @@ export function calculateVolumes(i: Inputs) {
   };
   /** Lean concrete under the grade beams and the ground-floor slab (the caps have their own, in the foundation). */
   let lean = ground && !loadBearing ? (gb.width + 0.15) * LEAN.thickness * gb.length + footprint * LEAN.thickness : 0;
-  const parapet = ground ? perimeter * PARAPET.height * PARAPET.thickness : 0;
+  const parapet = ground && !tin ? perimeter * PARAPET.height * PARAPET.thickness : 0;
   // The walls of a typical floor, and of the ground floor when it is used differently (parking, a house, or another
   // number of flats).
   const typical = storeyWalls(i, i.units, perimeter, core.length);
@@ -345,6 +392,8 @@ export function calculateVolumes(i: Inputs) {
   const bandM3 = loadBearing ? storeys((w) => w.solid) * STRIP.band : 0;
   const bandLength = loadBearing ? storeys((w) => w.length) : 0;
   const wall = Math.max(0, storeys((w) => w.net * w.thickness) - bandM3);
+  const lintelLength = storeys((w) => w.lintel);
+  const lintelM3 = storeys((w) => w.lintelM3);
   // The strip footing under the ground floor's walls: brickwork, its lean concrete and the trench.
   const base = low ?? typical;
   const strip = loadBearing && ground ? {
@@ -354,7 +403,8 @@ export function calculateVolumes(i: Inputs) {
     trench: (STRIP.widthPerThickness * base.solid + STRIP.trenchWider * base.length) * STRIP.dig,
   } : null;
   if (strip) lean += strip.lean;
-  concrete.band = bandM3;
+  // The band and the lintels are one part: RCC in the walls.
+  concrete.band = bandM3 + lintelM3;
   /** Volume in m3 that would be counted twice, or is not wall, without these corrections. */
   const removed = {
     beam: boxVolume(i.floors, i.beamLength, i.beamWidth, Math.min(i.beamDepth, i.slabThickness)),
@@ -379,12 +429,14 @@ export function calculateVolumes(i: Inputs) {
   // grade beam sides and the sides of the caps.
   const formwork = stages.reduce((a, s) => a + 2 * (s.width + s.depth) * s.floors, 0) * (i.columnHeight - i.slabThickness) * i.columnCount
     + (2 * Math.max(0, i.beamDepth - i.slabThickness) + i.beamWidth) * i.beamLength * i.floors
-    + Math.max(0, area.m2 - i.beamWidth * i.beamLength * i.floors)
+    + Math.max(0, slabArea - i.beamWidth * i.beamLength * i.floors)
     + stairFlights(i) * 12 * (stairM3(i.columnHeight) / 2.3)
     + (concrete.liftWall > 0 ? (2 * concrete.liftWall) / coreWall : 0)
     + (ground && !loadBearing ? 2 * gb.depth * gb.length : 0)
     // The band's two sides.
     + 2 * STRIP.band * bandLength
+    // The lintels' soffit and two sides.
+    + lintelM3 / LINTEL.depth + 2 * LINTEL.depth * lintelLength
     // A raft has one edge all round; caps are squares of the same plan area: 4 sides × depth, for each column.
     + (ground && concrete.cap > 0 && caps?.raft ? 2 * (caps.groups[0].a + caps.groups[0].b) * caps.groups[0].h
       // Combined footings: each long footing's own edge.
@@ -408,6 +460,18 @@ export function calculateVolumes(i: Inputs) {
     /** The strip footing under load-bearing walls (step 6), null otherwise; and the RCC band's length. */
     strip,
     bandLength,
+    /** The lintels over the openings on all floors: length, m, and concrete, m³ (in concrete.band). */
+    lintelLength, lintelM3,
+    /** Slab area, m²: every floor, less the roof when it is tin. */
+    slabArea,
+    /** A tin roof's area, m² (TIN_EAVES past the walls all round), 0 with a concrete roof. */
+    tinRoofArea: ground && tin ? (grid.lengthM + 2 * TIN_EAVES) * (grid.widthM + 2 * TIN_EAVES) : 0,
+    /** The damp-proof course on the ground floor's walls, m² (length × thickness), when it is on. */
+    dpcArea: ground && isOn(i, 'withDpc') ? (low ?? typical).solid : 0,
+    /** Of the strip footing's brickwork, the mortar, m³ (part of `mortar`). */
+    stripMortar: (strip?.brick ?? 0) * i.mortarRatio / DRY_MORTAR,
+    /** A shop's rolling shutters, sq ft (priced as a work, not as a door). */
+    shutterSqft: (() => { const r = roomPlan(i); return r ? roomOpenings(i, r).shutterSqft * i.floors : 0; })(),
     /** Door and window area on a typical floor, and the wall it is cut from. */
     openings: typical.openings,
     wallGross: typical.gross,
@@ -434,7 +498,7 @@ export function calculateVolumes(i: Inputs) {
     plasterArea: Math.max(0, storeys((w) => w.gross - w.openings) * i.plasterFaces + (ground ? 2 * perimeter * PARAPET.height : 0)
       - (tiles ? flatsBuilt * wetTiles + (parkingFloor ? PARKING.washrooms * WALL_TILES.washroom : 0) : 0)),
     /** Every ceiling, plastered thinner than a wall. */
-    ceilingArea: area.m2,
+    ceilingArea: slabArea,
     // A parking floor gets a plain cement floor, not tiles [VERIFY].
     tileArea: tiles ? area.m2 - (parkingFloor ? footprint : 0) : 0,
     wallTileArea: !tiles ? 0 : flatsBuilt * wetTiles + (parkingFloor ? PARKING.washrooms * WALL_TILES.washroom : 0),
@@ -448,7 +512,8 @@ export function calculateVolumes(i: Inputs) {
     // Footings: a pit for each, 300 mm wider all round, plus the top 450 mm everywhere for the grade beams and soling;
     // never less than the 1 m dug everywhere without a foundation.
     // Load-bearing walls: the trench for the strip footing, and 300 mm over the floor for the soling and the floor.
-    excavation: !ground ? 0 : strip ? strip.trench + footprint * 0.3 : caps?.footing && concrete.cap > 0
+    // Load-bearing walls: only the trench along the walls at the footing's depth (combined round, 2026-12-21).
+    excavation: !ground ? 0 : strip ? strip.trench : caps?.footing && concrete.cap > 0
       ? Math.max(footprint * (0.85 + 0.15), caps.groups.reduce((s, g) => s + g.caps * (g.a + 0.6) * (g.b + 0.6) * (digDepth + 0.15), 0) + footprint * 0.45)
       // A pile raft reaches past the outer columns, so its pit is the raft and 300 mm all round.
       : caps?.raft && concrete.cap > 0
@@ -484,12 +549,12 @@ export function frameSteel(i: Inputs, v: Volumes) {
   const gb = gradeBeamSize(i);
   const beam = beamDetail(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors);
   const gradeBeam = v.concrete.gradeBeam > 0 ? beamDetail(i, gb.width, gb.depth, gb.length, true) : null;
-  const slab = slabDetail(i, v.area.m2, i.slabThickness);
+  const slab = slabDetail(i, v.slabArea, i.slabThickness);
   // No bars in the plain concrete floor of load-bearing walls.
   const ground = v.concrete.groundSlab > 0 && !v.strip ? groundSlabSteel(v.footprint) : null;
   const stairKg = v.concrete.stair * FRAME.stair.steelPerM3;
   const liftKg = v.concrete.liftWall * FRAME.lift.steelPerM3;
-  const bandKg = (v.bandLength ?? 0) * STRIP.bandKgPerM;
+  const bandKg = (v.bandLength ?? 0) * STRIP.bandKgPerM + (v.lintelLength ?? 0) * LINTEL.kgPerM;
   const steelKg = (beam?.steelKg ?? 0) + (gradeBeam?.steelKg ?? 0) + (slab?.steelKg ?? 0) + (ground?.steelKg ?? 0) + stairKg + liftKg + bandKg;
   return { beam, gradeBeam, slab, ground, stairKg, liftKg, bandKg, steelKg };
 }

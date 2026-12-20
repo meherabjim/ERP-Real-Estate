@@ -1,9 +1,10 @@
 /** Reading and checking estimator inputs. The database repeats every check when saving. */
 import { parseNumber } from '../lib/format';
-import { groundUse, type Inputs } from './calc';
-import { FIELDS, type InputField, type Text } from './fields';
+import { groundUse, isSimple, type Inputs } from './calc';
+import { FIELDS, FLAT_ONLY, NOT_ROOM, NOT_SIMPLE, ROOM_ONLY, SHOP_ONLY, SIMPLE_ONLY, TIN_ONLY, type InputField, type Text } from './fields';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
 import { fitRooms, notPossibleText } from './space';
+import { roomCount, roomPlan } from './room';
 
 export interface DefaultRow {
   key: string;
@@ -34,9 +35,23 @@ export function parseInputs(raw: Inputs): Inputs {
     const v = raw[f.key];
     if (f.type === 'number') return [f.key, f.emptyIsZero ? num(v) ?? 0 : num(v)];
     if (f.type === 'depths') return [f.key, Array.isArray(v) ? v.map(num) : []];
-    if (f.type === 'checkbox') return [f.key, v === true];
+    if (f.type === 'checkbox') return [f.key, f.byMode && (v === null || v === undefined || v === '') ? modeDefault(raw) : v === true];
     return [f.key, String(v ?? '').trim()];
   })));
+}
+
+/**
+ * The starting value of a switch that follows the kind of building (fields.ts byMode, owner's rule of 2026-12-21): on
+ * for a building of flats of 2 floors or more, off for one room or one floor.
+ */
+/** A switch that follows the kind of building and was left empty (shown ticked or not by modeDefault). */
+export function byModeEmpty(f: { key: string; byMode?: boolean }, raw: Inputs): boolean {
+  const v = raw[f.key];
+  return f.byMode === true && (v === null || v === undefined || v === '');
+}
+
+export function modeDefault(raw: Inputs): boolean {
+  return raw.buildingType !== 'room' && (parseNumber(raw.floors) ?? 1) >= 2;
 }
 
 /**
@@ -44,7 +59,7 @@ export function parseInputs(raw: Inputs): Inputs {
  * use do not apply (owner, 2026-12-21), whatever the form still holds. The page hides those fields (fields.ts FLAT_ONLY).
  */
 export function roomOnly(i: Inputs): Inputs {
-  return i.buildingType === 'room' ? { ...i, units: 1, groundUse: 'flats', groundUnits: null } : i;
+  return i.buildingType === 'room' ? { ...i, units: roomCount(i), groundUse: 'flats', groundUnits: null } : i;
 }
 
 /**
@@ -179,6 +194,12 @@ export const USUAL_COVERAGE = 62.5;
  * plot size, the road and the area plan]. A parking ground floor is not counted.
  */
 export const USUAL_FAR = 3.5;
+/**
+ * The limits in use (combined round, 2026-12-21: editable on the form and as the admin's defaults, farLimit and
+ * coverageLimit), or the usual values above for an estimate saved without them.
+ */
+export const farLimit = (i: Inputs): number => (Number(i.farLimit) > 0 ? Number(i.farLimit) : USUAL_FAR);
+export const coverageLimit = (i: Inputs): number => (Number(i.coverageLimit) > 0 ? Number(i.coverageLimit) : USUAL_COVERAGE);
 /** The warning shown next to the total when the floors go past the usual FAR (2026-12-21), or null. */
 export function farTotalText(i: Inputs): [string, string] | null {
   const f = farText(i);
@@ -188,33 +209,58 @@ export function farTotalText(i: Inputs): [string, string] | null {
 
 export function farText(i: Inputs): { far: number; high: boolean; floors: number; text: [string, string] } | null {
   const plot = landSqft(i);
+  const limit = farLimit(i);
   if (plot === null || !(i.unitArea > 0) || !(i.units > 0) || !(i.floors > 0)) return null;
   const counted = i.floors - (groundUse(i) === 'parking' ? 1 : 0);
   const floorArea = i.units * i.unitArea;
   const far = Math.round(((counted * floorArea) / plot) * 100) / 100;
-  if (far <= USUAL_FAR + 1e-9) return { far, high: false, floors: counted, text: ['', ''] };
-  const most = Math.max(1, Math.floor((USUAL_FAR * plot) / floorArea + 1e-9));
+  if (far <= limit + 1e-9) return { far, high: false, floors: counted, text: ['', ''] };
+  const most = Math.max(1, Math.floor((limit * plot) / floorArea + 1e-9));
   const parking = groundUse(i) === 'parking';
   return {
     far, high: true, floors: counted,
     text: [
-      `সব তলা মিলে মেঝে জমির ${far} গুণ${parking ? ' (নিচের পার্কিং বাদে)' : ''}। রাজউক সাধারণত প্রায় ${USUAL_FAR} গুণ পর্যন্ত দেয় (জমির মাপ ও রাস্তা অনুযায়ী বদলায়), তাতে এই মাপের তলা প্রায় ${most}টি${parking ? ', নিচের পার্কিং ছাড়া' : ''}। স্থপতির সাথে যাচাই করুন।`,
-      `All the floors together are ${far} times the land${parking ? ' (not counting the parking below)' : ''}. RAJUK usually allows about ${USUAL_FAR} times (it depends on the plot size and the road), which is about ${most} ${most === 1 ? 'floor' : 'floors'} of this size${parking ? ', besides the parking' : ''}. Check with the architect.`,
+      `সব তলা মিলে মেঝে জমির ${far} গুণ${parking ? ' (নিচের পার্কিং বাদে)' : ''}। রাজউক সাধারণত প্রায় ${limit} গুণ পর্যন্ত দেয় (জমির মাপ ও রাস্তা অনুযায়ী বদলায়), তাতে এই মাপের তলা প্রায় ${most}টি${parking ? ', নিচের পার্কিং ছাড়া' : ''}। স্থপতির সাথে যাচাই করুন।`,
+      `All the floors together are ${far} times the land${parking ? ' (not counting the parking below)' : ''}. RAJUK usually allows about ${limit} times (it depends on the plot size and the road), which is about ${most} ${most === 1 ? 'floor' : 'floors'} of this size${parking ? ', besides the parking' : ''}. Check with the architect.`,
     ],
   };
 }
 export function coverageText(i: Inputs): { pct: number; text: [string, string]; high: boolean } | null {
   const plot = landSqft(i);
   if (plot === null || !(i.unitArea > 0) || !(i.units > 0)) return null;
-  const floor = i.units * i.unitArea;
+  // Rooms: the built area, walls included (room.ts), not the inside area.
+  const room = roomPlan(i);
+  const floor = room ? room.builtSqft : i.units * i.unitArea;
+  const limit = coverageLimit(i);
   const pct = Math.round((floor / plot) * 1000) / 10;
   const land = landText(i)!;
-  const high = pct > USUAL_COVERAGE;
+  const high = pct > limit;
   return {
     pct, high,
     text: [
-      `${land[0]} জমিতে প্রতি তলায় ${Math.round(floor).toLocaleString('en-IN')} বর্গফুটের ভবন, জমির ${pct}%।${high ? ` রাজউক সাধারণত জমির প্রায় ${USUAL_COVERAGE}% পর্যন্ত ঢাকতে দেয় (জমির মাপ ও রাস্তা অনুযায়ী বদলায়), তাই স্থপতির সাথে যাচাই করুন।` : ''}`,
-      `On ${land[1]} of land, a building of ${Math.round(floor).toLocaleString('en-IN')} sq ft a floor, ${pct}% of the land.${high ? ` RAJUK usually allows about ${USUAL_COVERAGE}% to be covered (it depends on the plot size and the road), so check with the architect.` : ''}`,
+      `${land[0]} জমিতে প্রতি তলায় ${Math.round(floor).toLocaleString('en-IN')} বর্গফুটের ভবন, জমির ${pct}%।${high ? ` রাজউক সাধারণত জমির প্রায় ${limit}% পর্যন্ত ঢাকতে দেয় (জমির মাপ ও রাস্তা অনুযায়ী বদলায়), তাই স্থপতির সাথে যাচাই করুন।` : ''}`,
+      `On ${land[1]} of land, a building of ${Math.round(floor).toLocaleString('en-IN')} sq ft a floor, ${pct}% of the land.${high ? ` RAJUK usually allows about ${limit}% to be covered (it depends on the plot size and the road), so check with the architect.` : ''}`,
     ],
   };
+}
+
+/**
+ * Whether a field applies to these inputs (combined round, phase 4): the flat fields only for flats, a room's own
+ * fields only for rooms (a shop's for a shop), the roof choice only in the simple mode, and none of the big-building
+ * fields (piles, frame sizes, lift and services) in the simple mode. The stairs between floors show in the simple mode
+ * only when the foundation is for more floors than are built now. The page and the report show only these.
+ */
+export function fieldApplies(key: string, i: Inputs): boolean {
+  const room = i.buildingType === 'room';
+  const simple = isSimple(i);
+  const tin = simple && i.roofType === 'tin';
+  if (room && (FLAT_ONLY.includes(key) || NOT_ROOM.includes(key))) return false;
+  if (!room && ROOM_ONLY.includes(key)) return false;
+  if (SHOP_ONLY.includes(key)) return room && i.roomUse === 'shop';
+  if (SIMPLE_ONLY.includes(key)) return simple;
+  if (TIN_ONLY.includes(key)) return tin;
+  if (simple && NOT_SIMPLE.includes(key)) return false;
+  if (simple && (key === 'withStair')) return (Number(i.foundationFloors) || 0) > (Number(i.floors) || 0);
+  if (tin && (key === 'withRoof' || key === 'withRoofStair' || key === 'rateRoof' || key === 'slabThickness' || key === 'slabBarMm' || key === 'slabBarAt')) return false;
+  return true;
 }

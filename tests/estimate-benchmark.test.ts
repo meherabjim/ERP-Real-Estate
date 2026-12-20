@@ -45,6 +45,9 @@ function estimate(floors: number, units: number, unitArea: number, bedrooms: num
     plotKatha: Math.ceil((units * unitArea) / 0.625 / 720), withLift: floors >= 6 ? 'yes' : 'no', // a real building of 6 floors or more has one
     // The benchmark is the full cost with finishes: tiles have been their own tick since step 5, so they are ticked too.
     withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true,
+    // Combined round (2026-12-21, owner's answer): the benchmark keeps the old piling rule ("Automatic"), and paint,
+    // doors, water tanks and the septic tank, which came with the finishes and the water before, have their own ticks.
+    withPiling: 'auto', withPaint: true, withDoors: true, withWaterTank: true, withSeptic: true,
   };
   expect(checkInputs(raw, limits)).toEqual({});
   const fitted = fitSpace(raw, false);

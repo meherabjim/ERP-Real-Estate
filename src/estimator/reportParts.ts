@@ -82,7 +82,7 @@ const PART_PHASE: Record<PartId, PhaseId> = {
 const WORK_PHASE: Record<WorkId, PhaseId | null> = {
   fees: 'fees', pileHead: null, integrity: null, loadTest: null, contingency: 'piling',
   earthwork: 'foundation', filling: 'foundation', carting: 'foundation', shuttering: 'frame',
-  boundary: 'brickPlaster', septic: 'services', water: 'services', plumbing: 'services', electrical: 'services', lift: 'services',
+  boundary: 'brickPlaster', septic: 'services', water: 'services', plumbing: 'services', electrical: 'services', points: 'services', dpc: 'foundation', tinRoof: 'frame', shutter: 'finishes', lift: 'services',
   generator: 'services', substation: 'services', fire: 'services', paint: 'finishes', doors: 'finishes', roof: 'finishes',
 };
 /** The labour rate that goes with each part's materials (calc.ts calculateCost). */

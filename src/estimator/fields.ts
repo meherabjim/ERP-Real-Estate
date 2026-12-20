@@ -33,6 +33,11 @@ export interface InputField {
   noConfirm?: boolean;
   /** Kept so older estimates still open, but not shown: the value now comes from somewhere else. */
   hidden?: boolean;
+  /**
+   * A switch left empty follows the kind of building (combined round, 2026-12-21, owner's rule): on for a building of
+   * flats of 2 floors or more, off for one room or one floor (inputs.ts modeDefault). Ticking or unticking keeps it.
+   */
+  byMode?: boolean;
   /** Part of the foundation design, which must come from the structural engineer. */
   design?: boolean;
   tag?: 'example' | 'assumed';
@@ -93,6 +98,13 @@ export const SECTIONS: Section[] = [
       f('roadSide', 'front', 0, 0, '', 'admin', ['রাস্তা জমির কোন দিকে', 'Which side of the plot the road is on'],
         ['জমির প্রস্থ যে দিকে মাপা, সেটিই সামনে। খরচ এতে বদলায় না।', 'The front is the side the plot width is measured along. It does not change the cost.'],
         { type: 'select', noConfirm: true, options: { front: { bn: 'সামনে', en: 'Front' }, back: { bn: 'পেছনে', en: 'Back' }, left: { bn: 'বাঁয়ে', en: 'Left' }, right: { bn: 'ডানে', en: 'Right' } } }),
+      // The plot rules the drawing and the warnings use (combined round): defaults the admin sets, editable here.
+      f('farLimit', 3.5, 0.5, 20, '', 'admin', ['ফ্লোর এরিয়া রেশিওর সাধারণ সীমা (ডিফল্ট)', 'Usual floor area ratio limit (default)'],
+        ['এর বেশি হলে সতর্কতা দেখায়। রাজউক জমি ও রাস্তা অনুযায়ী সীমা দেয়; স্থপতির সাথে মিলিয়ে নিন।', 'Above this a warning shows. RAJUK sets the limit by plot and road; check with the architect.'], { noConfirm: true }),
+      f('coverageLimit', 62.5, 10, 100, '%', 'admin', ['জমির কতটা ভবন ঢাকতে পারে (ডিফল্ট)', 'Usual ground coverage limit (default)'],
+        ['ভবন জমির এর বেশি ঢাকলে সতর্কতা দেখায়। স্থপতির সাথে মিলিয়ে নিন।', 'Above this share of the plot covered a warning shows. Check with the architect.'], { noConfirm: true }),
+      f('narrowRoadFt', 20, 5, 100, 'ft', 'admin', ['সরু রাস্তার সীমা (ডিফল্ট)', 'Narrow road below (default)'],
+        ['রাস্তা এর চেয়ে সরু হলে সামনে বাড়তি ছাড় ধরা হয়, রাস্তার মাঝখান থেকে মেপে।', 'With a road narrower than this, extra front setback is kept, measured from the road centre.'], { noConfirm: true }),
       f('floors', 1, 1, 40, '', 'architect', ['এখন কত তলা হবে', 'Floors built now'],
         ['এখন যত তলা বানানো হবে, নিচতলাসহ। বিম, কলাম, স্ল্যাব, দেয়াল, প্লাস্টার ও টাইলস এই সংখ্যা দিয়ে গুণ হয়, কিন্তু পাইল ও পাইল ক্যাপ হয় না। ভুল হলে পুরো হিসাব ভুল হবে।', 'The floors built now, with the ground floor. Beams, columns, slabs, walls, plaster and tiles are multiplied by it, but piles and pile caps are not. If wrong, the whole estimate is wrong.'], INT),
       f('foundationFloors', null, 0, 40, '', 'engineer', ['ফাউন্ডেশন কত তলার জন্য', 'Foundation designed for (floors)'],
@@ -101,8 +113,24 @@ export const SECTIONS: Section[] = [
       f('units', 2, 1, 20, '', 'architect', ['প্রতি তলায় ফ্ল্যাট', 'Flats per floor'],
         ['এক তলায় কয়টি ফ্ল্যাট। ফ্ল্যাটগুলো মিলে তলার আয়তন, তাই এগুলো জমিতে ধরতে হবে। ভুল হলে মেঝে, স্ল্যাব ও টাইলসের হিসাব ভুল হবে।', 'How many flats on each floor. Together they make the floor, so they must fit on the land. If wrong, floor, slab and tile quantities are wrong.'], INT),
       f('buildingType', 'flats', 0, 0, '', 'architect', ['কী বানাবেন', 'What is built'],
-        ['একটি ঘর (দোকান, গুদাম, গার্ড রুম) বেছে নিলে ঘরের ভেতরে শোবার ঘর বা বাথরুম ধরা হয় না, আর যে আয়তন দেন সেটাই হিসাব হয়; কোনো সর্বনিম্ন আয়তন নেই।', 'For one room (a shop, store or guard room) no bedrooms or washrooms are fitted inside, and the area you enter is the area priced; there is no minimum.'],
-        { type: 'select', noConfirm: true, options: { flats: { bn: 'ফ্ল্যাট বা বাড়ি', en: 'Flats or a house' }, room: { bn: 'একটি ঘর', en: 'One room' } } }),
+        ['ঘর বা দোকান (এক বা পাশাপাশি কয়েকটি; দোকান, স্টোর, গার্ড রুম) বেছে নিলে ঘরের ভেতরে শোবার ঘর বা বাথরুম ধরা হয় না, আর যে আয়তন দেন সেটাই একটি ঘরের ভেতরের মাপ; ৩০ বর্গফুট থেকে।', 'For rooms or shops (one, or several side by side; a shop, store or guard room) no bedrooms or washrooms are fitted inside, and the area you enter is one room\'s inside area; from 30 sq ft.'],
+        { type: 'select', noConfirm: true, options: { flats: { bn: 'ফ্ল্যাট বা বাড়ি', en: 'Flats or a house' }, room: { bn: 'ঘর বা দোকান', en: 'Rooms or shops' } } }),
+      // A room's own values (combined round, 2026-12-21): only for "One room" (fields.ts ROOM_ONLY).
+      f('roomUse', 'room', 0, 0, '', 'architect', ['ঘরের ধরন', 'Kind of room'],
+        ['শুধু "ঘর বা দোকান" বেছে নিলে কাজে লাগে। দোকানে সামনে রোলিং শাটার থাকে, জানালা থাকে না; স্টোর ও গার্ড রুম সাধারণ ঘরের মতো।', 'Used only for "Rooms or shops". A shop has a rolling shutter in front and no window unless asked; a store and a guard room are like a room.'],
+        { type: 'select', noConfirm: true, options: { room: { bn: 'ঘর', en: 'Room' }, shop: { bn: 'দোকান', en: 'Shop' }, store: { bn: 'স্টোর', en: 'Store' }, guard: { bn: 'গার্ড রুম', en: 'Guard room' } } }),
+      f('roomCount', 1, 1, 50, '', 'architect', ['পাশাপাশি কয়টি ঘর', 'Rooms side by side'],
+        ['এক সারিতে কয়টি ঘর বা দোকান। পাশের দুটি ঘরের মাঝের দেয়াল একবারই ধরা হয়।', 'How many rooms or shops in one row. The wall between two neighbours is counted once.'], INT),
+      f('roomWidth', null, 4, 200, 'ft', 'architect', ['ঘরের ভেতরের প্রস্থ (সামনের দিক)', 'Inside width of a room (front)'],
+        ['দেয়ালের ভেতর থেকে মাপ, ফুটে। ফাঁকা থাকলে আয়তন থেকে প্রায় বর্গাকার ধরা হয়।', 'Measured inside the walls, in feet. Left empty, a nearly square room is taken from the area.'], { optional: true }),
+      f('roomLength', null, 4, 200, 'ft', 'architect', ['ঘরের ভেতরের দৈর্ঘ্য', 'Inside length of a room'],
+        ['দেয়ালের ভেতর থেকে, সামনে থেকে পেছনে, ফুটে। ফাঁকা থাকলে আয়তনকে প্রস্থ দিয়ে ভাগ করে।', 'Inside the walls, front to back, in feet. Left empty, the area divided by the width.'], { optional: true }),
+      f('roofType', 'rcc', 0, 0, '', 'engineer', ['ছাদ', 'Roof'],
+        ['ঢালাই ছাদে স্ল্যাব ও রড ধরা হয়; টিনের ছাদে স্ল্যাব নেই, টিন ও কাঠামোর দর ধরা হয়।', 'A cast roof counts the slab and its bars; a tin roof has no slab and is priced at the sheet and frame rate.'],
+        { type: 'select', noConfirm: true, options: { rcc: { bn: 'ঢালাই ছাদ', en: 'Cast concrete roof' }, tin: { bn: 'টিনের ছাদ', en: 'Tin roof (sheet)' } } }),
+      f('tinFrame', 'ms', 0, 0, '', 'engineer', ['টিনের নিচের কাঠামো', 'Frame under the tin'],
+        ['টিনের ছাদ হলে কাজে লাগে।', 'Used for a tin roof.'],
+        { type: 'select', noConfirm: true, options: { ms: { bn: 'লোহার এঙ্গেল', en: 'Steel angles' }, wood: { bn: 'কাঠ', en: 'Wood' } } }),
       f('structure', 'auto', 0, 0, '', 'engineer', ['কাঠামো', 'Structure'],
         ['নিজে থেকে: 2 তলা ও 400 বর্গফুট পর্যন্ত হলে ভারবাহী ইটের দেয়াল (কলাম-বিম ছাড়া, নিচে ইটের ধাপ ফুটিং), বড় হলে কলাম-বিমের কাঠামো। প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Automatic: up to 2 floors and 400 sq ft, load-bearing brick walls (no columns or beams, on a stepped brick footing); larger, a column and beam frame. Check with an engineer.'],
         { type: 'select', noConfirm: true, options: { auto: { bn: 'নিজে থেকে', en: 'Automatic' }, frame: { bn: 'কলাম-বিমের কাঠামো', en: 'Column and beam frame' }, loadBearing: { bn: 'ভারবাহী ইটের দেয়াল', en: 'Load-bearing brick walls' } } }),
@@ -130,17 +158,21 @@ export const SECTIONS: Section[] = [
       f('withLift', 'no', 0, 0, '', 'architect', ['লিফট', 'Lift'],
         ['"হ্যাঁ" দিলে তবেই লিফট ধরা হয়, যত তলাই হোক। না ধরলে "এই খরচে যা ধরা হয়নি" তালিকায় লিফট দেখায়।', 'A lift is counted only when you choose "Yes", whatever the number of floors. Without it, the lift is listed with what the cost leaves out.'],
         { type: 'select', noConfirm: true, options: CHOICE }),
-      f('withGenerator', 'auto', 0, 0, '', 'architect', ['জেনারেটর', 'Generator'],
-        ['নিজে থেকে: লিফট থাকলে একটি জেনারেটর ধরা হয়।', 'Automatic: one generator is counted when there is a lift.'],
+      f('withGenerator', 'no', 0, 0, '', 'architect', ['জেনারেটর', 'Generator'],
+        ['না বদলালে ধরা হয় না। নিজে থেকে: লিফট থাকলে একটি জেনারেটর ধরা হয়।', 'Not counted unless chosen. Automatic: one generator is counted when there is a lift.'],
         { type: 'select', noConfirm: true, options: CHOICE }),
       // Plan 14.4: an average rate for each sq ft, not a wiring design. Off by default.
-      f('withElectrical', false, 0, 0, '', 'architect', ['বিদ্যুতের কাজ গড় দরে ধরুন', 'Include wiring at an average rate'],
+      f('withElectrical', null, 0, 0, '', 'architect', ['বিদ্যুতের কাজ গড় দরে ধরুন', 'Include wiring at an average rate'],
         ['তার, সুইচ, বোর্ড ও বাতি, প্রতি বর্গফুটে একটি গড় দরে। এটি নকশা নয়: আসল খরচ পয়েন্টের সংখ্যা ও জিনিসের ব্র্যান্ডের ওপর নির্ভর করে। বন্ধ করলে এই খরচ বাদ যাবে।',
-          'Wiring, switches, boards and lights at an average rate for each sq ft. It is an average, not a design: the real cost depends on the number of points and the brands. Turn off to leave this cost out.'], { type: 'checkbox', noConfirm: true }),
-      f('withWater', false, 0, 0, '', 'architect', ['পানি ও স্যানিটারি ধরুন', 'Include water and sanitary work'],
-        ['পাইপ, কমোড-বেসিন, পানির ট্যাংক ও সেপটিক ট্যাংক। বন্ধ করলে এই খরচ বাদ যাবে।', 'Pipes, toilets and basins, water tanks and the septic tank. Turn off to leave this cost out.'], { type: 'checkbox', noConfirm: true }),
+          'Wiring, switches, boards and lights at an average rate for each sq ft. It is an average, not a design: the real cost depends on the number of points and the brands. Turn off to leave this cost out.'], { type: 'checkbox', noConfirm: true, optional: true, byMode: true }),
+      f('withWater', null, 0, 0, '', 'architect', ['পানি ও স্যানিটারি ধরুন', 'Include water and sanitary work'],
+        ['পাইপ, কমোড-বেসিন ও ফিটিংস (ট্যাংক ও সেপটিক ট্যাংক নিচে আলাদা)। না বদলালে: ২ তলা বা বেশি ফ্ল্যাটের ভবনে চালু, ঘর বা এক তলায় বন্ধ।', 'Pipes, toilets, basins and fittings (the tanks and the septic tank are separate, below). Unless changed: on for a building of flats of 2 floors or more, off for rooms or one floor.'], { type: 'checkbox', noConfirm: true, optional: true, byMode: true }),
+      f('withWaterTank', false, 0, 0, '', 'architect', ['পানির ট্যাংক ধরুন', 'Include water tanks'],
+        ['মাটির নিচের রিজার্ভার ও ছাদের ট্যাংক, মানুষের সংখ্যা অনুযায়ী।', 'The underground reservoir and the roof tank, by the number of people.'], { type: 'checkbox', noConfirm: true }),
+      f('withSeptic', false, 0, 0, '', 'architect', ['সেপটিক ট্যাংক ধরুন', 'Include the septic tank'],
+        ['মানুষের সংখ্যা অনুযায়ী।', 'By the number of people.'], { type: 'checkbox', noConfirm: true }),
       f('withFinishes', false, 0, 0, '', 'architect', ['ফিনিশিং ধরুন (রং, দরজা-জানালা, টাইলস)', 'Include finishes (paint, doors, windows and tiles)'],
-        ['বন্ধ করলে শুধু কাঠামো, গাঁথনি ও প্লাস্টারের খরচ থাকবে (ধূসর কাঠামো)।', 'Turn off for the frame, brickwork and plaster only (a grey structure).'], { type: 'checkbox', noConfirm: true }),
+        ['বন্ধ করলে শুধু কাঠামো, গাঁথনি ও প্লাস্টারের খরচ থাকবে (ধূসর কাঠামো)।', 'Turn off for the frame, brickwork and plaster only (a grey structure).'], { type: 'checkbox', noConfirm: true, hidden: true }),
       f('withBoundary', false, 0, 0, '', 'architect', ['সীমানা দেয়াল ধরুন', 'Include the boundary wall'],
         ['প্লটের আয়তন দিলে প্লটের চারপাশে দেয়াল ও গেট ধরা হয়।', 'With the plot size, a wall and gate round the plot are counted.'], { type: 'checkbox', noConfirm: true }),
       f('withSubstation', 'no', 0, 0, '', 'architect', ['বিদ্যুৎ সাবস্টেশন', 'Electric substation'],
@@ -209,6 +241,9 @@ export const SECTIONS: Section[] = [
       f('pileLoadTest', false, 0, 0, '', 'engineer', ['পাইল লোড টেস্ট করা হবে', 'A pile load test will be done'],
         ['লোড টেস্ট না হলে মাটির রিপোর্টের মান যেমন আছে তেমন ধরা হয় (নিরাপত্তা গুণক 2.5 থেকে 3)। টিক দিলে গুণক 2.0 ধরা হয়, তাই পাইল কিছু কম লাগে, আর টেস্টের খরচ যোগ হয় (100 পাইলে 1টি, কমপক্ষে 1টি)। টেস্টে পাইলকে নকশার 2 গুণ ভার নিতে হবে; না পারলে পাইল বাড়াতে হবে।', 'Without a load test, the soil report’s value is used as it is (safety factor 2.5 to 3). When ticked, a factor of 2.0 is used, so somewhat fewer piles are needed, and the test cost is added (1 in 100 piles, at least 1). The test pile must carry twice the design load; if it cannot, more piles are needed.'],
         { type: 'checkbox', noConfirm: true }),
+      f('loadTestSafetyFactor', 2, 1.5, 3, '', 'engineer', ['লোড টেস্ট হলে নিরাপত্তা গুণক (ডিফল্ট)', 'Safety factor with a load test (default)'],
+        ['লোড টেস্ট হলে রিপোর্টের গুণক এতে নামে, যদি রিপোর্টে টেস্ট না হওয়া পাইলের আলাদা নিয়ম না থাকে। প্রকৌশলীর সাথে মিলিয়ে নিন।', 'With a load test the report\'s factor comes down to this, unless the report has its own rule for untested piles. Check with the engineer.'],
+        { noConfirm: true }),
       f('pileSafetyFactor', 3, 2, 5, '', 'engineer', ['নিরাপত্তা গুণক (SPT থেকে পাইলের মান)', 'Safety factor (pile value from SPT)'],
         ['মাটির রিপোর্টে কোনো পাইলের মাপের মান না থাকলে SPT থেকে হিসাব করা হয়, এই গুণকে ভাগ করে। রিপোর্টের নিজের মানে আগেই গুণক ধরা আছে, তাই সেখানে এটি লাগে না। কম দিলে পাইল কম আসবে, কিন্তু ঝুঁকি বাড়বে; প্রকৌশলীর কথামতো দিন।', 'When the soil report has no value for a pile size, it is worked out from the SPT readings and divided by this factor. The report’s own values already include their factor, so it is not used for them. A lower value gives fewer piles, but more risk; enter what the engineer says.'],
         { noConfirm: true }),
@@ -217,8 +252,8 @@ export const SECTIONS: Section[] = [
         { noConfirm: true }),
       // The piling switch (2026-12-20, the owner's order): without a soil report the piling cost can be left out; the
       // foundation is then not included and the total is incomplete. With a report that needs piles it is locked on.
-      f('withPiling', 'auto', 0, 0, '', 'engineer', ['পাইলিংয়ের খরচ ধরুন', 'Include piling cost'],
-        ['নিজে থেকে: নকশায় পাইল লাগলে ধরা হয়; ২ তলা পর্যন্ত ছোট ভারবাহী দেয়ালের ভবনে ধরা হয় না। হ্যাঁ: ২ তলার ছোট ভবনেও পাইল। না: মাটির রিপোর্ট না থাকলে পাইল বাদ, তখন ফাউন্ডেশন ধরা থাকে না আর মোট খরচ অসম্পূর্ণ। মাটির রিপোর্টে পাইল লাগলে সবসময় ধরা হয়।', 'Automatic: counted when the design needs piles; not for a small load-bearing building of up to 2 floors. Yes: piles for a small 2-floor building too. No: without a soil report the piles are left out; the foundation is then not included and the total is incomplete. When a soil report needs piles, they are always counted.'],
+      f('withPiling', 'no', 0, 0, '', 'engineer', ['পাইলিংয়ের খরচ ধরুন', 'Include piling cost'],
+        ['না (শুরুতে): মাটির রিপোর্ট না থাকলে পাইল ধরা হয় না, জোর করেও না; ফুটিং বা র‍্যাফট ধরা হয়, আর ৩ তলা থেকে মাটি পরীক্ষার পরামর্শ দেখায়। হ্যাঁ: পাইল ধরা হয়। নিজে থেকে: ধরে নেওয়া মাটিতে যেখানে লাগে সেখানে পাইল। মাটির রিপোর্টে পাইল লাগলে সবসময় ধরা হয়, কারণসহ।', 'No (to start with): without a soil report piles are not counted, and never forced; footings or a raft are counted, and from 3 floors a soil test is recommended. Yes: piles are counted. Automatic: piles where the assumed soil needs them. When the soil report needs piles they are always counted, with the reason.'],
         { type: 'select', noConfirm: true, options: CHOICE }),
       f('pileWithoutTest', false, 0, 0, '', 'engineer', ['মাটি পরীক্ষা ছাড়া পাইল ধরুন', 'Estimate piles without a soil test'],
         ['অ্যাপ নিজে দেয়: মাটির রিপোর্ট ছাড়া পাইল ধরে নেওয়া মাটিতে হিসাব হলে চালু থাকে, যাতে সংরক্ষিত এস্টিমেটেও তা বোঝা যায়।', 'Set by the app: on when the piles are worked out on the assumed soil without a soil report, so a saved estimate still says so.'],
@@ -286,6 +321,25 @@ export const SECTIONS: Section[] = [
         ['ভবনের চারপাশের দেয়াল। 0.25 মি. = 10 ইঞ্চি দেয়াল, এতে 5 ইঞ্চির প্রায় দ্বিগুণ ইট লাগে। অনেক নতুন ভবনে বাইরেও 5 ইঞ্চি দেয়াল হয়; নকশা দেখে দিন।', 'The walls round the building. 0.25 m is a 10-inch wall, with about twice the bricks of a 5-inch one. Many new buildings use 5-inch outer walls too, so check the drawings.'], ASSUMED),
       f('openingArea', null, 0, 5000, 'm²', 'architect', ['প্রতি তলায় দরজা-জানালার মোট আয়তন', 'Door and window area per floor'],
         ['এই জায়গা ইট ও প্লাস্টার থেকে বাদ যায়। ফাঁকা থাকলে ঘরের সংখ্যা থেকে অনুমান করা হয় (2টি ফ্ল্যাট, 3টি শোবার ঘরে প্রতি তলায় প্রায় 58 বর্গমিটার)। স্থপতির আসল মান দিন।', 'This area is taken off the bricks and plaster. While it is empty, it is assumed from the rooms (about 58 m² a floor for 2 flats with 3 bedrooms). Enter the architect’s real value.'], { optional: true }),
+      // One room's doors and windows (combined round): left empty, by the kind of room (calc.ts roomOpenings).
+      f('roomDoors', null, 0, 10, '', 'architect', ['প্রতি ঘরে দরজা', 'Doors in each room'],
+        ['ফাঁকা থাকলে: ঘর, স্টোর ও গার্ড রুমে একটি; দোকানে শাটার ছাড়া দরজা শুধু পেছনের দরজা চালু থাকলে।', 'Left empty: one in a room, store or guard room; a shop has a door besides its shutter only when the back door is on.'], { ...INT, optional: true }),
+      f('roomWindows', null, 0, 20, '', 'architect', ['প্রতি ঘরে জানালা', 'Windows in each room'],
+        ['ফাঁকা থাকলে: ঘর ও গার্ড রুমে দুটি, স্টোরে একটি, দোকানে নেই।', 'Left empty: two in a room or guard room, one in a store, none in a shop.'], { ...INT, optional: true }),
+      f('doorWidth', 0.9, 0.5, 3, 'm', 'architect', ['দরজার প্রস্থ', 'Door width'],
+        ['একটি ঘরের দরজা।', 'A room\'s door.'], { noConfirm: true }),
+      f('doorHeight', 2.1, 1.5, 3, 'm', 'architect', ['দরজার উচ্চতা', 'Door height'],
+        ['একটি ঘরের দরজা।', 'A room\'s door.'], { noConfirm: true }),
+      f('windowWidth', 1.2, 0.3, 3, 'm', 'architect', ['জানালার প্রস্থ', 'Window width'],
+        ['একটি ঘরের জানালা।', 'A room\'s window.'], { noConfirm: true }),
+      f('windowHeight', 1.2, 0.3, 3, 'm', 'architect', ['জানালার উচ্চতা', 'Window height'],
+        ['একটি ঘরের জানালা।', 'A room\'s window.'], { noConfirm: true }),
+      f('shutterWidth', null, 3, 60, 'ft', 'architect', ['শাটারের প্রস্থ', 'Shutter width'],
+        ['দোকানের সামনের রোলিং শাটার, ফুটে। ফাঁকা থাকলে সামনের পুরো দেয়াল। শাটারের জায়গায় ইট ও প্লাস্টার থাকে না, ওপরে লিন্টেল থাকে।', 'The shop\'s rolling shutter in front, in feet. Left empty, the whole front wall. There is no brick or plaster where it is, and a lintel above it.'], { optional: true }),
+      f('shutterHeight', 2.4, 1.8, 4, 'm', 'architect', ['শাটারের উচ্চতা', 'Shutter height'],
+        ['দোকানের রোলিং শাটার।', 'The shop\'s rolling shutter.'], { noConfirm: true }),
+      f('backDoor', false, 0, 0, '', 'architect', ['দোকানের পেছনে দরজা', 'A back door to the shop'],
+        ['দোকানে শাটারের সাথে পেছনে একটি দরজা।', 'A door at the back of the shop besides the shutter.'], { type: 'checkbox', noConfirm: true }),
       f('wallUnderBeam', null, 0, 5000, 'm', 'architect', ['প্রতি তলায় বিমের নিচের দেয়াল', 'Length of wall under beams per floor'],
         ['যেসব দেয়াল সরাসরি বিমের নিচে, সেগুলোর মোট দৈর্ঘ্য। ফাঁকা থাকলে বিমের জায়গায় ইটও গোনা হয়।', 'Total length of walls directly under a beam. While it is empty, bricks are also counted where the beam is.'], { optional: true }),
       f('bricksPerM3', null, 300, 700, 'pcs/m³', 'contractor', ['প্রতি ঘনমিটারে ইট (নিজে দিতে চাইলে)', 'Bricks per m³ (to enter your own)'],
@@ -454,10 +508,12 @@ SECTIONS.push({
   id: 'works', name: { bn: 'অন্যান্য কাজ ও ফিনিশিং', en: 'Other work and finishes' },
   note: { bn: 'এই দরে শ্রমিকসহ পুরো কাজ ধরা। 0 দিলে সেই কাজ বাদ যাবে। যাচাই না করা দর, ঠিকাদারের কোটেশন দিয়ে বদলান।', en: 'These rates include labour. 0 leaves the work out. Not verified: replace them with contractor quotes.' },
   fields: [
-    f('withPaint', true, 0, 0, '', 'architect', ['রং ধরুন', 'Include paint'],
-      ['ভেতরে ও বাইরের দেয়াল আর ছাদের নিচে রং। ফিনিশিং চালু থাকলে কাজ করে।', 'Paint on the walls inside and out and on the ceilings. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
+    f('withPaint', null, 0, 0, '', 'architect', ['রং ধরুন', 'Include paint'],
+      ['ভেতরে ও বাইরের দেয়াল আর ছাদের নিচে রং। না বদলালে: ২ তলা বা বেশি ফ্ল্যাটের ভবনে চালু, ঘর বা এক তলায় বন্ধ।', 'Paint on the walls inside and out and on the ceilings. Unless changed: on for a building of flats of 2 floors or more, off for rooms or one floor.'], { type: 'checkbox', noConfirm: true, optional: true, byMode: true }),
     f('withDoors', true, 0, 0, '', 'architect', ['দরজা-জানালা ধরুন', 'Include doors and windows'],
-      ['সব দরজা ও জানালা। ফিনিশিং চালু থাকলে কাজ করে।', 'All doors and windows. Works when finishes are on.'], { type: 'checkbox', noConfirm: true }),
+      ['সব দরজা ও জানালা, যত দেওয়া আছে।', 'All doors and windows, as entered.'], { type: 'checkbox', noConfirm: true }),
+    f('withDpc', true, 0, 0, '', 'engineer', ['ডিপিসি ধরুন (দেয়ালের নিচে পানিরোধী ঢালাই)', 'Include the damp-proof course (DPC) under the walls'],
+      ['মেঝের সমানে দেয়ালের নিচে ৩৮ মিমি ঢালাই, যাতে মাটির ভেজা দেয়ালে না ওঠে। সাধারণত করা হয়।', 'A 38 mm concrete layer under the walls at floor level, so damp from the ground does not rise into them. Usually done.'], { type: 'checkbox', noConfirm: true }),
     f('withTiles', false, 0, 0, '', 'architect', ['টাইলস ধরুন', 'Include tiles'],
       ['মেঝে, বাথরুম ও রান্নাঘরের দেয়ালের টাইলস। টাইলস দেওয়া দেয়ালে প্লাস্টার ধরা হয় না। টাইলস না ধরলে মেঝে সাধারণ সিমেন্টের (নেট ফিনিশ)।', 'Tiles on the floors and the washroom and kitchen walls. Tiled walls get no plaster. Without tiles the floors get a plain cement finish.'], { type: 'checkbox', noConfirm: true }),
     f('withEarthwork', true, 0, 0, '', 'contractor', ['ভিতের মাটি কাটা ধরুন', 'Include excavation for the foundation'],
@@ -482,6 +538,14 @@ SECTIONS.push({
       ['কংক্রিটের যে পাশে ফর্ম লাগে, তার প্রতি বর্গমিটারে। ঠিকাদারের মজুরিতে ধরা থাকলে 0 দিন।', 'For each m² of concrete cast against a form. Enter 0 if the contractor’s labour rate includes it.'], EXAMPLE),
     f('rateRoof', 600, 0, 100000, '৳/m²', 'contractor', ['ছাদের পানিরোধী কাজ', 'Roof waterproofing'],
       ['লাইম টেরাসিং বা পানিরোধী স্তর, প্রায় ৳50–60 প্রতি বর্গফুট।', 'Lime terracing or a waterproof layer, about ৳50–60 a sq ft.'], EXAMPLE),
+    f('rateTinMs', 1400, 0, 100000, '৳/m²', 'contractor', ['টিনের ছাদ, লোহার কাঠামোসহ', 'Tin roof on steel angles'],
+      ['টিন, এঙ্গেলের কাঠামো ও লাগানোসহ, ছাদের প্রতি বর্গমিটারে।', 'Sheets, the angle frame and fixing, for each m² of roof.'], EXAMPLE),
+    f('rateTinWood', 1100, 0, 100000, '৳/m²', 'contractor', ['টিনের ছাদ, কাঠের কাঠামোসহ', 'Tin roof on a wood frame'],
+      ['টিন, কাঠের কাঠামো ও লাগানোসহ, ছাদের প্রতি বর্গমিটারে।', 'Sheets, the wood frame and fixing, for each m² of roof.'], EXAMPLE),
+    f('rateShutter', 450, 0, 100000, '৳/sq ft', 'contractor', ['রোলিং শাটার', 'Rolling shutter'],
+      ['বসানোসহ, শাটারের প্রতি বর্গফুটে।', 'Installed, for each sq ft of shutter.'], EXAMPLE),
+    f('rateDpc', 650, 0, 100000, '৳/m²', 'contractor', ['ডিপিসি (ড্যাম্প প্রুফ কোর্স)', 'DPC (damp-proof course)'],
+      ['নিচতলার দেয়ালের ওপর ২৫ মিমি কংক্রিট, পানিরোধী মশলাসহ, দেয়ালের প্রতি বর্গমিটারে (দেয়ালের দৈর্ঘ্য × পুরুত্ব)।', '25 mm of concrete with a waterproofing mix on the ground floor walls, for each m² (wall length × thickness).'], EXAMPLE),
     f('ratePaint', 250, 0, 100000, '৳/m²', 'contractor', ['রং', 'Paint'],
       ['পুটি ও প্লাস্টিক পেইন্টসহ, প্রায় ৳20–30 প্রতি বর্গফুট।', 'With putty and plastic paint, about ৳20–30 a sq ft.'], EXAMPLE),
     f('rateDoors', 5000, 0, 100000, '৳/m²', 'contractor', ['দরজা ও জানালা', 'Doors and windows'],
@@ -491,6 +555,10 @@ SECTIONS.push({
     f('rateElectrical', 150, 0, 100000, '৳/sq ft', 'contractor', ['বিদ্যুতের কাজ, গড় দর', 'Wiring, average rate'],
       ['তার, সুইচ, বোর্ড ও বাতি, নির্মিত এলাকার প্রতি বর্গফুটে একটি গড় দর। আসল খরচ পয়েন্টের সংখ্যা ও ব্র্যান্ডের ওপর নির্ভর করে।',
         'Wiring, switches, boards and lights: an average for each sq ft built. The real cost depends on the number of points and the brands.'], EXAMPLE),
+    f('electricPoints', null, 0, 500, '', 'contractor', ['প্রতি ঘরে বিদ্যুতের পয়েন্ট', 'Electric points in each room'],
+      ['একটি ঘর বা দোকানে বিদ্যুতের কাজ পয়েন্ট ধরে হিসাব হয়। ফাঁকা থাকলে চারটি।', 'For one room or shop the wiring is counted by points. Left empty, four.'], { ...INT, optional: true }),
+    f('ratePoint', 1500, 0, 100000, '৳/pc', 'contractor', ['বিদ্যুতের পয়েন্ট (প্রতিটি)', 'Electric point (each)'],
+      ['তার, সুইচ ও বোর্ডসহ একটি পয়েন্ট।', 'One point with its wire, switch and board.'], EXAMPLE),
     f('rateLift', 3500000, 0, 100000000, '৳/pc', 'contractor', ['লিফট (প্রতিটি)', 'Lift (each)'],
       ['6 তলা বা বেশি হলে ধরা হয়। বসানোসহ।', 'Counted from 6 floors, installed.'], EXAMPLE),
     f('rateGenerator', 1500000, 0, 100000000, '৳/pc', 'contractor', ['জেনারেটর', 'Generator'],
@@ -523,10 +591,10 @@ SECTIONS.push({
  * change. Each starts with an example price.
  */
 export const PRICE_OF: Record<string, string[]> = {
-  withLift: ['rateLift'], withGenerator: ['rateGenerator'], withElectrical: ['rateElectrical'],
-  withWater: ['ratePlumbing', 'rateWaterTank', 'rateSeptic'], withFinishes: ['withPaint', 'ratePaint', 'withDoors', 'rateDoors'], withTiles: ['rateTiles'],
+  withLift: ['rateLift'], withGenerator: ['rateGenerator'], withElectrical: ['rateElectrical', 'electricPoints', 'ratePoint'],
+  withWater: ['ratePlumbing'], withWaterTank: ['rateWaterTank'], withSeptic: ['rateSeptic'], withPaint: ['ratePaint'], withDoors: ['rateDoors'], withTiles: ['rateTiles'],
   withBoundary: ['rateBoundary'], withSubstation: ['rateSubstation'], withFire: ['rateFire'], pileLoadTest: ['rateLoadTest'],
-  groundUse: ['groundUnits'], withEarthwork: ['rateEarthwork'], withFilling: ['fillDepth', 'rateFilling'], withShuttering: ['rateShuttering'], withRoof: ['rateRoof'],
+  groundUse: ['groundUnits'], withEarthwork: ['rateEarthwork'], withFilling: ['fillDepth', 'rateFilling'], withShuttering: ['rateShuttering'], withRoof: ['rateRoof'], withDpc: ['rateDpc'],
   withCarting: ['rateCarting'], withFees: ['feesAmount'], withPileHead: ['ratePileHead'], withIntegrity: ['rateIntegrity'],
 };
 export const NEAR_SWITCH = new Set(Object.values(PRICE_OF).flat());
@@ -556,13 +624,48 @@ export const unitName = (unit: string, lang: 'bn' | 'en') => (lang === 'bn' ? UN
 
 /** The fields that only flats have: hidden for one room (owner, 2026-12-21; inputs.ts roomOnly). */
 export const FLAT_ONLY = ['units', 'groundUse', 'groundUnits', 'bedrooms', 'washrooms', 'kitchens', 'balconies', 'carpetArea'];
+/**
+ * The simple mode (combined round, phase 4, 2026-12-21; calc.ts isSimple: room mode, or one floor of at most 400 sq ft):
+ * - ROOM_ONLY: a room's own values, shown only for "One room"; SHOP_ONLY only for a shop;
+ * - SIMPLE_ONLY: the roof (concrete or tin), shown only in the simple mode; TIN_ONLY only with a tin roof;
+ * - NOT_SIMPLE: what does not apply to a small load-bearing job (piles, frame sizes, lift and other big-building
+ *   services, wall lengths worked out from the flats), hidden in the simple mode.
+ */
+export const ROOM_ONLY = ['roomUse', 'roomCount', 'roomWidth', 'roomLength', 'roomDoors', 'roomWindows', 'electricPoints', 'ratePoint'];
+export const SHOP_ONLY = ['shutterWidth', 'shutterHeight', 'backDoor', 'rateShutter'];
+export const SIMPLE_ONLY = ['roofType'];
+export const TIN_ONLY = ['tinFrame', 'rateTinMs', 'rateTinWood'];
+export const NOT_SIMPLE = ['withLift', 'withGenerator', 'withSubstation', 'withFire', 'withWaterTank', 'withSeptic', 'boreholes', 'soilVariability',
+  'pileCount', 'pileDia', 'pileLength', 'pileType', 'pileShape', 'buildingLoad', 'waterTankLoad', 'withQuakePiles', 'pileLabourIncluded', 'pileLoadTest',
+  'loadTestSafetyFactor', 'pileSafetyFactor', 'foundationContingencyPct', 'pileFriction', 'withPileHead', 'withIntegrity',
+  'beamLength', 'beamWidth', 'beamDepth', 'columnCount', 'columnWidth', 'columnDepth', 'columnTaper', 'columnHeight', 'capConcrete', 'stairCount',
+  'wallUnderBeam', 'maxColumnSpan', 'secondaryBeamFactor', 'coreWallMm', 'coreLiftWalls', 'coreStairWalls',
+  'pileBarMm', 'pileBars', 'pileTieMm', 'pileTieCloseAt', 'pileTieAt', 'pileCover', 'columnBarMm', 'columnBars', 'columnTieAt',
+  'beamBarMm', 'beamStirrupMm', 'beamStirrupCloseAt', 'beamStirrupAt', 'rateBoredPile', 'ratePrecastPile', 'crewPiling', 'outPiling',
+  'rateLift', 'rateGenerator', 'rateSubstation', 'rateFire', 'rateLoadTest', 'ratePileHead', 'rateIntegrity', 'rateWaterTank', 'rateSeptic'];
+/** In room mode the walls and openings come from the rooms (room.ts), so these are hidden there. */
+export const NOT_ROOM = ['wallLength', 'planWallLength', 'openingArea', 'autoWall', 'wallPerBedroom', 'wallPerWashroom', 'wallPerKitchen', 'wallPerBalcony', 'wallThickness'];
 
 /**
  * A field as the form shows it. For one room the area is the room's inside, without its walls (the owner's decision
  * after step 9; calc.ts builtArea adds the walls round it), so its label says so.
  */
 export function shownField(f: InputField, i: Record<string, unknown>): InputField {
-  if (f.key !== 'unitArea' || i.buildingType !== 'room') return f;
+  const room = i.buildingType === 'room';
+  const oneFloor = room || (Number(i.floors) || 0) <= 1;
+  // The simple mode's own words (combined round, phase 4).
+  if (f.key === 'withRoofStair' && oneFloor) {
+    return { ...f, label: { bn: 'ছাদে ওঠার সিঁড়ি', en: 'Stair to the roof' },
+      why: { bn: 'ছাদে ওঠার একটি সিঁড়ি, ঘরের ভেতরে বা বাইরে। বন্ধ থাকলে কোনো সিঁড়ি ধরা হয় না।', en: 'One stair up to the roof, inside or outside. Off, no stair is counted.' } };
+  }
+  if (f.key === 'withStair' && oneFloor) {
+    return { ...f, why: { bn: 'ফাউন্ডেশন পরে আরও তলার জন্য, তাই তলার মাঝের সিঁড়ি এখন ধরা যায়; নইলে "না" দিন।', en: 'The foundation is for more floors later, so the stairs between floors can be counted now; otherwise set "No".' } };
+  }
+  if (f.key === 'outerWallThickness' && room) {
+    return { ...f, label: { bn: 'দেয়ালের পুরুত্ব (৫ বা ১০ ইঞ্চি)', en: 'Wall thickness (5 or 10 inch)' },
+      why: { bn: 'সব দেয়াল এই মাপের। 0.125 মি. = ৫ ইঞ্চি, 0.25 মি. = ১০ ইঞ্চি দেয়াল।', en: 'All the walls are this thick. 0.125 m is a 5-inch wall, 0.25 m a 10-inch wall.' } };
+  }
+  if (f.key !== 'unitArea' || !room) return f;
   return {
     ...f,
     label: { bn: 'ঘরের ভেতরের মাপ (দেয়াল বাদে)', en: 'Inside area of the room (walls not included)' },

@@ -23,6 +23,7 @@
  *   least; bars joined at each floor with a 50 bar width overlap, and started in the pile cap.
  */
 import type { Inputs, Result } from './calc';
+import { roomPlan } from './room';
 
 /** Lean concrete 1:3:6 under caps, grade beams and the ground-floor slab, per m³: bags, m³ of sand, m³ of brick chips. */
 export const LEAN = { cement: 4.4, sand: 0.46, coarse: 0.92, thickness: 0.075 };
@@ -153,9 +154,9 @@ export const spanOf = (i: Inputs) => (Number(i.maxColumnSpan) > 0 ? Number(i.max
 export function builtArea(i: Inputs): number {
   const a = Number(i.unitArea) || 0;
   if (i.buildingType !== 'room' || !(a > 0)) return i.unitArea as number;
-  const t = Number(i.outerWallThickness ?? i.wallThickness) || 0;
-  const side = Math.sqrt(a * SQFT) + 2 * t;
-  return (side * side) / SQFT;
+  // Rooms in a row (room.ts, combined round): the row's built area shared by its rooms, as the rooms are the "units".
+  const p = roomPlan(i)!;
+  return p.builtSqft / Math.max(1, Number(i.units) || p.count);
 }
 
 /** How deep the footings sit: 1.5 m, or deeper when the soil report needs it (footingDepth, set by chooseFoundation). */
@@ -164,8 +165,10 @@ export const footingDepthOf = (i: Inputs) => Math.max(FOOTING.depth, Number(i.fo
 /** The column grid of the preliminary design: rows each way, and how many columns are at corners, edges and inside. */
 export function columnGrid(i: Inputs) {
   const footprintM2 = i.units * builtArea(i) * SQFT;
-  const lengthM = Math.sqrt(footprintM2 * GRID.aspect);
-  const widthM = footprintM2 / lengthM;
+  // Rooms in a row have their own outer size (room.ts); a building is GRID.aspect long for its width.
+  const room = Number(i.unitArea) > 0 ? roomPlan(i) : null;
+  const lengthM = room ? room.outerLength : Math.sqrt(footprintM2 * GRID.aspect);
+  const widthM = room ? room.outerDepth : footprintM2 / lengthM;
   const span = spanOf(i);
   const columnsX = Math.max(2, Math.ceil(lengthM / span) + 1);
   const columnsY = Math.max(2, Math.ceil(widthM / span) + 1);
@@ -506,7 +509,9 @@ function raftDetail(i: Inputs, g: ReturnType<typeof columnGrid>, part: number): 
   // The raft's own weight on the soil, in place of the 10% a separate footing adds for itself: a raft is thick and
   // covers all the ground, so the 10% is too little (the load from the columns leaves the foundation out, design.ts
   // carriedWeight). [DECIDE] the gross pressure, the safer side; the soil dug out for it is not taken off.
-  if ((load + a * b * h * RAFT_CONCRETE_KN) / (a * b) > (Number(i.soilBearing) || 0)) return null;
+  // raftAnyway: piling switched off with no soil report (design.ts chooseFoundation, owner's answer of 2026-12-21): the
+  // raft is counted on the assumed soil although it presses harder than the soil carries, flagged red.
+  if (i.raftAnyway !== true && (load + a * b * h * RAFT_CONCRETE_KN) / (a * b) > (Number(i.soilBearing) || 0)) return null;
   const c = FOOTING.cover;
   const mesh = (role: string, mm: number) => [
     line(role, mm, Math.floor((b - 2 * c) / r.at + 1e-9) + 1, a - 2 * c + 0.2, r.at),

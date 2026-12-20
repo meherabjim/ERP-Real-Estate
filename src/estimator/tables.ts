@@ -68,7 +68,7 @@ export const amountStep = (id: string) => (WHOLE.has(id) ? 1 : 0.01);
  * never read as a finished building. Otherwise null.
  */
 export function scopeText(i: Inputs, lang: Lang): string | null {
-  const extras = ['withFinishes', 'withElectrical', 'withWater', 'withBoundary', 'withFees', 'withRoof', 'withFilling'].some((k) => isOn(i, k))
+  const extras = ['withPaint', 'withDoors', 'withElectrical', 'withWater', 'withWaterTank', 'withSeptic', 'withBoundary', 'withFees', 'withRoof', 'withFilling'].some((k) => isOn(i, k))
     || hasLift(i) || hasGenerator(i) || hasSubstation(i) || hasFire(i);
   if (extras) return null;
   return lang === 'bn' ? 'পরিধি: শুধু কাঠামো (ফিনিশিং, বিদ্যুৎ, পানি ও অন্য কাজ ধরা হয়নি)' : 'Scope: structure only (finishes, electrical, water and other works not included)';
@@ -136,8 +136,6 @@ export function valueFields(fields: InputField[], i: Inputs, soil: boolean): Inp
 export function valueText(f: InputField, i: Inputs, lang: Lang): string {
   if (f.key === 'plotKatha') return landText(i)?.[lang === 'bn' ? 0 : 1] ?? '—';
   const bn = lang === 'bn';
-  // Paint, doors and tiles count only with the finishes on, so they are not shown as "Yes" when the finishes are off.
-  if (['withPaint', 'withDoors'].includes(f.key) && !isOn(i, 'withFinishes')) return bn ? 'না (ফিনিশিং বন্ধ)' : 'No (finishes are off)';
   // "Automatic" says what it came to.
   const decided: Record<string, (x: Inputs) => boolean> = { withLift: hasLift, withGenerator: hasGenerator, withSubstation: hasSubstation, withFire: hasFire };
   if (decided[f.key] && (i[f.key] ?? 'auto') === 'auto') {
