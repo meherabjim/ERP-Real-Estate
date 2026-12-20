@@ -942,3 +942,19 @@ Tests: tests/phase3-model.test.ts. Plan and method: docs/building-model-plan.md.
   "needs confirmation" because of the inner 110'-2" line.
 - dxf.ts reads a DXF plan: walls as parallel pairs 100 to 400 mm apart, rooms by polygonize, with reasons.
 - New libraries, all MIT: zod, dxf-parser, @turf/polygonize, @turf/helpers. No GPL package in node_modules.
+
+## Full round, phase 4: 2D drawings (2026-12-21)
+
+Tests: tests/phase4-drawing.test.ts.
+
+- drawing.ts builds one display list per sheet (buildPlan 1:100, buildSitePlan 1:200, a larger standard scale only
+  when the building does not fit A3), drawn by the screen (components/DrawingSvg.tsx), a vector PDF (pdf-lib) and a
+  DXF (@tarikjabiri/dxf, MIT) in drawingOut.ts.
+- Standard: cut walls 0.5 mm with grey poché, columns 0.6 mm filled, grid dash-dot with bubbles (A, B, C / 1, 2, 3;
+  ক, খ, গ in Bangla), span and overall dimensions, room names and areas, north arrow, scale bar, title block
+  "Preliminary, not for construction".
+- Counts from the estimate: columns (columnGrid, none for load-bearing walls), stairs, lifts (calc.ts volumes.lifts),
+  flats, floor area. The rooms inside a flat are schematic [VERIFY with the architect]; a tall building's core is
+  stacked (lifts behind the stairs) when side by side it would take over a third of the length.
+- The PDF and DXF are in English: pdf-lib's standard font has no Bangla letters (and cannot shape them). The screen
+  shows the drawing in the chosen language.

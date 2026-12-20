@@ -33,6 +33,7 @@ import { startValues, totalChange, totalsSnapshot, valuesToSave, workOut } from 
 import { buildingModel } from '../estimator/buildingModel';
 import type { DrawingReading } from '../estimator/dxf';
 import { ModelCard } from './estimate/ModelCard';
+import { DrawingCard } from './estimate/DrawingCard';
 import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
 import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
@@ -605,6 +606,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       <>
 
       <ModelCard model={model} drawing={drawing} onDrawing={setDrawing} />
+
+      <DrawingCard inputs={inputs} result={result} model={model} title={title} />
 
       <PreliminaryDesign inputs={inputs} result={result} perPileKn={useDesign ? null : perPileKn} source={source} report={Boolean(soil)} />
 
