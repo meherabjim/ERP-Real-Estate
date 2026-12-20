@@ -958,3 +958,22 @@ Tests: tests/phase4-drawing.test.ts.
   stacked (lifts behind the stairs) when side by side it would take over a third of the length.
 - The PDF and DXF are in English: pdf-lib's standard font has no Bangla letters (and cannot shape them). The screen
   shows the drawing in the chosen language.
+
+## Full round, phase 5: bill of quantities (2026-12-21)
+
+Tests: tests/phase5-bill.test.ts.
+
+- estimator/bill.ts billOfQuantities: numbered items (1.1, 1.2 …) with description, unit, quantity, rate and amount,
+  a section a floor (the foundation, each floor, the roof parapet, the other work) with subtotals and a grand total
+  equal to the estimate's total. The materials are boq.ts materialsByPart, shared by floor as reportParts.ts floorBoq
+  does; the labour is each task's percentage from calc.ts; the boring and the other work are calc.ts's own rows. What
+  the parts leave out (whole bags and bricks, and its labour) is its own item, so the bill adds up to the taka.
+- Each item has a measurement sheet (number × length × breadth × depth for the whole building, a balancing line where
+  the estimate's quantity differs, and the floor's share), the waste included in taka and %, and materials and labour
+  (blank for work priced as finished work).
+- PWD_SOR is the PWD schedule of rates code list, empty on purpose [VERIFY: the owner or engineer fills it in].
+- Version compare: the saved versions come from the audit log (admin only; each update keeps the changed fields), each
+  worked out again with today's rules and its own saved values and rates; items compared by a key that does not depend
+  on the numbering. No migration.
+- estimator/billExcel.ts: the Excel file (ExcelJS, MIT, loaded only when asked) with formulas: amount = quantity × rate,
+  each quantity linked to its measurement sheet cell, SUM subtotals and the grand total. Rates are unchanged.

@@ -1,7 +1,7 @@
 import { BackendError } from '../backend/types';
 import { onUserChange, STORED_DRAFT } from '../lib/memory';
 import SoilUpload from '../components/SoilUpload';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Building, ChartColumn, ClipboardList, FolderKanban, House, Landmark, Layers, Ruler, Copy, FileSpreadsheet, Printer, RefreshCw, RotateCcw, Save, SlidersHorizontal, Upload, FileText, type LucideIcon } from 'lucide-react';
 import { useApp, useData } from '../context/App';
@@ -29,11 +29,12 @@ import SiteGuide from '../components/SiteGuide';
 import type { SoilFacts as GuideSoil } from '../estimator/siteGuide';
 import { RateSources, type RateRow, type ReportSummary } from '../components/StrictCheck';
 import { AutoPlan } from './estimate/AutoPlan';
-import { startValues, totalChange, totalsSnapshot, valuesToSave, workOut } from '../estimator/workOut';
+import { reopen, startValues, totalChange, totalsSnapshot, valuesToSave, workOut } from '../estimator/workOut';
 import { buildingModel } from '../estimator/buildingModel';
 import type { DrawingReading } from '../estimator/dxf';
 import { ModelCard } from './estimate/ModelCard';
 import { DrawingCard } from './estimate/DrawingCard';
+import { BillCard } from './estimate/BillCard';
 import { AUTO_KEYS, deepPileNote, pilingSwitch, forFoundation, foundationTooLow, loadTestSaving, PILE_CHOICES } from '../estimator/design';
 import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
 import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
@@ -197,6 +198,14 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const capacity = check.data ?? null;
   const result = useMemo(() => calculateEstimate(inputs), [inputs]);
   const moved = totalChange(saved?.totals, result);
+  // A saved version's values worked out the way a saved estimate opens, with this page's soil report and design, for
+  // comparing versions in the bill of quantities (phase 5).
+  const computeSaved = useCallback((values: Inputs) => {
+    try {
+      const w = reopen(values, { design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null }, standard);
+      return { inputs: w.choice.inputs, result: calculateEstimate(w.choice.inputs) };
+    } catch { return null; }
+  }, [design, soil, plan.data, soilDoc.data, standard]);
   // The building model (phase 3): the drawing read here, the soil report's sketch, the values entered, the defaults.
   const [drawing, setDrawing] = useState<DrawingReading | null>(null);
   const plotSketch = soil ? reports.find((x) => x.id === soil)?.plot_sketch ?? null : null;
@@ -608,6 +617,8 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       <ModelCard model={model} drawing={drawing} onDrawing={setDrawing} />
 
       <DrawingCard inputs={inputs} result={result} model={model} title={title} />
+
+      <BillCard inputs={inputs} result={result} title={title} estimateId={saved?.id ?? null} compute={computeSaved} />
 
       <PreliminaryDesign inputs={inputs} result={result} perPileKn={useDesign ? null : perPileKn} source={source} report={Boolean(soil)} />
 
