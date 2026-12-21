@@ -247,6 +247,10 @@ export const SECTIONS: Section[] = [
       f('pileSafetyFactor', 3, 2, 5, '', 'engineer', ['নিরাপত্তা গুণক (SPT থেকে পাইলের মান)', 'Safety factor (pile value from SPT)'],
         ['মাটির রিপোর্টে কোনো পাইলের মাপের মান না থাকলে SPT থেকে হিসাব করা হয়, এই গুণকে ভাগ করে। রিপোর্টের নিজের মানে আগেই গুণক ধরা আছে, তাই সেখানে এটি লাগে না। কম দিলে পাইল কম আসবে, কিন্তু ঝুঁকি বাড়বে; প্রকৌশলীর কথামতো দিন।', 'When the soil report has no value for a pile size, it is worked out from the SPT readings and divided by this factor. The report’s own values already include their factor, so it is not used for them. A lower value gives fewer piles, but more risk; enter what the engineer says.'],
         { noConfirm: true }),
+      // The pile raft's soil share (go-live, 2026-12-21, owner): an engineer's default the admin can change, same value.
+      f('pileRaftSoilShare', 0.5, 0, 1, '', 'engineer', ['পাইল র‍্যাফটের নিচের মাটি কতটা ভার নেয় (ডিফল্ট)', 'Pile raft: share of the soil bearing used (default)'],
+        ['আলাদা ক্যাপে পাইল না ধরলে পুরো ভবনের নিচে একটি পাইল র‍্যাফট হয়। তার নিচের মাটি নিজের ভারবহন ক্ষমতার এই অংশ নেয়, বাকিটা পাইল। 0.5 মানে অর্ধেক। প্রকৌশলীর নকশা অনুযায়ী দিন।', 'When the piles do not fit under separate caps, one pile raft goes under the whole building. The soil under it carries this share of its bearing capacity, the piles the rest. 0.5 means half. Enter what the engineer designs.'],
+        { noConfirm: true }),
       f('foundationContingencyPct', 10, 0, 50, '%', 'engineer', ['পাইলের সম্ভাব্য বাড়তি খরচ', 'Contingency on the piles'],
         ['পাইলের সংখ্যা আর দৈর্ঘ্য মাটি ও নকশার ওপর বদলাতে পারে। পাইলের খরচের এই অংশ মোট খরচে আলাদা লাইনে যোগ হয়, যাতে বাড়তি টাকা চোখে পড়ে, পাইলের সংখ্যায় লুকিয়ে না থাকে।', 'The number and length of the piles can change with the soil and the design. This share of the pile cost is added to the total as its own line, so the extra money is in plain sight instead of hidden in the number of piles.'],
         { noConfirm: true }),
@@ -682,7 +686,7 @@ export const SIMPLE_ONLY = ['roofType'];
 export const TIN_ONLY = ['tinFrame', 'rateTinMs', 'rateTinWood'];
 export const NOT_SIMPLE = ['withLift', 'withGenerator', 'withSubstation', 'withFire', 'withWaterTank', 'withSeptic', 'boreholes', 'soilVariability',
   'pileCount', 'pileDia', 'pileLength', 'pileType', 'pileShape', 'buildingLoad', 'waterTankLoad', 'withQuakePiles', 'pileLabourIncluded', 'pileLoadTest',
-  'loadTestSafetyFactor', 'pileSafetyFactor', 'foundationContingencyPct', 'pileFriction', 'withPileHead', 'withIntegrity',
+  'loadTestSafetyFactor', 'pileSafetyFactor', 'pileRaftSoilShare', 'foundationContingencyPct', 'pileFriction', 'withPileHead', 'withIntegrity',
   'beamLength', 'beamWidth', 'beamDepth', 'columnCount', 'columnWidth', 'columnDepth', 'columnTaper', 'columnHeight', 'capConcrete', 'stairCount',
   'wallUnderBeam', 'maxColumnSpan', 'secondaryBeamFactor', 'coreWallMm', 'coreLiftWalls', 'coreStairWalls',
   'pileBarMm', 'pileBars', 'pileTieMm', 'pileTieCloseAt', 'pileTieAt', 'pileCover', 'columnBarMm', 'columnBars', 'columnTieAt',

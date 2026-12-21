@@ -773,6 +773,11 @@ export interface PileChoice {
  * separate caps do (pileRaftQuake). [VERIFY with the engineer: a piled raft needs his design.]
  */
 export const PILE_RAFT = { soil: 0.5, most: 0.4 };
+/** The soil share in use: the estimate's own (pileRaftSoilShare, an engineer's default the admin sets), else 0.5. */
+export const raftSoilShare = (i: Inputs): number => {
+  const v = Number(i.pileRaftSoilShare);
+  return i.pileRaftSoilShare !== null && i.pileRaftSoilShare !== undefined && i.pileRaftSoilShare !== '' && v >= 0 && v <= 1 ? v : PILE_RAFT.soil;
+};
 
 /**
  * The foundation taken from the soil report: for every bored pile size the report covers, the preliminary design gives
@@ -892,7 +897,7 @@ function pileRaftPlan(i: Inputs, sizedPatch: Inputs, perPileKn: number) {
     const next = { ...i, ...patch };
     const r = est(patch, next);
     const d = preliminaryDesign(next, r, null, D);
-    const carry = Math.min(PILE_RAFT.soil * area * (Number(i.soilBearing) || 0), PILE_RAFT.most * d.load);
+    const carry = Math.min(raftSoilShare(i) * area * (Number(i.soilBearing) || 0), PILE_RAFT.most * d.load);
     const need = Math.max(0, d.load - carry) / perPileKn;
     let n = Math.max(g.columns, Math.ceil(need - 1e-9));
     while (n * groupFactor(n, share) < need - 1e-9) n += 1;

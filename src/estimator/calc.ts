@@ -395,7 +395,9 @@ export function calculateVolumes(i: Inputs) {
   // The RCC band on load-bearing walls: on every floor, as wide as the wall, so it takes the place of that brickwork.
   const bandM3 = loadBearing ? storeys((w) => w.solid) * STRIP.band : 0;
   const bandLength = loadBearing ? storeys((w) => w.length) : 0;
-  const wall = Math.max(0, storeys((w) => w.net * w.thickness) - bandM3);
+  // Floor by floor (2026-12-21, found by the random check): a band takes the place of its own floor's brickwork only.
+  // Where openings and lintels fill a floor's wall, its band has no brick to replace and never takes another floor's.
+  const wall = storeys((w) => Math.max(0, w.net * w.thickness - (loadBearing ? w.solid * STRIP.band : 0)));
   const lintelLength = storeys((w) => w.lintel);
   const lintelM3 = storeys((w) => w.lintelM3);
   // The strip footing under the ground floor's walls: brickwork, its lean concrete and the trench.

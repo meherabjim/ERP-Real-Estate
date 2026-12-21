@@ -464,17 +464,19 @@ function separate(given: Inputs) {
     const underBeams = Math.min(replaced / Math.max(1e-12, thick), Math.max(0, face - holes));
     const lintelFace = Math.min(lintelLen * 0.15, Math.max(0, face - holes - underBeams));
     lintelAll += lintelFace / 0.15; lintelM3 += lintelFace * thick; // only the lintel that fits
-    wall += Math.max(0, solid - replaced) - lintelFace * thick;
+    const brickHere = Math.max(0, solid - replaced) - lintelFace * thick;
+    if (!lb) wall += brickHere;
     if (lb) {
       // The band: 150 mm of the wall's thickness on every floor; the strip footing under the ground floor's walls.
+      // It takes the place of its own floor's brickwork only, never more (2026-12-21).
       const perMetre = outerHere * outerT + innerHere * i.wallThickness;
       bandM3 += perMetre * 0.15; bandLen += wallsHere;
+      wall += Math.max(0, brickHere - perMetre * 0.15);
       if (floor === 0) { stripLen = wallsHere; stripSolid = perMetre; }
     }
     // The damp-proof course: the ground floor's walls, length × thickness (combined round).
     if (floor === 0) dpcM2 = outerHere * (i.outerWallThickness ?? i.wallThickness) + (wallsHere - outerHere) * i.wallThickness;
   }
-  wall = Math.max(0, wall - bandM3);
   concrete += bandM3 + lintelM3;
   const stripBrick = lb ? 2 * stripSolid * 0.6 : 0;
   if (lb) lean += (2 * stripSolid + 0.15 * stripLen) * 0.075;

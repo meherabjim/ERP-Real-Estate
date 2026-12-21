@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculateEstimate, isLoadBearing, type Inputs } from '../src/estimator/calc';
 import { checkInputs, fieldApplies, farText, parseInputs, type Limits } from '../src/estimator/inputs';
-import { PILE_CHOICES, pilingSwitch } from '../src/estimator/design';
+import { PILE_CHOICES, PILE_RAFT, pilingSwitch, raftSoilShare } from '../src/estimator/design';
 import { roomPlan } from '../src/estimator/room';
 import { loadBearingUsual, USUAL } from '../src/estimator/selfCheck';
 import type { Capacity } from '../src/estimator/strict';
@@ -269,5 +269,23 @@ describe('the self-check ranges are admin defaults (owner, 2026-12-21)', () => {
     expect(loadBearingUsual(d)).toMatchObject({ steel: [0.8, 4.1], cement: [0.3, 0.9], bricks: [8, 40], chips: [0.4, 2.5] });
     expect(USUAL(true, undefined, { ...d, checkSteelPilesMax: 6 }).steel).toEqual([4, 6]);
     expect(loadBearingUsual({ ...d, lbSteelMax: 3.5 }).steel).toEqual([0.8, 3.5]);
+  });
+});
+
+describe('the pile raft soil share is an engineer default (go-live, 2026-12-21)', () => {
+  it('starts at 0.5, and a larger share makes the pile raft cheaper', () => {
+    expect(parseInputs(start).pileRaftSoilShare).toBe(0.5);
+    expect(raftSoilShare(parseInputs(start))).toBe(0.5);
+    expect(raftSoilShare({ pileRaftSoilShare: 0.3 })).toBe(0.3);
+    expect(raftSoilShare({})).toBe(PILE_RAFT.soil);
+    const tower = { buildingType: 'flats', floors: 20, units: 2, unitArea: 1200, plotKatha: 10, groundUse: 'parking', withPiling: 'yes', soilBearing: 150 };
+    const half = run(tower);
+    expect(half.i.pileRaft).toBe(true);
+    const more = run({ ...tower, pileRaftSoilShare: 1 });
+    expect(more.i.pileRaft).toBe(true);
+    // Each pile size needs fewer piles when the soil carries more, so the cheapest raft costs less (the size chosen
+    // may change, so the pile count itself can go either way).
+    expect(more.r.cost.total).toBeLessThan(half.r.cost.total);
+    expect(more.r.cost.piles).toBeLessThan(half.r.cost.piles);
   });
 });

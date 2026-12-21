@@ -9,7 +9,8 @@
 --     - electric points one by one, with a rate a point;
 --     - the self-check's usual ranges a sq ft (owner, 2026-12-21): steel on piles up to 5.6 kg, without piles up to
 --       5 kg, cement up to 0.56 bag; a small load-bearing job steel 0.8 to 4.1 kg, cement 0.3 to 0.9 bag, bricks 8 to
---       40, chips 0.4 to 2.5 cft.
+--       40, chips 0.4 to 2.5 cft;
+--     - the pile raft's soil share (0.5) as an engineer's default.
 --   * New defaults: generator and piling "no"; paint, electrical and water lines empty, which means "by the kind of
 --     building": on for flats of 2 floors or more, off for one room or one floor (inputs.ts modeDefault).
 --   * Saved estimates keep their totals: the old effect of each changed switch is written into them.
@@ -59,6 +60,16 @@ insert into public.estimator_inputs (key, sort, kind, min_value, max_value, choi
   select v.key, s.sort + v.n, v.kind, v.min_value, v.max_value, v.choices, v.optional, v.default_value, null
   from (select sort from public.estimator_inputs where key = 'pileLoadTest') s,
     (values ('loadTestSafetyFactor', 1, 'number', 1.5::numeric, 3::numeric, '{}'::text[], false, '2'::jsonb))
+      as v(key, n, kind, min_value, max_value, choices, optional, default_value)
+on conflict (key) do nothing;
+
+-- After pileSafetyFactor.
+update public.estimator_inputs set sort = sort + 1
+  where sort > (select sort from public.estimator_inputs where key = 'pileSafetyFactor');
+insert into public.estimator_inputs (key, sort, kind, min_value, max_value, choices, optional, default_value, rate_key)
+  select v.key, s.sort + v.n, v.kind, v.min_value, v.max_value, v.choices, v.optional, v.default_value, null
+  from (select sort from public.estimator_inputs where key = 'pileSafetyFactor') s,
+    (values ('pileRaftSoilShare', 1, 'number', 0::numeric, 1::numeric, '{}'::text[], false, '0.5'::jsonb))
       as v(key, n, kind, min_value, max_value, choices, optional, default_value)
 on conflict (key) do nothing;
 
