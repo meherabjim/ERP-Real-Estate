@@ -134,7 +134,7 @@ import { loadWorkContext } from '../src/estimator/workContext';
 import { workOut } from '../src/estimator/workOut';
 const REPORT_A = '../soil-report-data/report-A-ibrahimpur.json';
 describe.skipIf(!existsSync(REPORT_A))('report A, 20 floors: piles with and without a load test', () => {
-  it('a test halves nothing twice; without one nothing fits, the closest is counted and needs review', async () => {
+  it('a test halves nothing twice; with or without one nothing fits, the closest is counted and needs review', async () => {
     const file = JSON.parse(readFileSync(REPORT_A, 'utf8'));
     const id = await db.rpc<string>(admin, 'import_soil_report', { p_project: null, p_doc: { ...file.report, site_name: 'Trial site' }, p_questions: file.questions ?? [] });
     await db.rpc(admin, 'set_soil_untested_share', { p_id: id, p_share: 0.5 });
@@ -150,20 +150,29 @@ describe.skipIf(!existsSync(REPORT_A))('report A, 20 floors: piles with and with
       if (without) expect(pileValueKn(c.capacity, { pileUntestedShare: 0.5, pileLoadTest: true })! / without).toBeCloseTo(2, 9);
     }
     const tested = run(true); const untested = run(false);
-    expect(tested.choice.closest).toBeFalsy();
-    expect(tested.choice.inputs.pileCount).toBe(154);
+    // 2026-12-21 (owner's decision 3): the piles are planned on the report's bearing at footing level (24 kN/m², soft
+    // top soil), not the default 100. Under the pile raft the soil carries 0.5 × 244.7 m² × 24 = 2,937 kN, not 12,237,
+    // so with a test 145 piles for the load and 28 for the earthquake: 173, where 154 fit. It was 154 (just fitting).
+    expect(tested.ground.soilBearing).toBe(24);
+    expect(tested.choice.closest).toBe(true);
+    expect(tested.choice.inputs.pileCount).toBe(173);
+    // On the default bearing (the old bug) the same building came out at the 154 that just fit.
+    const onDefault = planFromReport({ ...forFoundationOf(tested.fitted), soilBearing: 100 }, ctx.plan!)!;
+    expect(onDefault.closest).toBeUndefined();
+    expect(onDefault.patch.pileCount).toBe(154);
     // Without a test: no size fits; the closest pile raft is counted, with the options, never the 398 that cannot fit.
     expect(untested.choice.closest).toBe(true);
     expect(untested.choice.warn?.en).toMatch(/needs the engineer's review. Options: wider or longer piles, a pile load test/);
     expect(untested.choice.inputs.pileRaft).toBe(true);
-    const w = pileWorking(forFoundationOf(untested.fitted), ctx.plan!);
-    expect(w.map((x) => [x.loadTest, x.fits])).toEqual([[false, false], [true, true]]);
-    expect(w[1].piles).toBe(154);
+    expect(untested.choice.inputs.pileCount).toBe(332);
+    const w = pileWorking(forFoundationOf(untested.ground), ctx.plan!);
+    expect(w.map((x) => [x.loadTest, x.fits])).toEqual([[false, false], [true, false]]);
+    expect(w.map((x) => x.piles)).toEqual([332, 173]);
     expect(w[0].share).toBe(0.5);
     expect(w[1].share).toBe(1);
     // For one pile size, half the value needs about twice the piles.
     const one = ctx.plan!.filter((c) => c.pileDia === 0.508 && c.pileLength === 18.3);
-    const f = forFoundationOf(tested.fitted);
+    const f = forFoundationOf(tested.ground);
     const a = planFromReport({ ...f, pileUntestedShare: 0.5, pileLoadTest: true }, one)!;
     const z = planFromReport({ ...f, pileUntestedShare: 0.5, pileLoadTest: false }, one)!;
     const ratio = Number((z.closest?.patch ?? z.patch).pileCount) / Number((a.closest?.patch ?? a.patch).pileCount);

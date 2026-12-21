@@ -62,7 +62,8 @@ describe('piles below the sample soil readings', () => {
     let deep = 0;
     for (const floors of [8, 10, 12, 15, 20, 25]) {
       for (const units of [1, 2]) {
-        const { choice, r } = build({ floors, units, unitArea: 1200, plotKatha: 10 });
+        // Piling on "Automatic" (off by default since the combined round, 2026-12-21).
+        const { choice, r } = build({ floors, units, unitArea: 1200, plotKatha: 10, withPiling: 'auto' });
         const i = choice.inputs;
         if (choice.source !== 'assumedPiles' || !(Number(i.pileLength) > SAMPLE_DEPTH + 0.05)) continue;
         deep += 1;

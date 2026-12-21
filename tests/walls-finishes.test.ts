@@ -51,7 +51,9 @@ describe('doors and windows', () => {
     const solid = calculateEstimate({ ...i, openingArea: 0 }).volumes;
     const all = a.openings; const outer = outerOpeningsFromRooms(i);
     // The wall taken off for the openings: the outer ones at 250 mm, the rest at 127 mm.
-    expect(solid.wall - a.wall).toBeCloseTo(outer * 0.25 + (all - outer) * 0.127, 6);
+    // Combined round (2026-12-21): and the lintels over them, concrete in place of brickwork.
+    expect(a.lintelM3).toBeGreaterThan(0);
+    expect(solid.wall - a.wall).toBeCloseTo(outer * 0.25 + (all - outer) * 0.127 + a.lintelM3, 6);
     expect(a.removed.openings).toBeCloseTo(outer * 0.25 + (all - outer) * 0.127, 6);
   });
 });

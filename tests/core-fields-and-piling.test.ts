@@ -45,7 +45,8 @@ describe('the database has the new inputs with the defaults that change nothing'
     expect(base.coreWallMm).toBeNull();
     expect(base.coreLiftWalls).toBe('yes');
     expect(base.coreStairWalls).toBe('auto');
-    expect(base.withPiling).toBe('auto');
+    // Combined round (owner, 2026-12-21): piling is off by default.
+    expect(base.withPiling).toBe('no');
     for (const key of ['coreWallMm', 'coreLiftWalls', 'coreStairWalls', 'withPiling']) expect(FIELDS.find((f) => f.key === key)?.source).toBe('engineer');
   });
 });
@@ -64,7 +65,8 @@ describe('piles longer than the sample readings', () => {
   });
 
   it('a 30-floor tower on assumed piles gets the note when its piles go past 27.4 m', () => {
-    const { choice } = build({ floors: 30, units: 4, unitArea: 1500, plotKatha: 20 });
+    // Piling on "Automatic" (off by default since the combined round, 2026-12-21).
+    const { choice } = build({ floors: 30, units: 4, unitArea: 1500, plotKatha: 20, withPiling: 'auto' });
     expect(choice.source).toBe('assumedPiles');
     const long = Number(choice.inputs.pileLength) > SAMPLE_DEPTH + 0.05;
     expect(deepPileNote(choice.inputs) !== null).toBe(long);
@@ -131,27 +133,27 @@ describe('the piling switch', () => {
     expect(on.r.quantities.foundation.pile).toBeTruthy();
   });
 
-  // Owner, 21 Dec 2026 (full round, item 1): "No" never leaves the foundation out. Piles a building needs stay counted
-  // and the switch is locked with the reason; this case used to drop the foundation and give an incomplete total.
-  it('without a soil report: piles a building needs stay counted when the switch is "No", locked with the reason', () => {
+  // Owner, 21 Dec 2026 (full round, item 1): "No" never leaves the foundation out. Replaced the same day by the combined
+  // round's rule (owner's answer "Raft, flagged"): without a soil report the switch is never forced; with piling off a
+  // building that needs piles gets a raft on the assumed soil, flagged for a soil test, with no pile cost.
+  it('without a soil report: piling off counts a flagged raft, never nothing, and the switch is not locked', () => {
     const b = { floors: 6, units: 2, unitArea: 1200, plotKatha: 5 };
-    const on = build(b);
+    const on = build({ ...b, withPiling: 'auto' });
     expect(on.choice.source).toBe('assumedPiles');
     expect(on.choice.needed).toBeTruthy();
-    expect(pilingSwitch(on.fitted, on.choice.source, on.choice.needed ?? null).locked!.en).toContain('piles are needed');
+    expect(pilingSwitch(on.fitted, on.choice.source, on.choice.needed ?? null).locked).toBeNull();
     const off = build({ ...b, withPiling: 'no' });
-    expect(off.choice.source).toBe('assumedPiles');
-    expect(sourceOf(off.choice.inputs, off.r)).toBe('assumedPiles');
-    expect(off.choice.warn!.en).toContain('cannot be off');
-    // SPT is the test's name in the assumed-piles warning joined after it.
-    expect(off.choice.warn!.bn.replace(/SPT/g, '')).not.toMatch(/[A-Za-z]/);
+    expect(off.choice.kind).not.toBe('pile');
+    expect(off.choice.source).not.toBe('none');
+    expect(off.r.quantities.foundation.pile).toBeFalsy();
+    expect(off.r.cost.piles).toBe(0);
+    expect(off.choice.warn!.en).toMatch(/soil test/i);
+    expect(off.choice.warn!.bn).not.toMatch(/[A-Za-z]/);
+    expect(costName(off.r, 'en', sourceOf(off.choice.inputs, off.r))).not.toContain('Incomplete');
     expect(noFoundationNote().en).toContain('no foundation could be counted');
-    expect(costName(off.r, 'en', 'assumedPiles')).not.toContain('Incomplete');
-    expect(off.r.cost.total).toBe(on.r.cost.total);
-    expect(off.r.quantities.foundation.pile).toBeTruthy();
-    // Footings do not need piles, so the switch changes nothing there.
+    // Footings do not need piles, so the switch changes nothing there but the soil-test note from 3 floors.
     const low = { floors: 3, units: 2, unitArea: 1000, plotKatha: 4 };
-    expect(build({ ...low, withPiling: 'no' }).r.cost.total).toBe(build(low).r.cost.total);
+    expect(build({ ...low, withPiling: 'no' }).r.cost.total).toBe(build({ ...low, withPiling: 'auto' }).r.cost.total);
   });
 
   it('with a soil report that needs piles: always on and locked, with the reason', () => {

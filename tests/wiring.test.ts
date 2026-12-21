@@ -14,13 +14,15 @@ const field = (k: string) => FIELDS.find((f) => f.key === k)!;
 const defaults = (): Inputs => Object.fromEntries(FIELDS.map((f) => [f.key, f.value]));
 
 describe('wiring at an average rate', () => {
-  it('is off by default, here and in the database', async () => {
-    expect(field('withElectrical').value).toBe(false);
+  // Combined round (owner, 2026-12-21): empty by default, which means by the kind of job: off for rooms and 1 floor,
+  // on for flats of 2 floors or more (inputs.ts modeDefault).
+  it('is empty (by the kind of job) by default, here and in the database', async () => {
+    expect(field('withElectrical').value).toBeNull();
     expect(field('rateElectrical').value).toBe(150);
     const pg = await openDatabase();
     await setUpDatabase(pg, sqlFiles, false);
     const row = (await pg.query<{ default_value: unknown }>(`select default_value from public.estimator_inputs where key = 'withElectrical'`)).rows[0];
-    expect(row.default_value).toBe(false);
+    expect(row.default_value).toBeNull();
     await pg.close();
   }, 60000);
 

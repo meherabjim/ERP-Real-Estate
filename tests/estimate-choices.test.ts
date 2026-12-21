@@ -12,7 +12,7 @@ import { pileValueKn } from '../src/estimator/strict';
 import { FIELDS } from '../src/estimator/fields';
 import { footingDetail, footingSize } from '../src/estimator/piling';
 import { costName, notIncluded, NO_FOUNDATION } from '../src/estimator/tables';
-import { OLD_SCOPE, sqlFiles, step4Saved } from './helpers';
+import { COMBINED_SAVED, OLD_SCOPE, sqlFiles, step4Saved } from './helpers';
 
 let base: Inputs;
 beforeAll(() => {
@@ -28,7 +28,10 @@ const rows = (i: Inputs) => calculateEstimate(i).cost.works.rows.map((r) => r.id
 
 describe('what to include', () => {
   it('starts a new estimate with electrical, water, finishes and the boundary wall left out', () => {
-    for (const k of ['withElectrical', 'withWater', 'withFinishes', 'withBoundary']) expect(FIELDS.find((f) => f.key === k)!.value, k).toBe(false);
+    for (const k of ['withFinishes', 'withBoundary']) expect(FIELDS.find((f) => f.key === k)!.value, k).toBe(false);
+    // Combined round (owner, 2026-12-21): electrical, water and paint are empty, which means by the kind of job (on
+    // for flats of 2 floors or more, off for rooms and 1 floor; inputs.ts modeDefault).
+    for (const k of ['withElectrical', 'withWater', 'withPaint']) expect(FIELDS.find((f) => f.key === k)!.value, k).toBeNull();
     expect(FIELDS.find((f) => f.key === 'pileWithoutTest')!.value).toBe(false);
   });
 
@@ -49,13 +52,16 @@ describe('what to include', () => {
     const six = { ...base, floors: 6, units: 2, pileCount: 0, capConcrete: 0, plotKatha: 5 };
     const all = calculateEstimate(six);
     // Tiles are their own tick since step 5, no longer under the finishes, so they are turned off on their own.
-    const none = calculateEstimate({ ...six, withLift: 'no', withGenerator: 'no', withElectrical: false, withWater: false, withFinishes: false, withTiles: false, withBoundary: false, withSubstation: 'no', withFire: 'no' });
+    const none = calculateEstimate({ ...six, withLift: 'no', withGenerator: 'no', withElectrical: false, withWater: false, withFinishes: false, withTiles: false, withBoundary: false, withSubstation: 'no', withFire: 'no',
+      // Combined round (2026-12-21): paint, doors, the tanks and the DPC have their own switches.
+      withPaint: false, withDoors: false, withWaterTank: false, withSeptic: false, withDpc: false });
     expect(none.cost.works.rows.map((r) => r.id).sort()).toEqual(['carting', 'earthwork', 'filling', 'roof', 'shuttering']);
     expect(none.volumes.concrete.liftWall).toBe(0);
     expect(none.quantities.total.tiles).toBe(0);
     expect(none.cost.total).toBeLessThan(all.cost.total * 0.8);
     const text = notIncluded(none, 'en');
-    for (const x of ['lift', 'generator', 'electrical work', 'water and sanitary work', 'finishes', 'boundary wall', 'substation', 'fire system']) expect(text).toContain(x);
+    // Combined round (2026-12-21): the water lines, the tanks, paint and doors are listed on their own.
+    for (const x of ['lift', 'generator', 'electrical work', 'water and sanitary lines', 'water tanks', 'septic tank', 'paint', 'doors and windows', 'boundary wall', 'substation', 'fire system']) expect(text).toContain(x);
     expect(notIncluded(all, 'en')).not.toContain('Electrical work');
   });
 
@@ -69,7 +75,8 @@ describe('what to include', () => {
 
   it('opens older estimates, which have no switches, with everything in once migration 5200 has written them in', () => {
     const old: Inputs = { ...base, floors: 6, pileCount: 0, capConcrete: 0 };
-    for (const k of ['withLift', 'withGenerator', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', ...Object.keys(OLD_SCOPE)]) delete old[k];
+    // The combined round's switches (COMBINED_SAVED, migration 6600) are kept: this check is about migration 5200.
+    for (const k of ['withLift', 'withGenerator', 'withElectrical', 'withWater', 'withFinishes', 'withBoundary', ...Object.keys(OLD_SCOPE).filter((k) => !(k in COMBINED_SAVED))]) delete old[k];
     // Since step 4 a missing switch is off, so without the migration such an estimate is the structure only.
     expect(calculateEstimate(old).cost.total).toBeLessThan(calculateEstimate({ ...base, floors: 6, pileCount: 0, capConcrete: 0 }).cost.total);
     // Their lift follows the old rule (from 6 floors), as "auto".
@@ -253,7 +260,8 @@ describe('the parts of the finishes', () => {
     expect(calculateEstimate({ ...i, withTiles: false }).quantities.total.tiles).toBe(0);
     expect(calculateEstimate({ ...i, withTiles: false }).cost.works.rows.map((r) => r.id)).toContain('paint');
     expect(notIncluded(calculateEstimate({ ...i, withTiles: false }), 'en').toLowerCase()).toContain('tiles');
-    // With the finishes off, the parts do not matter.
-    expect(calculateEstimate({ ...i, withFinishes: false, withPaint: true }).cost.total).toBe(calculateEstimate({ ...i, withFinishes: false, withPaint: false }).cost.total);
+    // Combined round (owner, 2026-12-21): each item has its own switch; the old finishes switch no longer hides paint.
+    expect(ids({ ...i, withFinishes: false, withPaint: true })).toContain('paint');
+    expect(calculateEstimate({ ...i, withFinishes: false, withPaint: true }).cost.total).toBeGreaterThan(calculateEstimate({ ...i, withFinishes: false, withPaint: false }).cost.total);
   });
 });

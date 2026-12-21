@@ -41,7 +41,8 @@ describe('a missing switch is off', () => {
   });
 
   it('a structure-only estimate says so; one extra work removes the line', () => {
-    const i = defaults();
+    // Combined round (owner, 2026-12-21): doors and windows are on by default, so a structure-only estimate turns them off.
+    const i = { ...defaults(), withDoors: false };
     expect(scopeText(i, 'en')).toMatch(/^Scope: structure only/);
     expect(scopeText(i, 'bn')).toMatch(/^পরিধি: শুধু কাঠামো/);
     expect(scopeText({ ...i, withElectrical: true }, 'en')).toBeNull();

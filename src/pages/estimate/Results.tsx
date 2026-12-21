@@ -1,10 +1,11 @@
 /** The estimate's result on the screen: total, part costs and the tables. */
 import { Box, Building, Calculator, CalendarClock, ChartPie, House, Layers, Package, Paintbrush, Ruler, ShieldCheck, Wallet, type LucideIcon } from 'lucide-react';
 import { useApp } from '../../context/App';
-import { scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, type PartOptions, type Result, type ScheduleWarning } from '../../estimator/calc';
+import { DRY_MORTAR, scheduleWarnings, workingToCalendarDays, type CostPart, type Inputs, type PartOptions, type Result, type ScheduleWarning } from '../../estimator/calc';
 import { noFoundationNote, sourceOf } from '../../estimator/design';
 import { PartCost, PartPicker } from '../../components/CostPart';
 import { unitName, type Text } from '../../estimator/fields';
+import { roomsText } from '../../estimator/room';
 import { boughtAmount, buildingOnlyPerSqft, costName, elementIds, flatShare, flatShareText, ELEMENTS, interiorText, localAmount, localRate, materialIds, MATERIALS, notIncluded, scheduleText, scopeText, TASKS, wholeCost, wholeMoney } from '../../estimator/tables';
 import { BarDesignTables } from '../../components/BarDesign';
 import { OtherWorksTable } from '../../components/OtherWorks';
@@ -35,14 +36,19 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
   // The figures a client looks for first.
   const share = flatShare(inputs);
   const months = Math.max(1, Math.round(workingToCalendarDays(r.labour.elapsedDays) / 30));
+  const weeks = Math.max(1, Math.round(workingToCalendarDays(r.labour.elapsedDays) / 7));
   const tiles: { icon: LucideIcon; name: string; value: string }[] = [
     { icon: Ruler, name: tr('প্রতি বর্গফুটে', 'Per sq ft'), value: wholeMoney(cost.perSqft) },
     { icon: Layers, name: tr('মোট আয়তন', 'Built-up area'), value: tr(`${formatNumber(r.volumes.area.sqft)} বর্গফুট`, `${formatNumber(r.volumes.area.sqft)} sq ft`) },
-    share
-      ? { icon: House, name: inputs.buildingType === 'room' ? tr(`প্রতি রুম (${formatNumber(share.flats)}টি)`, share.flats === 1 ? 'Per room (1 room)' : `Per room (${formatNumber(share.flats)} rooms)`)
-        : tr(`প্রতি ফ্ল্যাট (${formatNumber(share.flats)}টি)`, share.flats === 1 ? 'Per flat (1 flat)' : `Per flat (${formatNumber(share.flats)} flats)`), value: wholeMoney(share.perFlat) }
+    roomsText(inputs)
+      ? { icon: House, name: tr('ঘর', 'Rooms'), value: roomsText(inputs)![lang] }
+      : share
+      ? { icon: House, name: tr(`প্রতি ফ্ল্যাট (${formatNumber(share.flats)}টি)`, share.flats === 1 ? 'Per flat (1 flat)' : `Per flat (${formatNumber(share.flats)} flats)`), value: wholeMoney(share.perFlat) }
       : { icon: House, name: tr('তলা', 'Floors'), value: formatNumber(inputs.floors) },
-    { icon: CalendarClock, name: tr('নির্মাণের সময়', 'Time to build'), value: tr(`প্রায় ${formatNumber(months)} মাস`, `about ${formatNumber(months)} months`) },
+    // Under two months the time is in weeks (a small room takes about 4 to 6 weeks, combined round).
+    { icon: CalendarClock, name: tr('নির্মাণের সময়', 'Time to build'), value: weeks < 9
+      ? tr(`প্রায় ${formatNumber(weeks)} সপ্তাহ`, `about ${formatNumber(weeks)} ${weeks === 1 ? 'week' : 'weeks'}`)
+      : tr(`প্রায় ${formatNumber(months)} মাস`, `about ${formatNumber(months)} months`) },
   ];
   const warning = (w: ScheduleWarning) => {
     if (w.code === 'outputTooHigh') {
@@ -121,7 +127,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
             <tr><td>{tr('মোট মালামাল', 'Total materials')}</td><td className="num">{wholeMoney(cost.materials)}</td></tr>
             <tr><td>{tr('শ্রমিক ও অন্যান্য', 'Labour and other')} ({inputs.labourPct}%)</td><td className="num">{wholeMoney(cost.labour)}</td></tr>
             {cost.labourNotRepeated > 0 && <tr><td colSpan={2} className="whitespace-normal! text-muted">{tr(`পাইলিংয়ের দরে মজুরি আছে, তাই পাইলের মালামালের ওপর ${wholeMoney(cost.labourNotRepeated)} শ্রমিক খরচ আবার যোগ হয়নি।`, `The piling rate includes labour, so ${wholeMoney(cost.labourNotRepeated)} of labour on pile materials is not added again.`)}</td></tr>}
-            <tr><td>{tr('পাইলিং কাজ', 'Piling work')}</td><td className="num">{cost.pileRateMissing ? <span className="text-warn">{tr('দর নেই', 'No rate')}</span> : wholeMoney(cost.pilingWork)}</td></tr>
+            {(cost.pilingWork > 0 || cost.pileRateMissing) && <tr><td>{tr('পাইলিং কাজ', 'Piling work')}</td><td className="num">{cost.pileRateMissing ? <span className="text-warn">{tr('দর নেই', 'No rate')}</span> : wholeMoney(cost.pilingWork)}</td></tr>}
             <tr><td>{tr('অন্যান্য কাজ ও ফিনিশিং', 'Other work and finishes')}</td><td className="num">{wholeMoney(cost.works.total)}</td></tr>
           </tbody>
           <tfoot><tr><td>{costName(r, lang, source)}</td><td className="num">{wholeMoney(cost.total)}</td></tr></tfoot>
@@ -159,6 +165,7 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
             <tr><td>{tr('লিন কংক্রিট', 'Lean concrete')}</td><td className="num">{formatNumber(r.quantities.lean)} {m3}</td></tr>
             <tr><td>{tr('দেয়াল', 'Walls')}</td><td className="num">{formatNumber(r.volumes.wall + r.volumes.parapet)} {m3}</td></tr>
             <tr><td>{tr('গাঁথনির মসলা (ভেজা)', 'Mortar (wet)')}</td><td className="num">{formatNumber(r.volumes.mortar)} {m3}</td></tr>
+            <tr><td>{tr('গাঁথনির মসলা (শুকনো, মেশানোর আগে)', 'Mortar (dry, before mixing)')}</td><td className="num">{formatNumber(r.volumes.mortar * DRY_MORTAR)} {m3}</td></tr>
             <tr><td>{tr('প্লাস্টার (দেয়াল ও সিলিং)', 'Plaster (walls and ceilings)')}</td><td className="num">{formatNumber(r.volumes.plasterArea + r.volumes.ceilingArea)} {unitName('m²', lang)}</td></tr>
           </tbody>
         </table>
@@ -169,9 +176,9 @@ export function Results({ result: r, inputs, pilesConfirmed, onPercents, part, b
           <table className="table">
             <thead><tr><th>{tr('কাজ', 'Task')}</th><th className="num">{tr('দিন', 'Days')}</th><th className="num">{tr('জনবল', 'Crew')}</th><th className="num">{tr('জন-দিন', 'Person-days')}</th></tr></thead>
             <tbody>
-              {r.labour.rows.map((x) => <tr key={x.task}><td>{TASKS[x.task][lang]}</td><td className="num">{x.days}</td><td className="num">{x.crew}</td><td className="num">{formatNumber(x.personDays)}</td></tr>)}
+              {r.labour.rows.filter((x) => x.days > 0).map((x) => <tr key={x.task}><td>{TASKS[x.task][lang]}</td><td className="num">{x.days}</td><td className="num">{x.crew || '—'}</td><td className="num">{formatNumber(x.personDays)}</td></tr>)}
             </tbody>
-            <tfoot><tr><td>{tr('মোট কাজের দিন', 'Total days of work')}</td><td className="num">{r.labour.totalDays}</td><td /><td className="num">{formatNumber(r.labour.totalPersonDays)}</td></tr></tfoot>
+            <tfoot><tr><td>{tr('মোট কাজের দিন', 'Total days of work')}</td><td className="num">{r.labour.totalDays}</td><td /><td className="num">{formatNumber(r.labour.totalPersonDays)}</td></tr>{r.labour.elapsedDays !== r.labour.totalDays && <tr><td>{tr('শুরু থেকে শেষ (কাজ একসাথে চলায়)', 'Start to finish (tasks overlap)')}</td><td className="num">{r.labour.elapsedDays}</td><td /><td /></tr>}</tfoot>
           </table>
         </TableScroll>
         <p className="mt-2 text-xs text-muted">

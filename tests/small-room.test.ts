@@ -55,15 +55,16 @@ describe('one room', () => {
     expect(r.quantities.foundation.pile).toBeFalsy();
     // The walls are the room's four sides, 250 mm thick; the strip footing runs under them.
     // The outside of the room (changed after step 9: the 100 sq ft typed is the inside, the walls go round it).
-    const outside = (Math.sqrt(100 * 0.09290304) + 2 * 0.25) ** 2;
-    const side = Math.sqrt(outside * 1.3) + outside / Math.sqrt(outside * 1.3);
-    expect(r.volumes.wallLength).toBeCloseTo(Math.round(2 * side * 10) / 10, 9);
+    // Combined round (2026-12-21, phase 3 item 1): the walls on their centre line, 10 ft × 10 ft inside with 250 mm
+    // walls: 4 × (3.048 + 0.25) = 13.192 m.
+    expect(r.volumes.wallLength).toBeCloseTo(4 * (10 * 0.3048 + 0.25), 9);
     expect(r.volumes.strip!.length).toBe(r.volumes.wallLength);
-    // (The wall length is rounded to 0.1 m from the perimeter, so the strip matches to the millimetre.)
     expect(r.volumes.strip!.brick).toBeCloseTo(STRIP.widthPerThickness * r.volumes.wallLength * 0.25 * STRIP.brickHeight, 3);
     // One band on the walls: 250 mm wide, 150 mm deep, with its steel.
-    expect(k.band).toBeCloseTo(r.volumes.wallLength * 0.25 * STRIP.band, 3);
-    expect(r.quantities.frame.bandKg).toBeCloseTo(r.volumes.wallLength * STRIP.bandKgPerM, 9);
+    // Combined round (2026-12-21): the lintels over the door and windows are part of the same RCC.
+    expect(r.volumes.lintelLength).toBeGreaterThan(0);
+    expect(k.band).toBeCloseTo(r.volumes.wallLength * 0.25 * STRIP.band + r.volumes.lintelM3, 3);
+    expect(r.quantities.frame.bandKg).toBeCloseTo((r.volumes.wallLength + r.volumes.lintelLength) * STRIP.bandKgPerM, 9);
   });
 
   it('costs about ৳2.3 lakh (±15%) with an RCC roof, waterproofing, a door and a window, and no wiring (plan 14.5)', () => {

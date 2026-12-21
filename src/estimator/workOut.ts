@@ -41,9 +41,6 @@ export function workOut(given: Inputs, c: WorkContext) {
   // from those would not give the same foundation or total again (20 Dec 2026, tests/save-reopen.test.ts).
   const entered = useDesign ? saved : { ...saved, ...Object.fromEntries(AUTO_KEYS.map((k) => [k, c.start[k]])) };
   const fitted = fitSpace(entered, useDesign);
-  // The best piles from the soil report for the foundation's floors, in case piles are chosen. Without a report (or
-  // with one that has no pile values) chooseFoundation uses piles on the assumed soil friction instead.
-  const pilePlan = useDesign || !c.report || !c.plan ? null : planFromReport(forFoundation(fitted), c.plan);
   // The report's SPT readings near footing level: the bearing capacity for footings, and soft ground that needs piles.
   const clayFactor = Number(entered.clayBearingFactor) || 6;
   const shallow = c.doc ? shallowSoil(c.doc.boreholes, clayFactor) : null;
@@ -60,10 +57,15 @@ export function workOut(given: Inputs, c: WorkContext) {
   const ownBearing = !same(entered.soilBearing, c.start.soilBearing) && !(c.doc && fromReport.some((b) => b != null && same(b, entered.soilBearing)));
   const deeper = ownBearing ? [] : depths;
   const ground = shallow && !ownBearing ? { ...fitted, soilBearing: tested?.bearing ?? shallow.bearing } : fitted;
+  // The best piles from the soil report for the foundation's floors, in case piles are chosen. Without a report (or
+  // with one that has no pile values) chooseFoundation uses piles on the assumed soil friction instead. Worked out on
+  // the report's bearing (`ground`): under a pile raft the soil carries part of the load by it. It was the default
+  // bearing before 2026-12-21, so report A's soft top soil (24 kN/m²) was counted as 100 and too few piles came out.
+  const pilePlan = useDesign || !c.report || !c.plan ? null : planFromReport(forFoundation(ground), c.plan);
   const choice = chooseFoundation(ground, { plan: pilePlan, soil: shallow, report: c.report, design: useDesign, strip: stripSoil, deeper });
   // Where the bearing capacity in use came from (2026-12-21, saved with the totals).
   const bearingSource: BearingSource = ownBearing ? 'user' : shallow ? 'report' : 'default';
-  return { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, bearingSource, choice };
+  return { foundationFloors, useDesign, fitted, ground, shallow, tested, ownBearing, bearingSource, choice };
 }
 
 /** The result kept with a saved estimate, to show on reopening when the rules or rates have changed the total. */

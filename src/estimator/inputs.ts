@@ -4,7 +4,7 @@ import { groundUse, isSimple, type Inputs } from './calc';
 import { FIELDS, FLAT_ONLY, NOT_ROOM, NOT_SIMPLE, ROOM_ONLY, SHOP_ONLY, SIMPLE_ONLY, TIN_ONLY, type InputField, type Text } from './fields';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
 import { fitRooms, notPossibleText } from './space';
-import { roomCount, roomPlan } from './room';
+import { jobSqft, roomCount, roomPlan } from './room';
 
 export interface DefaultRow {
   key: string;
@@ -118,7 +118,8 @@ export function checkInputs(inputs: Inputs, limits: Limits): Record<string, Text
   }
   if (!errors.units && !errors.unitArea && !errors.plotKatha) {
     const misfit = plotMisfitText(inputs);
-    if (misfit) errors.units = { bn: misfit[0], en: misfit[1] };
+    // In room mode the number of flats is not shown: the land is what is too small (combined round, 2026-12-21).
+    if (misfit) errors[roomPlan(inputs) ? 'plotKatha' : 'units'] = { bn: misfit[0], en: misfit[1] };
   }
   // Fewer flats on the ground floor are larger; more are smaller, and their rooms must fit too.
   if (rooms.every((k) => !errors[k]) && !errors.groundUnits && !errors.units && !errors.floors) {
@@ -166,6 +167,19 @@ export function landText(i: Inputs): [string, string] | null {
  */
 export function plotMisfitText(i: Inputs): [string, string] | null {
   const plot = landSqft(i);
+  // Rooms and shops (combined round, 2026-12-21): their own size, from the width and length when typed, never the
+  // stored flat size; the built area with the walls is what must fit.
+  const room = roomPlan(i);
+  if (room) {
+    if (plot === null || room.builtSqft <= plot + 1e-9) return null;
+    const land = landText(i)!;
+    const built = Math.round(room.builtSqft).toLocaleString('en-IN');
+    const need = Math.ceil((room.builtSqft / SQFT_PER_KATHA) * 10 - 1e-9) / 10;
+    return [
+      `এই জমিতে এটি সম্ভব নয়: দেয়ালসহ ${built} বর্গফুট, কিন্তু পুরো জমিই ${land[0]}। কমপক্ষে ${need} কাঠা জমি লাগবে।`,
+      `This is not possible on this land: ${built} sq ft with the walls, but the whole land is ${land[1]}. It needs at least ${need} katha of land.`,
+    ];
+  }
   if (plot === null || !(i.unitArea > 0) || !(i.units > 0)) return null;
   const floor = i.units * i.unitArea;
   if (floor <= plot + 1e-9) return null;
@@ -210,9 +224,10 @@ export function farTotalText(i: Inputs): [string, string] | null {
 export function farText(i: Inputs): { far: number; high: boolean; floors: number; text: [string, string] } | null {
   const plot = landSqft(i);
   const limit = farLimit(i);
-  if (plot === null || !(i.unitArea > 0) || !(i.units > 0) || !(i.floors > 0)) return null;
+  // Rooms and shops count their own inside area, never the stored flat size (combined round, 2026-12-21).
+  const floorArea = jobSqft(i);
+  if (plot === null || !(floorArea > 0) || !(i.floors > 0)) return null;
   const counted = i.floors - (groundUse(i) === 'parking' ? 1 : 0);
-  const floorArea = i.units * i.unitArea;
   const far = Math.round(((counted * floorArea) / plot) * 100) / 100;
   if (far <= limit + 1e-9) return { far, high: false, floors: counted, text: ['', ''] };
   const most = Math.max(1, Math.floor((limit * plot) / floorArea + 1e-9));

@@ -447,6 +447,14 @@ export const SECTIONS: Section[] = [
       f('overlapPct', 35, 0, 80, '%', 'contractor', ['পরপর দুই কাজ কতটা একসাথে চলবে', 'Overlap between one task and the next'],
         ['0 মানে একটির পর একটি। যেমন নিচের তলায় প্লাস্টার শুরু হলে ওপরের তলায় গাঁথনি চলতে পারে। পাইলিং শেষ না হলে অন্য কাজ শুরু ধরা হয় না।',
           '0 means one after another. For example, plastering can start on lower floors while brickwork continues above. Nothing overlaps with piling.'], { noConfirm: true }),
+      // A small load-bearing job's schedule (combined round, phase 3 item 12): digging and backfill, and the curing
+      // before the props come off, each in the time line.
+      f('crewEarth', 6, 1, 100, 'people', 'contractor', ['মাটি কাটা ও ভরাট: শ্রমিক', 'Excavation and backfill: crew size'],
+        ['ছোট ভারবাহী কাজে ফুটিংয়ের নালা কাটা ও পরে মাটি ভরাট করার দল।', 'The team that digs the footing trench and fills it back, on a small load-bearing job.'], { noConfirm: true }),
+      f('outEarth', 8, 0.5, 500, 'm³/day', 'contractor', ['মাটি কাটা ও ভরাট: দৈনিক কাজ', 'Excavation and backfill: crew output per day'],
+        ['দলটি দিনে কত ঘনমিটার কেটে ও ভরাট করে।', 'How many m³ the team digs and fills back in a day.'], { noConfirm: true }),
+      f('curingDays', 14, 0, 60, 'days', 'engineer', ['ছাদ ঢালাইয়ের পরে কিউরিং (ঠেকা খোলার আগে)', 'Curing after casting the roof (before the props come off)'],
+        ['ছাদ ঢালাইয়ের পরে এত দিন ঠেকা থাকে ও পানি দেওয়া হয়; তারপর নিচে প্লাস্টার। প্রকৌশলীর সাথে মিলিয়ে নিন।', 'For these days after the roof is cast the props stay and it is kept wet; then the ceiling is plastered. Check with the engineer.'], { noConfirm: true }),
     ]),
   },
   {
@@ -587,6 +595,43 @@ SECTIONS.push({
 });
 
 /**
+ * The usual ranges the self-check marks a figure against (selfCheck.ts USUAL and LOAD_BEARING_USUAL), per sq ft of
+ * floor. Defaults the admin sets (owner, 2026-12-21: steel on piles up to 5.6 kg, a small load-bearing job up to 4.1 kg,
+ * cement up to 0.56 bag; the load-bearing ranges as given) [VERIFY with a quantity surveyor].
+ */
+const RANGE = (key: string, value: number, max: number, label: [string, string], why: [string, string]) =>
+  f(key, value, 0, max, '', 'admin', label, why, { noConfirm: true });
+const PER = ['প্রতি বর্গফুট মেঝেতে', 'per sq ft of floor'];
+SECTIONS.push({
+  id: 'checks', name: { bn: 'যাচাইয়ের সাধারণ সীমা', en: 'Usual ranges for the self-check' },
+  note: { bn: 'হিসাবের পরে প্রতি বর্গফুটে রড, সিমেন্ট, ইট ও খোয়া এই সীমার সাথে মিলিয়ে দেখানো হয়। সীমার বাইরে গেলে সতর্কতা দেখায়, হিসাব বদলায় না।', en: 'After the estimate, the steel, cement, bricks and chips per sq ft are compared with these ranges. Outside a range a warning shows; the estimate itself does not change.' },
+  fields: [
+    RANGE('checkSteelPilesMax', 5.6, 20, [`পাইলের ভবনে রডের ওপরের সীমা (কেজি, ${PER[0]})`, `Highest usual steel on piles (kg ${PER[1]})`],
+      ['পাইলের ওপর কলাম-বিমের ভবনে এর বেশি রড হলে "বেশি" দেখায়।', 'A frame building on piles above this shows as high.']),
+    RANGE('checkSteelMax', 5, 20, [`পাইল ছাড়া ভবনে রডের ওপরের সীমা (কেজি, ${PER[0]})`, `Highest usual steel without piles (kg ${PER[1]})`],
+      ['পাইল ছাড়া কলাম-বিমের ভবনে এর বেশি রড হলে "বেশি" দেখায়।', 'A frame building without piles above this shows as high.']),
+    RANGE('checkCementMax', 0.56, 5, [`সিমেন্টের ওপরের সীমা (ব্যাগ, ${PER[0]})`, `Highest usual cement (bags ${PER[1]})`],
+      ['কলাম-বিমের ভবনে এর বেশি সিমেন্ট হলে "বেশি" দেখায়।', 'A frame building above this shows as high.']),
+    RANGE('lbSteelMin', 0.8, 20, [`ছোট ইটের দেয়ালের কাজে রডের নিচের সীমা (কেজি, ${PER[0]})`, `Small load-bearing job: lowest usual steel (kg ${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+    RANGE('lbSteelMax', 4.1, 20, [`ছোট ইটের দেয়ালের কাজে রডের ওপরের সীমা (কেজি, ${PER[0]})`, `Small load-bearing job: highest usual steel (kg ${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+    RANGE('lbCementMin', 0.3, 5, [`ছোট ইটের দেয়ালের কাজে সিমেন্টের নিচের সীমা (ব্যাগ, ${PER[0]})`, `Small load-bearing job: lowest usual cement (bags ${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+    RANGE('lbCementMax', 0.9, 5, [`ছোট ইটের দেয়ালের কাজে সিমেন্টের ওপরের সীমা (ব্যাগ, ${PER[0]})`, `Small load-bearing job: highest usual cement (bags ${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+    RANGE('lbBricksMin', 8, 200, [`ছোট ইটের দেয়ালের কাজে ইটের নিচের সীমা (টি, ${PER[0]})`, `Small load-bearing job: lowest usual bricks (${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+    RANGE('lbBricksMax', 40, 200, [`ছোট ইটের দেয়ালের কাজে ইটের ওপরের সীমা (টি, ${PER[0]})`, `Small load-bearing job: highest usual bricks (${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+    RANGE('lbChipsMin', 0.4, 20, [`ছোট ইটের দেয়ালের কাজে খোয়া বা পাথরের নিচের সীমা (ঘনফুট, ${PER[0]})`, `Small load-bearing job: lowest usual chips (cft ${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+    RANGE('lbChipsMax', 2.5, 20, [`ছোট ইটের দেয়ালের কাজে খোয়া বা পাথরের ওপরের সীমা (ঘনফুট, ${PER[0]})`, `Small load-bearing job: highest usual chips (cft ${PER[1]})`],
+      ['ঘর, দোকান বা ছোট এক তলা, ইটের দেয়ালের ওপর।', 'A room, shops or a small single floor on brick walls.']),
+  ],
+});
+
+/**
  * The price of each item that can be switched on or off, shown right under its switch so it is easy to find and
  * change. Each starts with an example price.
  */
@@ -618,7 +663,7 @@ const UNITS_BN: Record<string, string> = {
   'bags/m²': 'ব্যাগ/বর্গমিটার', 'kg/m³': 'কেজি/ঘনমিটার', 'pcs/m³': 'টি/ঘনমিটার', 'm³/m³': 'ঘনমিটার/ঘনমিটার',
   'm³/m²': 'ঘনমিটার/বর্গমিটার', '৳/bag': '৳/ব্যাগ', '৳/kg': '৳/কেজি', '৳/pc': '৳/টি', '৳/m': '৳/মিটার',
   '৳/m³': '৳/ঘনমিটার', '৳/m²': '৳/বর্গমিটার', bags: 'ব্যাগ', kg: 'কেজি', pcs: 'টি',
-  lump: 'থোক', '৳/room': '৳/কক্ষ', '৳/sq ft': '৳/বর্গফুট', '৳/person': '৳/জন', rooms: 'কক্ষ', cft: 'ঘনফুট', sft: 'বর্গফুট', ton: 'টন',
+  lump: 'থোক', '৳/room': '৳/কক্ষ', '৳/sq ft': '৳/বর্গফুট', '৳/person': '৳/জন', rooms: 'কক্ষ', cft: 'ঘনফুট', sft: 'বর্গফুট', ton: 'টন', days: 'দিন',
 };
 export const unitName = (unit: string, lang: 'bn' | 'en') => (lang === 'bn' ? UNITS_BN[unit] ?? unit : unit);
 

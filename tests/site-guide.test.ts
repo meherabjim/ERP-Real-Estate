@@ -85,7 +85,8 @@ describe('the guide for the site', () => {
   });
 
   it('says the total is incomplete when no foundation could be counted', () => {
-    const i = bare(10);
+    // Piling on "Automatic" (off by default since the combined round, 2026-12-21).
+    const i: Inputs = { ...bare(10), withPiling: 'auto' };
     expect([i.pileCount, i.capConcrete, i.footingLoad]).toEqual([0, 0, null]);
     const parts = siteGuide(i, calculateEstimate(i), null, false, null);
     expect(parts[0].lines[0][1]).toContain('No foundation could be counted: even assumed piles do not fit under the building');
@@ -121,7 +122,8 @@ describe('the guide for the site', () => {
   });
 
   it('says so when the report gives no pile capacity, and the piles are on the assumed friction', () => {
-    const c = chooseFoundation({ ...base, floors: 6, units: 4, unitArea: 1200, plotKatha: 10 }, { plan: null, soil: null, report: true });
+    // Piling on "Automatic" (off by default since the combined round, 2026-12-21).
+    const c = chooseFoundation({ ...base, floors: 6, units: 4, unitArea: 1200, plotKatha: 10, withPiling: 'auto' }, { plan: null, soil: null, report: true });
     expect(c.source).toBe('assumedPiles');
     const parts = siteGuide(c.inputs, calculateEstimate(c.inputs), c.plan!.perPileKn, false, { boreholes: [], groundwater: null });
     expect(parts[0].lines[0][1]).toContain('The soil report has no pile values, so the piles are worked out on an assumed soil: the SPT readings of the app\'s two sample soil reports, the lower of the two. Approximate, soil report needed');

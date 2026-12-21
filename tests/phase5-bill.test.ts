@@ -60,9 +60,13 @@ describe('the bill adds up to the estimate', () => {
       const balance = items(bill).find((x) => x.part === 'balance');
       if (balance) expect(Math.abs(balance.amount)).toBeLessThan(0.02 * r.cost.materials);
       // Each floor's materials are the floor-wise table's (reportParts.ts floorBoq).
+      // Combined round (2026-12-21, phase 3 item 9): the floor-wise rows are rounded to the whole bags and bricks
+      // bought, which the bill keeps in its own balance line, so each floor may differ by its share of that rounding.
+      // At most one bag of cement, one brick and a taka of money a row.
+      const slack = r.cost.rates.cement + r.cost.rates.bricks + 1;
       for (const row of floorBoq(i, r)) {
         const s = bill.sections.find((x) => x.id === row.id);
-        expect(Math.abs((s?.items.reduce((a, x) => a + (x.material ?? 0), 0) ?? 0) - row.cost)).toBeLessThan(0.01);
+        expect(Math.abs((s?.items.reduce((a, x) => a + (x.material ?? 0), 0) ?? 0) - row.cost)).toBeLessThan(slack);
       }
       // The boring of the piles is the piling work, and the other work is calc.ts's own list.
       expect(items(bill).find((x) => x.part === 'boring')?.amount ?? 0).toBeCloseTo(r.cost.pilingWork, 6);

@@ -18,6 +18,7 @@ import { FRAME } from './bars';
 import { isHighRise } from './highRise';
 import { pileRoom } from './piling';
 import { isOn } from './works';
+import { FIELD_BY_KEY } from './fields';
 
 export const CFT_PER_M3 = 35.3147;
 
@@ -32,13 +33,36 @@ export function brickLimit(outerWall: number): number {
 }
 
 /** The usual ranges. `outerWall` is the outer wall thickness in m (the brick limit follows it); 127 mm if not given. */
-export const USUAL = (piles: boolean, outerWall = 0.127) => ({
-  steel: (piles ? [4.0, 5.5] : [3.0, 5.0]) as [number, number],
-  cement: [0.35, 0.55] as [number, number],
+/**
+ * A range limit: the estimate's own value when set (the admin's default, fields.ts section "checks"), else the field's
+ * default (owner, 2026-12-21: steel on piles up to 5.6, a small load-bearing job up to 4.1, cement up to 0.56).
+ */
+export const limit = (key: string, i?: Inputs): number => {
+  const v = Number(i?.[key]);
+  return i && i[key] !== null && i[key] !== undefined && i[key] !== '' && Number.isFinite(v) && v >= 0 ? v : Number(FIELD_BY_KEY[key].value);
+};
+export const USUAL = (piles: boolean, outerWall = 0.127, i?: Inputs) => ({
+  steel: (piles ? [4.0, limit('checkSteelPilesMax', i)] : [3.0, limit('checkSteelMax', i)]) as [number, number],
+  cement: [0.35, limit('checkCementMax', i)] as [number, number],
   bricks: [6, brickLimit(outerWall)] as [number, number],
   chips: [0.8, 1.6] as [number, number],
   cost: (piles ? [2400, 3200] : [1800, 2400]) as [number, number],
 });
+
+/**
+ * A small load-bearing job (a room, shops in a row, or one floor up to 400 sq ft on brick walls; combined round, phase 4
+ * item 6): the walls and their brick footing are most of the building, so many bricks, and little steel (the band,
+ * lintels and roof slab only). These ranges keep its usual figures from being marked high or low; shops in a row share
+ * their side walls, so fewer bricks a sq ft [VERIFY with a quantity surveyor].
+ */
+export const loadBearingUsual = (i?: Inputs) => ({
+  steel: [limit('lbSteelMin', i), limit('lbSteelMax', i)] as [number, number],
+  cement: [limit('lbCementMin', i), limit('lbCementMax', i)] as [number, number],
+  bricks: [limit('lbBricksMin', i), limit('lbBricksMax', i)] as [number, number],
+  chips: [limit('lbChipsMin', i), limit('lbChipsMax', i)] as [number, number],
+  cost: [1500, 4500] as [number, number],
+});
+export const LOAD_BEARING_USUAL = loadBearingUsual();
 
 /**
  * Piles are rounded up and the weakest borehole is used, so a little extra load on an edge column is usually carried
@@ -88,7 +112,7 @@ const fmt = (x: number, digits: number) => formatNumber(Number(x.toFixed(digits)
 export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
   if (!(r.volumes.area.sqft > 0)) return [];
   const piles = Boolean(r.quantities.foundation.pile);
-  const usual = USUAL(piles, outerWall(i));
+  const usual = r.volumes.strip ? loadBearingUsual(i) : USUAL(piles, outerWall(i), i);
   if (!(r.volumes.tileArea + r.volumes.cementFloorArea > 0)) usual.cement = [usual.cement[0] - TILE_BED_CEMENT, usual.cement[1] - TILE_BED_CEMENT];
   const per = perSqft(r);
   const state = (v: number, [lo, hi]: [number, number]): CheckState => (v < lo ? 'low' : v > hi ? 'high' : 'ok');
@@ -146,7 +170,7 @@ export function selfChecks(i: Inputs, r: Result): SelfCheck[] {
     `A high-rise building (over 33 m): more than ${fmt(CORE_STEEL_VERIFY, 0)} kg of steel per sq ft, ${fmt(coreKg, 2)} kg of it in the concrete core round the lifts and stairs. On a small floor the core is a large share. [VERIFY with the engineer]: the core, columns and foundation sizes.`,
   ] : undefined;
   add('steel', ['প্রতি বর্গফুটে রড', 'Steel per sq ft'], ['কেজি', 'kg'], 2, {
-    high: coreHeavy ?? (floors <= 2 ? small : pileHeavy(pileSteel, q.total.steel, ...USUAL(false).steel, ['কেজি', 'kg'], 2) ?? ['কলাম, বিম বা ভিত বেশি ভারী হতে পারে। জমির তুলনায় সরু উঁচু ভবনেও রড বেশি লাগে। কাঠামোর নকশা প্রকৌশলীর সাথে মিলিয়ে নিন।', 'The columns, beams or foundation may be heavy. A slender, tall building on small land also needs more steel. Check the structure with the engineer.']),
+    high: coreHeavy ?? (floors <= 2 ? small : pileHeavy(pileSteel, q.total.steel, ...USUAL(false, undefined, i).steel, ['কেজি', 'kg'], 2) ?? ['কলাম, বিম বা ভিত বেশি ভারী হতে পারে। জমির তুলনায় সরু উঁচু ভবনেও রড বেশি লাগে। কাঠামোর নকশা প্রকৌশলীর সাথে মিলিয়ে নিন।', 'The columns, beams or foundation may be heavy. A slender, tall building on small land also needs more steel. Check the structure with the engineer.']),
     low: noFoundation ? missing : ['রড স্বাভাবিকের চেয়ে কম। কলাম ও বিমের রড, আর ছাদের পুরুত্ব ঠিক আছে কি না দেখুন।', 'Less steel than usual. Check the column and beam bars and the slab thickness.'],
   });
   add('cement', ['প্রতি বর্গফুটে সিমেন্ট', 'Cement per sq ft'], ['ব্যাগ', 'bags'], 2, {

@@ -9,7 +9,7 @@ import { beamDetail, coreM3, FRAME, groundSlabSteel, slabDetail, stairM3 } from 
 import { concreteLiftWalls, concreteStairs, coreWallThickness, liftCount } from './highRise';
 import { builtArea, columnGrid, columnStages, footingDepthOf, foundation, LEAN } from './piling';
 import { LAND_UNIT_SQFT, landSqft, SQFT_PER_KATHA } from './land';
-import { roomOpenings, roomPlan } from './room';
+import { isSimple, jobSqft, roomOpenings, roomPlan } from './room';
 import { contingencyRow, hasLift, isOn, LIFT_FLOORS, LITRES_PER_PERSON, otherWorks, PEOPLE_PER_FLAT, stairFlights } from './works';
 
 export { LIFT_FLOORS };
@@ -61,7 +61,7 @@ export function aggregates(i: Inputs): { pile: Aggregate; frame: Aggregate; lean
 }
 /** 1 + the waste share for a material. Steel has its own, smaller waste. */
 export const wasteOf = (i: Inputs, k: MaterialId) => 1 + ((k === 'steel' ? i.wasteSteel ?? i.waste : i.waste) as number) / 100;
-export type TaskId = 'piling' | 'concrete' | 'brick' | 'plaster' | 'tile';
+export type TaskId = 'piling' | 'concrete' | 'brick' | 'plaster' | 'tile' | 'earth' | 'footing' | 'curing';
 type Amounts = Record<MaterialId, number>;
 
 export const SQFT_TO_M2 = 0.09290304;
@@ -77,7 +77,7 @@ export const BORING_SPACING: Record<string, Record<string, number>> = {
 };
 
 /** Output per worker per day above which we ask for a check. Assumed, not from a standard. */
-const MAX_OUTPUT_PER_WORKER: Record<TaskId, number> = { piling: 0.5, concrete: 1.5, brick: 1, plaster: 10, tile: 8 };
+const MAX_OUTPUT_PER_WORKER: Record<TaskId, number> = { piling: 0.5, concrete: 1.5, brick: 1, plaster: 10, tile: 8, earth: 4, footing: 1, curing: Infinity };
 /** Buildings with this many floors or more use the "large" boring distances. Assumed: BNBC must be checked [VERIFY]. */
 export const LARGE_BUILDING_FLOORS = 5;
 const MIN_REALISTIC_DAYS = 45;
@@ -190,7 +190,7 @@ export function isLoadBearing(i: Inputs): boolean {
   const floors = Number(i.buildingFloors ?? i.floors) || 0;
   // On 2 floors piles are an option, off unless "Include piling cost" is 'yes' (2026-12-20): then it is a frame on piles.
   if (floors === SMALL_JOB.floors && i.withPiling === 'yes') return false;
-  return String(i.foundationType ?? 'auto') === 'auto' && floors <= SMALL_JOB.floors && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft;
+  return String(i.foundationType ?? 'auto') === 'auto' && floors <= SMALL_JOB.floors && jobSqft(i) <= SMALL_JOB.sqft;
 }
 /** A load-bearing building has no columns, beams, pile caps, footings or piles: the walls carry the roof. */
 export const LOAD_BEARING_PATCH: Inputs = { columnCount: 0, beamLength: 0, capConcrete: 0, pileCount: 0, wallUnderBeam: null };
@@ -201,6 +201,12 @@ export const LOAD_BEARING_PATCH: Inputs = { columnCount: 0, beamLength: 0, capCo
  * wall on every floor, with 4 bars of 10 mm and 8 mm rings at 150 mm, about 4.3 kg a metre.
  */
 export const STRIP = { dig: 0.9, brickHeight: 0.6, widthPerThickness: 2, leanWider: 0.15, trenchWider: 0.3, band: 0.15, bandKgPerM: 4.3 };
+/**
+ * The bars in the band and the lintels (combined round, phase 3 item 7: the bar size is shown): 4 bars of 10 mm
+ * (4 × 0.617 kg/m) and 8 mm rings at 150 mm, the rest of the 4.3 kg a metre.
+ */
+export const BAND_BARS = { mainMm: 10, mainBars: 4, ringMm: 8, ringAt: 0.15 };
+export const bandMainKgPerM = BAND_BARS.mainBars * (BAND_BARS.mainMm ** 2) / 162;
 
 /**
  * Lintels over the doors, windows and shutters (combined round, 2026-12-21: always counted) [VERIFY with an engineer]:
@@ -214,10 +220,7 @@ export const DPC = { thickness: 0.025 };
 /** A tin roof reaches 0.3 m past the walls all round [VERIFY]. */
 export const TIN_EAVES = 0.3;
 
-/** The simple mode (phase 4): room mode, or one floor of at most 400 sq ft. Only then can the roof be tin. */
-export function isSimple(i: Inputs): boolean {
-  return i.buildingType === 'room' || ((Number(i.buildingFloors ?? i.floors) || 0) <= 1 && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft);
-}
+export { isSimple };
 export const tinRoof = (i: Inputs) => isSimple(i) && i.roofType === 'tin';
 
 /** Lintel length of all the openings on one floor, m. */
@@ -330,9 +333,10 @@ function storeyWalls(i: Inputs, units: number | 'parking', perimeter: number, co
   // The lintels over the openings (always counted, combined round), in place of that brickwork.
   const lintel = openings > 0 ? lintelLength(i, openings) : 0;
   const lintelFace = Math.min(lintel * LINTEL.depth, Math.max(0, gross - openings - underBeams));
+  // Only the lintel that fits in the wall left is counted, its bars and forms too (combined round, 2026-12-21).
   return { length, gross, openings, net: gross - openings - underBeams - lintelFace, thickness,
     solid: outer * thickOut + inner * i.wallThickness, openingM3: outerOpen * thickOut + innerOpen * i.wallThickness, inBeams,
-    lintel, lintelM3: lintelFace * thickness };
+    lintel: lintelFace / LINTEL.depth, lintelM3: lintelFace * thickness };
 }
 
 export function calculateVolumes(i: Inputs) {
@@ -683,11 +687,45 @@ export function canCompareCost(a: Inputs, b: Inputs): boolean {
     && a.pileLabourIncluded === b.pileLabourIncluded;
 }
 
+/**
+ * A small load-bearing job, one step after another (combined round, phase 3 item 12): digging the footing trench and
+ * filling it back, the brick footing, the walls, the band, lintels and roof cast, the curing before the props come off
+ * (curingDays, with a concrete roof), the plaster and the floors. Nothing overlaps, so the days from start to finish are
+ * the days in the table. A step that is switched off or has nothing to do is left out.
+ */
+function loadBearingLabour(i: Inputs, v: Volumes) {
+  const strip = v.strip!;
+  const earth = isOn(i, 'withEarthwork') ? v.excavation : 0;
+  const tasks: [TaskId, number, number, number][] = [
+    ['earth', earth, Number(i.crewEarth) || 6, Number(i.outEarth) || 8],
+    ['footing', strip.brick, i.crewBrick, i.outBrick],
+    ['brick', v.wall + v.parapet, i.crewBrick, i.outBrick],
+    ['concrete', v.concreteTotal - v.concrete.pile, i.crewConcrete, i.outConcrete],
+    ['plaster', v.plasterArea + v.ceilingArea * CEILING_SHARE, i.crewPlaster, i.outPlaster],
+    ['tile', v.tileArea + v.wallTileArea, i.crewTile, i.outTile],
+  ];
+  const rows = tasks.filter(([, quantity]) => quantity > 0).map(([task, quantity, crew, output]) => {
+    const days = ceil(quantity / output);
+    return { task, quantity, crew, output, gangs: 1, days, personDays: days * crew };
+  });
+  // Curing after the roof slab is cast: a wait, no crew.
+  const curing = v.concrete.slab > 0 ? Math.max(0, Math.round(Number(i.curingDays ?? 14))) : 0;
+  if (curing > 0) {
+    const at = rows.findIndex((r) => r.task === 'concrete') + 1;
+    rows.splice(at > 0 ? at : rows.length, 0, { task: 'curing', quantity: curing, crew: 0, output: 1, gangs: 1, days: curing, personDays: 0 });
+  }
+  const spans: Spans = {};
+  let end = 0;
+  for (const r of rows) { spans[r.task] = { start: end, end: end + r.days }; end += r.days; }
+  return { rows, totalDays: end, elapsedDays: end, spans, totalPersonDays: rows.reduce((a, r) => a + r.personDays, 0) };
+}
+
 export function calculateLabour(i: Inputs, v: Volumes) {
+  if (v.strip) return loadBearingLabour(i, v);
   const tasks: [TaskId, number, number, number][] = [
     ['piling', i.pileCount, i.crewPiling, i.outPiling],
     ['concrete', v.concreteTotal - v.concrete.pile, i.crewConcrete, i.outConcrete],
-    ['brick', v.wall + v.parapet + (v.strip?.brick ?? 0), i.crewBrick, i.outBrick],
+    ['brick', v.wall + v.parapet, i.crewBrick, i.outBrick],
     ['plaster', v.plasterArea + v.ceilingArea * CEILING_SHARE, i.crewPlaster, i.outPlaster],
     ['tile', v.tileArea + v.wallTileArea, i.crewTile, i.outTile],
   ];
@@ -746,7 +784,7 @@ export function crewsFor(i: Inputs, footprintM2: number): Record<TaskId, number>
   const c = CREWS;
   const of = (x: number) => Math.min(c.most, Math.max(1, Math.ceil(x - 1e-9)));
   const finish = of((Math.max(1, i.floors) || 1) / c.floorsPerFinishTeam);
-  return { piling: of((i.pileCount || 0) / c.pilesPerRig), concrete: of(footprintM2 / c.floorM2PerConcreteTeam), brick: finish, plaster: finish, tile: finish };
+  return { piling: of((i.pileCount || 0) / c.pilesPerRig), concrete: of(footprintM2 / c.floorM2PerConcreteTeam), brick: finish, plaster: finish, tile: finish, earth: 1, footing: 1, curing: 1 };
 }
 
 /**
@@ -805,7 +843,10 @@ export function scheduleWarnings(labour: ReturnType<typeof calculateLabour>, flo
       out.push({ code: 'outputTooHigh', task: r.task, perWorker: r.output / r.crew, limit });
     }
   }
-  if (labour.elapsedDays < MIN_REALISTIC_DAYS) out.push({ code: 'tooShort', days: labour.elapsedDays });
+  // A load-bearing job runs its steps one after another, curing included, so a short time is real, not a crew mistake
+  // (combined round, 2026-12-21).
+  const sequential = labour.rows.some((x) => x.task === 'earth');
+  if (!sequential && labour.elapsedDays < MIN_REALISTIC_DAYS) out.push({ code: 'tooShort', days: labour.elapsedDays });
   // The time from start to finish, floor by floor with the teams the size of the building needs.
   if (labour.elapsedDays > longAfterDays(floors)) out.push({ code: 'tooLong', days: labour.elapsedDays });
   return out;
@@ -931,7 +972,7 @@ export function partEstimate(i: Inputs, part: Exclude<CostPart, 'building' | 'st
   const stair = floors > 0 ? all.cost.total - calculateEstimate({ ...above, floors, firstFloor: built, stairCount: 0 }).cost.total : 0;
   // The roof moves up: waterproofing on the new roof, and the roof tank built again there.
   const roof = floors > 0 && isOn(i, 'withRoof') ? lastUnits * builtArea(i) * SQFT_TO_M2 * (Number(i.rateRoof) || 0) : 0;
-  const tank = floors > 0 && isOn(i, 'withWater') ? ((homeCount(i) * PEOPLE_PER_FLAT * LITRES_PER_PERSON * ROOF_TANK_DAYS) / 1000) * (Number(i.rateWaterTank) || 0) : 0;
+  const tank = floors > 0 && isOn(i, 'withWaterTank') ? ((homeCount(i) * PEOPLE_PER_FLAT * LITRES_PER_PERSON * ROOF_TANK_DAYS) / 1000) * (Number(i.rateWaterTank) || 0) : 0;
   const designed = Number(o.designedFloors) > 0 ? Math.round(Number(o.designedFloors)) : null;
   return {
     part, ...none, floors, sqft: runs.reduce((a, r) => a + r.volumes.area.sqft, 0), ...t,

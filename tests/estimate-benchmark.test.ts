@@ -84,7 +84,9 @@ describe('the estimate against published planning figures', () => {
             // 2026-12-20 (the owner's order: piles past 27.4 m, the last sample reading taken to go on, and one shared
             // core whose walls replace brick walls): 52 piles of 508 mm, 30.5 m long, under the flats tower, and 54 of
             // 457 mm, 33.5 m long, under the parking one, the cheapest pile rafts that fit.
-            expect([source, p.count, p.width, p.length]).toEqual(ground === 'flats' ? ['assumedPiles', 52, 0.508, 30.5] : ['assumedPiles', 54, 0.457, 33.5]);
+            // Combined round (2026-12-21): with the lintels (heavier than the bricks they replace) the parking tower's
+            // cheapest pile raft that fits is 51 piles of 508 mm, 30.5 m long (was 54 of 457 mm, 33.5 m).
+            expect([source, p.count, p.width, p.length]).toEqual(ground === 'flats' ? ['assumedPiles', 52, 0.508, 30.5] : ['assumedPiles', 51, 0.508, 30.5]);
             expect(r.volumes.concrete.cap).toBeGreaterThan(0);
             expect(costName(r, 'en', source).startsWith('Incomplete')).toBe(false);
             expect(notIncluded(r, 'en', source).startsWith(NO_FOUNDATION.en)).toBe(false);
@@ -147,7 +149,8 @@ describe('the estimate against published planning figures', () => {
 
   it('the estimate checks itself against the same ranges, and says why a figure may be off', () => {
     const { r } = estimate(5, 2, 1500, 3, 3, 'flats');
-    const i = { ...base, floors: 5, units: 2, unitArea: 1500, withFinishes: true, withElectrical: true, withWater: true };
+    // Combined round (2026-12-21): paint and doors have their own ticks, and the cost check needs them on.
+    const i = { ...base, floors: 5, units: 2, unitArea: 1500, withFinishes: true, withElectrical: true, withWater: true, withPaint: true, withDoors: true };
     const checks = selfChecks(i, r);
     // The soling and parapet bricks are shown on their own lines, outside the wall-brick range (step 5).
     expect(checks.map((c) => c.id)).toEqual(['steel', 'cement', 'bricks', 'solingBricks', 'parapetBricks', 'cost']);
@@ -157,8 +160,8 @@ describe('the estimate against published planning figures', () => {
       expect(c.state).toBe(v < lo ? 'low' : v > hi ? 'high' : 'ok');
       expect(Boolean(c.why)).toBe(c.state !== 'ok');
     }
-    // Without finishing the cost is not comparable, so it is not checked.
-    expect(selfChecks({ ...i, withFinishes: false }, r).map((c) => c.id)).not.toContain('cost');
+    // Without finishing the cost is not comparable, so it is not checked (combined round: paint is its own tick).
+    expect(selfChecks({ ...i, withPaint: false }, r).map((c) => c.id)).not.toContain('cost');
     // On piles, a large pile share is pointed out with the load test.
     const tall = estimate(10, 4, 1100, 3, 2, 'parking');
     const piles = selfChecks({ ...base, floors: 10 }, tall.r).find((c) => c.id === 'piles')!;
@@ -218,7 +221,9 @@ describe('cases added after step 9', () => {
   it('the 2-floor house: about 30-40 kN/m² on its footprint, separate footings on 100 kN/m², combined footings before a raft', () => {
     const { r, source, outer } = estimate(2, 1, 1000, 3, 3, 'house');
     const raw: Inputs = { ...base, floors: 2, units: 1, unitArea: 1000, bedrooms: 3, washrooms: 3, groundUse: 'house', landUnit: 'katha',
-      plotKatha: 3, withLift: 'no', withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true };
+      plotKatha: 3, withLift: 'no', withFinishes: true, withTiles: true, withElectrical: true, withWater: true, withBoundary: true,
+      // The same switches as estimate() above (combined round, 2026-12-21).
+      withPiling: 'auto', withPaint: true, withDoors: true, withWaterTank: true, withSeptic: true };
     const on = (extra: Inputs) => chooseFoundation(fitSpace({ ...raw, ...extra }, false), { plan: null, soil: null, report: false });
     const c = on({});
     expect(calculateEstimate(c.inputs).cost.total).toBeCloseTo(r.cost.total, 0);
@@ -307,7 +312,8 @@ describe('cases added after step 9', () => {
     expect(pileLengthsFrom(doc)).toEqual([19.8, 21.3, 24.4]);
     expect(soilFlags(doc).map((f) => f.id)).toEqual(['water', 'waterMismatch', 'softTop', 'spread', 'notChecked']);
     // A 10-floor building on it: soft ground at 1.5 m, too heavy for footings, so piles.
-    const raw: Inputs = { ...base, floors: 10, units: 2, unitArea: 1500, bedrooms: 3, washrooms: 3, plotKatha: 10, withLift: 'yes' };
+    // Piling "Automatic": this report has no pile values, so it does not force piles (2026-12-21, owner's decision 2).
+    const raw: Inputs = { ...base, floors: 10, units: 2, unitArea: 1500, bedrooms: 3, washrooms: 3, plotKatha: 10, withLift: 'yes', withPiling: 'auto' };
     const soil = shallowSoil(doc.boreholes, 6)!;
     const ten = chooseFoundation({ ...fitSpace(raw, false), soilBearing: soil.bearing }, { plan: null, soil, report: true, deeper: footingDepths(doc) });
     expect(ten.kind).toBe('pile');

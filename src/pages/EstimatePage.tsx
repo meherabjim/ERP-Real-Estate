@@ -40,7 +40,7 @@ import { AUTO_KEYS, deepPileNote, reviewText, pilingSwitch, forFoundation, found
 import { PileWorkingTable } from './estimate/PileWorkingTable';
 import { hasUntestedRule, testedFs } from '../estimator/strict';
 import { highRiseWarnings, serviceWarnings, wallWarnings } from '../estimator/works';
-import { layoutNotes } from '../estimator/room';
+import { layoutNotes, roomsText } from '../estimator/room';
 import { carpetWarning, fitRooms, roomPlanText } from '../estimator/space';
 import { ActionButton, Card, Dialog, FormDialog, Notice, PageHeader, Ready } from '../components/ui';
 import { InputBox, Part, SoilHelp } from './estimate/Inputs';
@@ -193,7 +193,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   // The chosen report's rule for piles without a load test (design round 4B).
   const knOf = (x: number) => tr(`${formatNumber(Math.round(x))} কিলোনিউটন`, `${formatNumber(Math.round(x))} kN`);
   const untestedShare = soil ? reports.find((x) => x.id === soil)?.untested_share ?? null : null;
-  const { foundationFloors, useDesign, fitted, shallow, tested, ownBearing, bearingSource, choice } = useMemo(() => workOut(entered, {
+  const { foundationFloors, useDesign, fitted, ground, shallow, tested, ownBearing, bearingSource, choice } = useMemo(() => workOut(entered, {
     design, report: Boolean(soil), plan: soil ? plan.data ?? null : null, doc: soilDoc.data?.doc ?? null, start: standard, untestedShare,
   }), [entered, design, soil, plan.data, soilDoc.data, standard, untestedShare]);
   const inputs = choice.inputs;
@@ -203,7 +203,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
   const perPileKn = planned?.perPileKn ?? null;
   // What a pile load test would save, from the soil report's piles (not for assumed piles or a signed design).
   // The report's piles with and without a load test (combined round, phase 1), and what a test would save.
-  const working = useMemo(() => (source === 'report' && plan.data && !useDesign ? pileWorking(forFoundation(fitted), plan.data) : []), [source, plan.data, fitted, useDesign]);
+  const working = useMemo(() => (source === 'report' && plan.data && !useDesign ? pileWorking(forFoundation(ground), plan.data) : []), [source, plan.data, ground, useDesign]);
   const loadTest = useMemo(() => {
     if (working.length < 2 || fitted.pileLoadTest === true) return null;
     const saving = working[0].total - working[1].total;
@@ -409,7 +409,11 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       <Upload size={16} aria-hidden />{soil ? tr('নতুন রিপোর্ট আপলোড', 'Upload a new report') : tr('মাটির রিপোর্ট আপলোড', 'Upload soil report')}
     </button>
   );
-  const shownTitle = saved || name.trim() ? title : tr(`${inputs.floors} তলা ভবনের এস্টিমেট`, `${inputs.floors}-floor building estimate`);
+  // Rooms or shops are named by their count and use, not as a building (combined round, 2026-12-21).
+  const rooms = roomsText(inputs);
+  const shownTitle = saved || name.trim() ? title
+    : rooms ? tr(`${rooms.bn}: এস্টিমেট`, `${rooms.en[0].toUpperCase()}${rooms.en.slice(1)}: estimate`)
+    : tr(`${inputs.floors} তলা ভবনের এস্টিমেট`, `${inputs.floors}-floor building estimate`);
   const linkedProject = projects.find((p) => p.id === project);
   const linkedReport = reports.find((r) => r.id === soil);
   const rates = FIELDS.filter((f) => /^rate/.test(f.key) || f.key === 'labourPct').map((f): RateRow => {
@@ -429,7 +433,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
         boreholes: soilDoc.data.doc.boreholes.length, water: designWater(soilDoc.data.doc)?.depth ?? null,
         bearingTop: bearingLayer(soilDoc.data.doc)?.top ?? null, weakest: capacity?.lowest_borehole ?? shallow?.borehole ?? null,
       } : null}
-      why={[choice.why.bn, choice.why.en]} warn={choice.warn ? [choice.warn.bn, choice.warn.en] : null}
+      why={[choice.why.bn, choice.why.en]} warn={choice.warn ? [choice.warn.bn, choice.warn.en] : null} warnInfo={!!choice.warnInfo}
       rates={rates.map((x) => ({ key: x.key, name: x.name, unit: x.unit, date: x.date }))}
       guide={{ perPileKn: useDesign ? null : perPileKn, fromReport: source === 'report', soil: soilFacts, loadTest: useDesign ? null : loadTest, sizeWhy: useDesign || !planned?.tooMany ? null : pileSizeWhy(planned.tooMany, planned.patch) }}
       project={linkedProject ? `${linkedProject.code} · ${typed(linkedProject.name)}` : ''}
@@ -445,7 +449,7 @@ function Editor({ draftKey, saved: loaded, defaults, projects, reports }: {
       >
         <button type="button" className="btn" disabled={!valid} onClick={copy}><Copy size={16} aria-hidden />{tr('কপি', 'Copy')}</button>
         <button type="button" className="btn" disabled={!valid} onClick={() => downloadCsv(resultRows(title, result, inputs, lang, true, Boolean(soil)), 'estimate')}><FileSpreadsheet size={16} aria-hidden />CSV</button>
-        <button type="button" className="btn" disabled={!valid} onClick={() => window.print()}><Printer size={16} aria-hidden />{tr('প্রিন্ট', 'Print')}</button>
+        <button type="button" className="btn" disabled={!valid} onClick={() => { void document.fonts.ready.then(() => window.print()); }}><Printer size={16} aria-hidden />{tr('প্রিন্ট', 'Print')}</button>
         {dirty && <button type="button" className="btn" onClick={() => setAsking('discard')}><RotateCcw size={16} aria-hidden />{tr('পরিবর্তন বাদ দিন', 'Discard')}</button>}
         <ActionButton className="btn btn-primary" disabled={!dirty && Boolean(saved)} onClick={save}><Save size={16} aria-hidden />{tr('সেভ করুন', 'Save')}</ActionButton>
       </PageHeader>

@@ -57,6 +57,10 @@ function makeInputs(next: () => number): Inputs {
     else if (f.type === 'depths') out[f.key] = [next() * 30];
     else out[f.key] = '';
   }
+  // Combined round (2026-12-21): rooms in a row, shops and the tin roof have their own exact checks
+  // (tests/combined-round.test.ts, tests/small-room.test.ts); this separate version covers flats and houses.
+  out.buildingType = 'flats';
+  out.roofType = 'rcc';
   return out;
 }
 
@@ -322,7 +326,7 @@ function separate(given: Inputs) {
   const i: Inputs = lb ? { ...given, columnCount: 0, beamLength: 0, capConcrete: 0, pileCount: 0, wallUnderBeam: null } : given;
   let bandM3 = 0; let bandLen = 0; let stripLen = 0; let stripSolid = 0;
   let concrete = 0; let columnConcrete = 0; let wall = 0; let plaster = 0; let area = 0; let openings = 0; let beamKgAll = 0; let slabKg = 0;
-  let stairs = 0; let lift = 0; let forms = 0;
+  let stairs = 0; let lift = 0; let forms = 0; let lintelAll = 0; let lintelM3 = 0; let dpcM2 = 0;
   // Foundation, built once.
   const cross = i.pileShape === 'square' ? i.pileDia * i.pileDia : (Math.PI * i.pileDia * i.pileDia) / 4;
   const pile = cross * i.pileLength * i.pileCount;
@@ -380,7 +384,6 @@ function separate(given: Inputs) {
   // The switches: lift and generator automatic, yes or no; the rest on unless turned off.
   const hasLift = i.withLift === 'yes' || (i.withLift !== 'no' && i.floors >= 6);
   const hasGenerator = i.withGenerator === 'yes' || (i.withGenerator !== 'no' && hasLift);
-  const finishes = i.withFinishes !== false; const water = i.withWater !== false;
   const stairsHere = i.withStair === 'yes' || (i.withStair !== 'no' && i.floors >= 2);
   const flightsBelow = (floor: number) => (floor > 0 && stairsHere ? 1 : 0) + (floor === i.floors - 1 && i.withRoofStair === true ? 1 : 0);
   // A high-rise building (over 33 m, since 2026-12-18): concrete core walls 250 mm thick up to 60 m, 300 mm up to
@@ -455,24 +458,33 @@ function separate(given: Inputs) {
       : wallsHere > 0 ? (outerHere * outerT + innerHere * i.wallThickness) / wallsHere : i.wallThickness;
     const solid = outerFace * outerT + innerFace * i.wallThickness;
     const replaced = beamLengthOnWall * hidden * Math.min(i.beamWidth, thick);
-    wall += Math.max(0, solid - replaced);
+    // Combined round (2026-12-21): a lintel over the openings, 150 mm deep, as long as the openings' area over 1.5 m
+    // high plus a quarter for the ends, in place of brickwork that is left (never more), at the wall's thickness.
+    const lintelLen = holes > 0 ? (holes / 1.5) * 1.25 : 0;
+    const underBeams = Math.min(replaced / Math.max(1e-12, thick), Math.max(0, face - holes));
+    const lintelFace = Math.min(lintelLen * 0.15, Math.max(0, face - holes - underBeams));
+    lintelAll += lintelFace / 0.15; lintelM3 += lintelFace * thick; // only the lintel that fits
+    wall += Math.max(0, solid - replaced) - lintelFace * thick;
     if (lb) {
       // The band: 150 mm of the wall's thickness on every floor; the strip footing under the ground floor's walls.
       const perMetre = outerHere * outerT + innerHere * i.wallThickness;
       bandM3 += perMetre * 0.15; bandLen += wallsHere;
       if (floor === 0) { stripLen = wallsHere; stripSolid = perMetre; }
     }
+    // The damp-proof course: the ground floor's walls, length × thickness (combined round).
+    if (floor === 0) dpcM2 = outerHere * (i.outerWallThickness ?? i.wallThickness) + (wallsHere - outerHere) * i.wallThickness;
   }
   wall = Math.max(0, wall - bandM3);
-  concrete += bandM3;
+  concrete += bandM3 + lintelM3;
   const stripBrick = lb ? 2 * stripSolid * 0.6 : 0;
   if (lb) lean += (2 * stripSolid + 0.15 * stripLen) * 0.075;
   const trench = lb ? (2 * stripSolid + 0.3 * stripLen) * 0.9 : 0;
   beamKgAll = beamKg(i, i.beamWidth, i.beamDepth, i.beamLength * i.floors, false);
   const groundKg = lb ? 0 : footprint * (2 / 0.2) * (100 / 162) * 1.1;
-  const frameKg = beamKgAll + beamKg(i, gbW, gbD, gbL, true) + slabKg + groundKg + stairs * 80 + lift * 100 + bandLen * 4.3;
+  const frameKg = beamKgAll + beamKg(i, gbW, gbD, gbL, true) + slabKg + groundKg + stairs * 80 + lift * 100 + bandLen * 4.3 + lintelAll * 4.3;
   plaster += 2 * perimeter; // the parapet, both faces
-  forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / coreT : 0) + 2 * gbD * gbL + 2 * 0.15 * bandLen;
+  forms += Math.max(0, area - i.beamWidth * i.beamLength * i.floors) + (lift > 0 ? 2 * lift / coreT : 0) + 2 * gbD * gbL + 2 * 0.15 * bandLen
+    + lintelM3 / 0.15 + 2 * 0.15 * lintelAll; // the lintels' soffit and sides
   // Piles and caps use the bar list; footings without one use the steel per m³.
   const found = foundationSteel(i);
   const feet = footings(i);
@@ -570,11 +582,13 @@ function separate(given: Inputs) {
   // The land is entered in katha (720 sq ft), sq ft or decimal (435.6 sq ft).
   const side = i.plotKatha ? Math.sqrt(i.plotKatha * ({ katha: 720, sqft: 1, decimal: 435.6 } as Record<string, number>)[i.landUnit]) * 0.3048 : 0;
   const pileRaft = !feet && found?.raft && i.capConcrete > 0 ? found.raft : null;
-  // Load-bearing walls: the strip footing's trench and 300 mm over the floor.
-  const dug = lb ? trench + footprint * 0.3 : feet && i.capConcrete > 0 ? Math.max(footprint, feet.pits + footprint * 0.45)
+  // Load-bearing walls: the strip footing's trench.
+  // Combined round: only the trench along the walls.
+  const dug = lb ? trench : feet && i.capConcrete > 0 ? Math.max(footprint, feet.pits + footprint * 0.45)
     // A pile raft's pit is the raft and 300 mm all round, when that is more than the building.
     : Math.max(footprint, pileRaft ? (pileRaft.a + 0.6) * (pileRaft.b + 0.6) : 0) * (Math.max(found && i.capConcrete > 0 ? capDepth : 0, 0.85) + 0.15);
   const on = (k: string) => i[k] !== false;
+  const yes = (k: string) => i[k] === true;
   // Sand under the ground floor: the raised height less the slab (0.125), lean (0.075) and soling (0.075) on it, less the grade beams below them.
   // Load-bearing walls: less the plain concrete (0.075) and the soling (0.075).
   const layers = lb ? 0.15 : 0.275;
@@ -585,9 +599,13 @@ function separate(given: Inputs) {
   const otherWork = (on('withEarthwork') ? dug * i.rateEarthwork : 0) + (on('withFilling') ? sandFill * i.rateFilling : 0)
     + (on('withShuttering') ? forms * i.rateShuttering : 0)
     + (on('withRoof') ? footprint * i.rateRoof : 0)
-    + (finishes && on('withPaint') ? (plaster + area) * i.ratePaint : 0) + (finishes && on('withDoors') ? openings * i.rateDoors : 0)
-    + (water ? (builtFlats * (i.washrooms + i.kitchens) + (use === 'parking' ? 1 : 0)) * i.ratePlumbing + people * 0.27 * i.rateWaterTank + people * i.rateSeptic : 0)
-    + (i.withElectrical !== false ? area / (0.3048 * 0.3048) * i.rateElectrical : 0)
+    // Combined round (2026-12-21): each item has its own switch, on only when ticked; the finishes switch no longer
+    // hides paint and doors, and the tanks no longer follow the water lines. The DPC is a work of its own.
+    + (yes('withPaint') ? (plaster + area) * i.ratePaint : 0) + (yes('withDoors') ? openings * i.rateDoors : 0)
+    + (yes('withWater') ? (builtFlats * (i.washrooms + i.kitchens) + (use === 'parking' ? 1 : 0)) * i.ratePlumbing : 0)
+    + (yes('withWaterTank') ? people * 0.27 * i.rateWaterTank : 0) + (yes('withSeptic') ? people * i.rateSeptic : 0)
+    + (yes('withDpc') && i.noGround !== true ? dpcM2 * i.rateDpc : 0)
+    + (yes('withElectrical') ? area / (0.3048 * 0.3048) * i.rateElectrical : 0)
     + lifts * i.rateLift + (hasGenerator ? i.rateGenerator : 0)
     + (i.withBoundary !== false ? Math.max(0, 4 * side - 4) * i.rateBoundary : 0)
     // Site costs: every pile head broken and tested, 1 load test in 100 piles when planned, all dug soil carted away,
@@ -663,7 +681,9 @@ describe('a separate version of the maths', () => {
         // With the wall length entered for a typical floor, a ground floor with other flats gets its walls in proportion
         // to the outside wall plus the room walls. A larger floor has a longer outside wall, so that share of the room
         // walls shrinks, and with many more flats on the ground floor (such as 15 against 2) its walls can drop a little.
-        if (key === 'unitArea' && !i.autoWall && i.groundUse === 'flats' && i.floors > 1 && i.groundUnits !== null && i.groundUnits !== i.units) continue;
+        // Since 2026-12-17 a 1-floor building uses the ground floor's own number of flats too, so this holds from 1 floor
+        // (found 2026-12-21, when the new fields moved the random values).
+        if (key === 'unitArea' && !i.autoWall && i.groundUse === 'flats' && i.floors >= 1 && i.groundUnits !== null && i.groundUnits !== i.units) continue;
         // One more pile can share the piles out differently under the caps. With the cap concrete fixed, the cap
         // steel can then drop a little, so for the pile count the piles' own cost is checked.
         const pick = (r: ReturnType<typeof calculateEstimate>) => (key === 'pileCount' ? r.cost.piles : r.cost.total);

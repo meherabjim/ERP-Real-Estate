@@ -3,7 +3,7 @@
  * Normal buildings always use USUAL, unchanged. The reasons are in docs/progress.md (final round).
  * [VERIFY with a quantity surveyor] both sets.
  */
-import { USUAL } from './selfCheck';
+import { limit, USUAL } from './selfCheck';
 
 type Ranges = ReturnType<typeof USUAL>;
 /** What the large-tower ranges depend on (2026-12-20): the floors, one floor's area and whether there is a concrete core. */
@@ -22,8 +22,9 @@ export const SANITY_RANGES: Record<'tiny' | 'large', (piles: boolean, outerWall?
   // most of the building, so many bricks and little steel (only the bands and the roof slab), and the door and window
   // weigh on a small floor. The plan's hand price for 100 sq ft was ৳2,33,332 (about ৳2,333 a sq ft). The cost leaves
   // the boundary wall out: it follows the land, not the room.
+  // Its top steel is the load-bearing one the admin sets (owner, 2026-12-21: 4 -> 4.1 kg a sq ft).
   tiny: () => ({
-    steel: [1, 4],
+    steel: [1, limit('lbSteelMax')],
     cement: [0.35, 0.8],
     bricks: [20, 45],
     chips: [0.8, 1.6],

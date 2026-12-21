@@ -6,7 +6,8 @@ import { Grid3x3 } from 'lucide-react';
  */
 import { useApp } from '../context/App';
 import { FRAME } from '../estimator/bars';
-import { aggregates, LEAN, STONE_FROM_FLOORS, type Inputs, type Result } from '../estimator/calc';
+import { aggregates, BAND_BARS, LEAN, STONE_FROM_FLOORS, type Inputs, type Result } from '../estimator/calc';
+import { isOn } from '../estimator/works';
 import { DETAIL, FOOTING, RAFT } from '../estimator/piling';
 import { formatNumber } from '../lib/format';
 import { Card, TableScroll } from './ui';
@@ -96,7 +97,9 @@ function rows(r: Result): Row[] {
     out.push({
       part: ['ছাদ (স্ল্যাব)', 'Slabs'], main: [`${s.mm} মিমি, ছোট দিকে ${mm(s.at)} মিমি পরপর`, `${s.mm} mm, ${mm(s.at)} mm apart across the short span`],
       rings: [`লম্বা দিকে ${s.mm} মিমি ${mm(s.longAt)} মিমি পরপর`, `${s.mm} mm ${mm(s.longAt)} mm apart along the long span`],
-      close: [`বিমের ওপরে বাড়তি ${s.mm} মিমি ${mm(s.topAt)} মিমি পরপর, স্প্যানের চার ভাগের এক ভাগ পর্যন্ত`, `extra ${s.mm} mm on top over the beams, ${mm(s.topAt)} mm apart, a quarter of the span`],
+      close: r.volumes.strip
+        ? [`দেয়ালের ওপরে বাড়তি ${s.mm} মিমি ${mm(s.topAt)} মিমি পরপর, স্প্যানের চার ভাগের এক ভাগ পর্যন্ত`, `extra ${s.mm} mm on top over the walls, ${mm(s.topAt)} mm apart, a quarter of the span`]
+        : [`বিমের ওপরে বাড়তি ${s.mm} মিমি ${mm(s.topAt)} মিমি পরপর, স্প্যানের চার ভাগের এক ভাগ পর্যন্ত`, `extra ${s.mm} mm on top over the beams, ${mm(s.topAt)} mm apart, a quarter of the span`],
       middle: dash, cover: 0.02,
     });
   }
@@ -106,6 +109,15 @@ function rows(r: Result): Row[] {
     out.push({
       part: ['সিঁড়ি', 'Stairs'], main: [`${st.mainMm} মিমি, ${mm(st.mainAt)} মিমি পরপর`, `${st.mainMm} mm, ${mm(st.mainAt)} mm apart`],
       rings: [`আড়াআড়ি ${st.crossMm} মিমি ${mm(st.crossAt)} মিমি পরপর`, `${st.crossMm} mm across, ${mm(st.crossAt)} mm apart`], close: dash, middle: dash, cover: 0.025,
+    });
+  }
+  // The band on load-bearing walls and the lintels over the openings (calc.ts BAND_BARS).
+  if (fr.bandKg > 0) {
+    const b = BAND_BARS;
+    out.push({
+      part: r.volumes.bandLength > 0 ? ['ব্যান্ড ও লিন্টেল', 'Band and lintels'] : ['লিন্টেল', 'Lintels'],
+      main: [`${b.mainBars}টি ${b.mainMm} মিমি`, `${b.mainBars} × ${b.mainMm} mm`], rings: [`${b.ringMm} মিমি রিং`, `${b.ringMm} mm rings`],
+      close: [`${mm(b.ringAt)} মিমি পরপর`, `${mm(b.ringAt)} mm apart`], middle: [`${mm(b.ringAt)} মিমি`, `${mm(b.ringAt)} mm`], cover: 0.025,
     });
   }
   if (r.volumes.concrete.liftWall > 0) {
@@ -120,6 +132,10 @@ export function BarDesignTables({ inputs: i, result: r, print = false }: { input
   const t: Tr = tr;
   const list = rows(r);
   const agg = aggregates(i);
+  const lb = Boolean(r.volumes.strip);
+  const frameParts = Boolean(r.quantities.foundation.column || r.quantities.frame.beam);
+  // The overlap where bars are joined, for the largest bar used (combined round, phase 3 item 14).
+  const largest = Math.max(...list.map((x) => Number(/(\d+) mm/.exec(x.main[1])?.[1] ?? 0)), 0);
   const mix = mixName(i.cementPerM3);
   // Cement in 1 m³ of wet mortar: about 7.3 bags for 1:4 and 5.2 for 1:6.
   const mortarMix = i.mortarCement >= 6.3 ? '1:4' : i.mortarCement >= 4.6 ? '1:6' : '1:8';
@@ -127,16 +143,17 @@ export function BarDesignTables({ inputs: i, result: r, print = false }: { input
   const note = print ? 'mt-1 text-xs text-muted' : 'mt-2 text-sm text-muted';
   const frameWhy = agg.auto
     ? (agg.frame === 'stone'
-      ? t(`${i.floors} তলা, তাই পাথর (${STONE_FROM_FLOORS} তলা থেকে পাথর)। বেশি শক্ত কংক্রিট লাগে।`, `${i.floors} floors, so stone (stone from ${STONE_FROM_FLOORS} floors). It needs stronger concrete.`)
-      : t(`${i.floors} তলা, তাই খোয়া চলবে (${STONE_FROM_FLOORS} তলার কমে)। খরচ কম।`, `${i.floors} floors, so brick chips will do (below ${STONE_FROM_FLOORS} floors). It costs less.`))
+      ? t(`${i.floors} তলা, তাই পাথর (${STONE_FROM_FLOORS} তলা থেকে পাথর)। বেশি শক্ত কংক্রিট লাগে।`, `${i.floors} ${i.floors === 1 ? 'floor' : 'floors'}, so stone (stone from ${STONE_FROM_FLOORS} floors). It needs stronger concrete.`)
+      : t(`${i.floors} তলা, তাই খোয়া চলবে (${STONE_FROM_FLOORS} তলার কমে)। খরচ কম।`, `${i.floors} ${i.floors === 1 ? 'floor' : 'floors'}, so brick chips will do (below ${STONE_FROM_FLOORS} floors). It costs less.`))
     : t('প্রকৌশলী বেছে নিয়েছেন।', 'Chosen by the engineer.');
   const aggRows: [string, string, string, string][] = [
     ...(r.quantities.foundation.pile ? [[t('পাইল', 'Piles'), coarse('stone'), mix[0], t('মাটির নিচে পানিতে ঢালাই হয়; খোয়া পানি টেনে নরম হয়, তাই সবসময় পাথর।', 'Cast under water in the ground; brick chips soak up water and weaken, so always stone.')] as [string, string, string, string]] : []),
-    [t('ক্যাপ, গ্রেড বিম, কলাম, বিম, ছাদ, সিঁড়ি', 'Caps, grade beams, columns, beams, slabs, stairs'), coarse(agg.frame), mix[0],
+    [lb ? t('ব্যান্ড, লিন্টেল ও ছাদ', 'Band, lintels and roof') : t('ক্যাপ, গ্রেড বিম, কলাম, বিম, ছাদ, সিঁড়ি', 'Caps, grade beams, columns, beams, slabs, stairs'), coarse(agg.frame), mix[0],
       `${frameWhy} ${t('পুরো কাঠামোয় একই রকম, নইলে জোড়ায় ফাটল ধরে।', 'The same in the whole frame, or the joints crack.')}`],
-    [t('লিন কংক্রিট (ক্যাপ, গ্রেড বিম ও মেঝের নিচে)', 'Lean concrete (under caps, grade beams and the floor)'), coarse('brick'), '1:3:6',
+    [lb ? t('লিন কংক্রিট (ফুটিং ও মেঝের নিচে)', 'Lean concrete (under the footing and the floor)') : t('লিন কংক্রিট (ক্যাপ, গ্রেড বিম ও মেঝের নিচে)', 'Lean concrete (under caps, grade beams and the floor)'), coarse('brick'), '1:3:6',
       t(`শুধু সমান ও পরিষ্কার তল দেয়; ভার নেয় না। প্রতি ঘনমিটারে ${LEAN.cement} ব্যাগ সিমেন্ট।`, `Only gives a clean, level base and carries no load. ${LEAN.cement} bags of cement a m³.`)],
-    [t('পানির ট্যাংক ও সেপটিক ট্যাংক', 'Water and septic tanks'), coarse('stone'), '1:1.5:3', t('পানি আটকে রাখতে ঘন কংক্রিট লাগে।', 'Holding water needs dense concrete.')],
+    // Only with a tank counted (combined round: their own switches).
+    ...(isOn(i, 'withWaterTank') || isOn(i, 'withSeptic') ? [[t('পানির ট্যাংক ও সেপটিক ট্যাংক', 'Water and septic tanks'), coarse('stone'), '1:1.5:3', t('পানি আটকে রাখতে ঘন কংক্রিট লাগে।', 'Holding water needs dense concrete.')] as [string, string, string, string]] : []),
     [t('গাঁথনি ও প্লাস্টার', 'Brickwork and plaster'), t('লোকাল বালি', 'Local sand'), t(`গাঁথনি ${mortarMix}, প্লাস্টার 1:4`, `Brickwork ${mortarMix}, plaster 1:4`), t('মিহি বালি মসলাকে মসৃণ রাখে। ঢালাইয়ে সবসময় মোটা সিলেট বালি।', 'Fine sand keeps mortar smooth. Concrete always takes coarse Sylhet sand.')],
   ];
   const body = (
@@ -160,12 +177,12 @@ export function BarDesignTables({ inputs: i, result: r, print = false }: { input
         </table>
       </TableScroll>
       <ul className={`${note} list-disc space-y-0.5 ps-5`}>
-        <li>{t('কলাম আর বিমের জোড়ার কাছে ভূমিকম্পে সবচেয়ে বেশি টান পড়ে, তাই সেখানে রিং ঘন। বিমে কলামের মুখ থেকে বিমের গভীরতার দ্বিগুণ পর্যন্ত, কলামে প্রতি তলার ওপরে ও নিচে।',
+        {frameParts && <><li>{t('কলাম আর বিমের জোড়ার কাছে ভূমিকম্পে সবচেয়ে বেশি টান পড়ে, তাই সেখানে রিং ঘন। বিমে কলামের মুখ থেকে বিমের গভীরতার দ্বিগুণ পর্যন্ত, কলামে প্রতি তলার ওপরে ও নিচে।',
           'The joints between columns and beams take the most force in an earthquake, so the rings are closer there: in a beam up to twice its depth from the column face, and in a column above and below each floor.')}</li>
         <li>{t('বিমের রিং কাছে: d/4, মূল রডের 8 গুণ, রিংয়ের রডের 24 গুণ বা 300 মিমির মধ্যে যেটি কম। মাঝে: d/2 বা 300 মিমি। (d = বিমের কার্যকর গভীরতা)',
-          'Beam rings near the columns: d/4, 8 main bar sizes, 24 ring sizes or 300 mm, whichever is least. In the middle: d/2 or 300 mm. (d = the effective depth of the beam)')}</li>
-        <li>{t('রিংয়ের দুই মাথা 135° বাঁকিয়ে ভেতরে ঢোকাতে হবে। রড জোড়া দিতে রডের মাপের 50 গুণ ওভারল্যাপ, আর জোড়া কলাম বা বিমের মাঝের অংশে, জোড়ার কাছে নয়।',
-          'Both ends of every ring are bent 135° into the core. Bars are joined with an overlap of 50 bar sizes, in the middle part of a column or beam, not near a joint.')}</li>
+          'Beam rings near the columns: d/4, 8 main bar sizes, 24 ring sizes or 300 mm, whichever is least. In the middle: d/2 or 300 mm. (d = the effective depth of the beam)')}</li></>}
+        <li>{t(`রিংয়ের দুই মাথা 135° বাঁকিয়ে ভেতরে ঢোকাতে হবে। রড জোড়া দিতে রডের মাপের 50 গুণ ওভারল্যাপ${largest ? ` (${largest} মিমি রডে ${formatNumber(50 * largest)} মিমি)` : ''}${frameParts ? ', আর জোড়া কলাম বা বিমের মাঝের অংশে, জোড়ার কাছে নয়' : ''}।`,
+          `Both ends of every ring are bent 135° into the core. Bars are joined with an overlap of 50 bar sizes${largest ? ` (${formatNumber(50 * largest)} mm for the ${largest} mm bars)` : ''}${frameParts ? ', in the middle part of a column or beam, not near a joint' : ''}.`)}</li>
         <li>{t('ছাদের রড কখনো ছাদের পুরুত্বের 3 গুণ বা 450 মিমির বেশি দূরে নয়, আর দুই দিকেই অন্তত 0.18%।', 'Slab bars are never more than 3 times the slab thickness or 450 mm apart, and at least 0.18% each way.')}</li>
         <li>{t('এটি বাজেটের জন্য প্রচলিত নিয়ম (BNBC 2020 ও আমেরিকান কংক্রিট কোড অনুযায়ী)। কাজ হবে প্রকৌশলীর সই করা নকশা অনুযায়ী; নকশার মাপ "রডের নকশা" অংশে বসালে হিসাবও সেই মাপে হবে।',
           'These are the usual rules for a budget (ACI 318 and BNBC 2020). The work follows the engineer’s signed drawings; enter their sizes under "Bar design" and the estimate uses them.')}</li>

@@ -194,12 +194,15 @@ describe('calculations', () => {
   });
   it('takes openings and beams off the walls, but never more than the wall', () => {
     const r = calculateEstimate({ ...old, openingArea: 40, wallUnderBeam: 100 });
-    expect(r.volumes.wall).toBeCloseTo(45.56125, 6); // (431.25 - 40 - 100 x 0.325) x 0.127
+    // Combined round (2026-12-21): lintels are always counted, 40 / 1.5 × 1.25 = 33.33 m of 150 mm deep, 5 m² of face.
+    expect(r.volumes.wall).toBeCloseTo(44.92625, 6); // (431.25 - 40 - 100 x 0.325 - 5) x 0.127
     // Step 5: 782.5 → 662.5 m², the 120 m² of tiled walls (2 flats × (3 washrooms × 18 + 1 kitchen × 6)) get tiles instead of plaster.
     expect(r.volumes.plasterArea).toBeCloseTo(782.5 - 120, 6);
     // Step 5: 6,098,520 → 6,060,007 (−38,513) = plaster materials 6,811 (11 whole cement bags 5,500 + local sand 1,311;
     // the 170 taka below 11.34 bags is whole bags) + plaster labour 1,702.5 + paint 120 m² × 250 = 30,000 (rounded).
-    expect(Math.round(r.cost.total)).toBe(6060007); // 6,098,520 before tiled walls lost their plaster and paint; 6,046,390 before the tile bed; 3,460,546 before the beam and slab bar lists, two sands and finished work
+    // Combined round (2026-12-21): 6,060,007 → 6,083,670 (+23,663) for the lintels over the 40 m² of openings: 33.33 m,
+    // 0.635 m³ of concrete in place of brickwork, 143 kg of bars and their forms.
+    expect(Math.round(r.cost.total)).toBe(6083670); // 6,098,520 before tiled walls lost their plaster and paint; 6,046,390 before the tile bed; 3,460,546 before the beam and slab bar lists, two sands and finished work
     const none = calculateEstimate({ ...old, openingArea: 5000, wallUnderBeam: 5000 });
     expect([none.volumes.wall, none.volumes.plasterArea, none.quantities.total.bricks]).toEqual([0, 0, 0]);
     // A 0.23 m beam fills only part of a 0.4 m wall.
@@ -360,11 +363,12 @@ describe('corrected rules', () => {
   it('a bigger building has two teams side by side, with the same daily output each', () => {
     const big = calculateEstimate({ ...base, pileCount: 300, floors: 10, units: 6, unitArea: 1200 });
     const g = crewsFor({ ...base, pileCount: 300, floors: 10 }, big.volumes.footprint);
-    expect(g).toEqual({ piling: 2, concrete: 2, brick: 2, plaster: 2, tile: 2 });
+    // Combined round (2026-12-21): the load-bearing job's own steps (earth, footing, curing) are in the list too.
+    expect(g).toMatchObject({ piling: 2, concrete: 2, brick: 2, plaster: 2, tile: 2 });
     const row = big.labour.rows.find((r) => r.task === 'concrete')!;
     expect(row.crew).toBe(base.crewConcrete * 2);
     expect(row.days).toBe(Math.ceil(row.quantity / (base.outConcrete * 2) - 1e-9));
-    expect(crewsFor({ ...base, pileCount: 40, floors: 3 }, 100)).toEqual({ piling: 1, concrete: 1, brick: 1, plaster: 1, tile: 1 });
+    expect(crewsFor({ ...base, pileCount: 40, floors: 3 }, 100)).toMatchObject({ piling: 1, concrete: 1, brick: 1, plaster: 1, tile: 1 });
   });
 
   it('the building size for boring comes from the floors, and no borehole is made up', () => {
@@ -373,7 +377,8 @@ describe('corrected rules', () => {
     expect(soilGuidance(base, [30, 18.3]).warnings).toContain('shallowBoring');
     expect(soilGuidance(base, [30.48, 28.956]).warnings).not.toContain('shallowBoring');
     // footingDepth (after step 9) is worked out by the app, like footingLoad.
-    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['boreholes', 'boreDepths', 'buildingSize', 'footingLoad', 'footingDepth', 'pileWithoutTest']);
+    // Combined round (2026-12-21): the old finishes switch is hidden; paint, doors and tiles have their own.
+    expect(FIELDS.filter((f) => f.hidden).map((f) => f.key)).toEqual(['withFinishes', 'boreholes', 'boreDepths', 'buildingSize', 'footingLoad', 'footingDepth', 'pileWithoutTest']);
   });
 
   it('starts with 60 piles, and accepts every pile size in the brief', async () => {
@@ -590,10 +595,11 @@ describe('doors and windows, assumed from the rooms', () => {
     expect(openingsFromRooms(empty)).toBeCloseTo(57.72, 6);
     expect(openingsFromRooms({ ...empty, bedrooms: 4 })).toBeCloseTo(57.72 + 2 * 3.48, 6);
     const ten = calculateEstimate({ ...empty, floors: 10 });
-    expect(ten.volumes.wall).toBeCloseTo((150 * 2.875 - 57.72) * 0.127 * 10, 6); // 474.38 m³, not the solid 547.69
+    // Combined round (2026-12-21): the lintels, 57.72 / 1.5 × 1.25 × 0.15 = 7.215 m² of face a floor, are concrete.
+    expect(ten.volumes.wall).toBeCloseTo((150 * 2.875 - 57.72 - 7.215) * 0.127 * 10, 6); // 465.22 m³, not the solid 547.69
     // Step 5: less the 1,200 m² of tiled walls (10 floors × 120), which get tiles instead of plaster: 7,470.6 → 6,270.6.
     expect(ten.volumes.plasterArea).toBeCloseTo((150 * 2.875 - 57.72) * 2 * 10 - 1200, 6);
-    expect(calculateEstimate({ ...empty, floors: 10, openingArea: 58 }).volumes.wall).toBeCloseTo((431.25 - 58) * 0.127 * 10, 6);
+    expect(calculateEstimate({ ...empty, floors: 10, openingArea: 58 }).volumes.wall).toBeCloseTo((431.25 - 58 - 58 / 1.5 * 1.25 * 0.15) * 0.127 * 10, 6);
     expect(calculateEstimate({ ...empty, openingArea: 0 }).volumes.wall).toBeCloseTo(54.76875, 6); // solid walls when the architect says so
   });
 });

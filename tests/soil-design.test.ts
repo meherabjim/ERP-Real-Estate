@@ -131,7 +131,9 @@ describe('a load-bearing room on this soil', () => {
     expect(p).toBeGreaterThan(35);
     // 2026-12-18 BNBC loads: about 55.6 kN/m², above the plan's 50: finishes 1.5 kN/m² (was 1) and the roof's
     // 1.5 kN/m² live load are on the walls now.
-    expect(p).toBeCloseTo(55.55, 1);
+    // Combined round (2026-12-21): 55.55 → 56.23 kN/m², the walls on their centre line and the concrete lintels over
+    // the door and windows (heavier than the bricks they replace).
+    expect(p).toBeCloseTo(56.23, 1);
     expect(stripPressure({ ...base, floors: 3, units: 2, unitArea: 1000 })).toBeNull();
     expect(stripPressure(c.inputs, calculateEstimate(c.inputs))).toBe(p);
   });
@@ -145,8 +147,14 @@ describe('a load-bearing room on this soil', () => {
     expect(c.warn!.en).toContain('BH-3');
     expect(plainBangla(c.warn!.bn)).not.toMatch(/[A-Za-z]/);
     // Firm soil, or no report: the usual note only.
-    expect(room({ bearing: 200, borehole: 'X', depth: 0.9 }).warn!.en).toBe('Check the roof and the footing of load-bearing walls with an engineer.');
-    expect(room(null).warn!.en).toBe('Check the roof and the footing of load-bearing walls with an engineer.');
+    // Combined round (2026-12-21, phase 3 item 16): the note starts with the footing's width against the bearing.
+    for (const c of [room({ bearing: 200, borehole: 'X', depth: 0.9 }), room(null)]) {
+      expect(c.warn!.en).toMatch(/^Footing width: about \d+ kN a metre of wall/);
+      expect(c.warn!.en).not.toContain('too narrow');
+      expect(c.warn!.en).toMatch(/Check the roof and the footing of load-bearing walls with an engineer\.$/);
+      expect(c.warnInfo).toBe(true);
+    }
+    expect(c.warnInfo).toBeFalsy();
   });
 });
 
@@ -160,7 +168,9 @@ describe('footings deeper down, before a raft or piles (after step 9)', () => {
   // Soft clay and silt to 3 m, then firm silt (N 18 and more) at 4.6 m and sand below.
   const SOFT_TOP = report([hole('BH-1', 2, [2, 2, 20, 22, 25]), hole('BH-2', 2, [3, 2, 18, 24, 26])]);
   const house = (floors: number, deeper: ReturnType<typeof footingDepths>) => {
-    const raw = { ...base, floors, units: 1, unitArea: 1200, bedrooms: 3, washrooms: 2, plotKatha: 3, groundUse: 'house' };
+    // Piling "Automatic" (2026-12-21, owner's decision 2): this report has no pile values, so it no longer forces piles
+    // and the default "no" would give a raft; the test is about where the chooser goes when piles are allowed.
+    const raw = { ...base, floors, units: 1, unitArea: 1200, bedrooms: 3, washrooms: 2, plotKatha: 3, groundUse: 'house', withPiling: 'auto' };
     const soil = shallowSoil(SOFT_TOP.boreholes, 6)!;
     return chooseFoundation({ ...fitSpace(raw, false), soilBearing: soil.bearing }, { plan: null, soil, report: true, deeper });
   };
@@ -190,7 +200,8 @@ describe('footings deeper down, before a raft or piles (after step 9)', () => {
 
   it('goes on to piles when the soil at every depth cannot carry footings', () => {
     // In the plan's example soil, 36 and 54 kN/m² at 4.6 and 6.1 m are too little for this house.
-    const raw = { ...base, floors: 2, units: 1, unitArea: 1200, bedrooms: 3, washrooms: 2, plotKatha: 3, groundUse: 'house' };
+    // Piling "Automatic": a report with no pile values does not force piles (2026-12-21, owner's decision 2).
+    const raw = { ...base, floors: 2, units: 1, unitArea: 1200, bedrooms: 3, washrooms: 2, plotKatha: 3, groundUse: 'house', withPiling: 'auto' };
     const soil = shallowSoil(DOC.boreholes, 6)!;
     const c = chooseFoundation({ ...fitSpace(raw, false), soilBearing: soil.bearing }, { plan: null, soil, report: true, deeper: footingDepths(DOC) });
     expect(c.source).toBe('assumedPiles');

@@ -35,12 +35,16 @@ describe('6.2: rod per floor follows the column size', () => {
     // Not one equal figure any more: the ground floor (with the starter bars and the largest columns) has the most.
     expect(new Set(rod.map((x) => Math.round(x))).size).toBeGreaterThan(3);
     expect(rod[0]).toBeGreaterThan(rod[rod.length - 1]);
-    for (let k = 1; k < rod.length; k += 1) expect(rod[k]).toBeLessThanOrEqual(rod[k - 1] + 1e-6);
+    // Combined round (2026-12-21, phase 3 item 9): the rows are shared out to 0.01 kg, so allow that step.
+    for (let k = 1; k < rod.length; k += 1) expect(rod[k]).toBeLessThanOrEqual(rod[k - 1] + 0.011);
     // The parts still add up to the estimate's own materials.
     const parts = materialsByPart(i, r);
     const all = parts.reduce((a, p) => a + p.amounts.steel, 0);
-    expect(rows.reduce((a, x) => a + x.amounts.steel, 0)).toBeCloseTo(all, 6);
-    expect(rows.reduce((a, x) => a + x.cost, 0)).toBeCloseTo(parts.reduce((a, p) => a + p.cost, 0), 4);
+    // Combined round (2026-12-21, phase 3 item 9): the rows add up to the totals bought, to 0.01 kg and the taka.
+    expect(Math.abs(rows.reduce((a, x) => a + x.amounts.steel, 0) - all)).toBeLessThan(0.01);
+    expect(Math.abs(rows.reduce((a, x) => a + x.cost, 0) - Object.values(r.cost.byMaterial).reduce((a, x) => a + x, 0))).toBeLessThan(1);
+    // Against the parts before rounding: at most a bag of cement and a brick apart.
+    expect(Math.abs(rows.reduce((a, x) => a + x.cost, 0) - parts.reduce((a, p) => a + p.cost, 0))).toBeLessThan(r.cost.rates.cement + r.cost.rates.bricks + 1);
   });
   it('without tapering columns every floor is the same, as before', () => {
     const { i, r } = worked({ floors: 2, units: 2, unitArea: 1200, plotKatha: 5 });

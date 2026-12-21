@@ -27,6 +27,7 @@ import { isHighRise } from './highRise';
 import type { Inputs, Volumes } from './calc';
 import type { Text } from './fields';
 import { landSqft } from './land';
+import { isSimple, roomPlan } from './room';
 
 export type WorkId = 'earthwork' | 'filling' | 'shuttering' | 'roof' | 'paint' | 'doors' | 'plumbing' | 'electrical'
   | 'lift' | 'generator' | 'water' | 'septic' | 'boundary' | 'pileHead' | 'integrity' | 'loadTest' | 'carting'
@@ -209,7 +210,8 @@ export function workQuantities(i: Inputs, v: Volumes): Record<WorkId, number> {
   const water = isOn(i, 'withWater');
   const paint = isOn(i, 'withPaint');
   const doors = isOn(i, 'withDoors');
-  const points = isOn(i, 'withElectrical') ? Math.max(0, Math.round(Number(i.electricPoints) || 0)) : 0;
+  // Electric points are a room-mode value (fields.ts ROOM_ONLY): one left over after switching to flats is not used.
+  const points = isOn(i, 'withElectrical') && roomPlan(i) ? Math.max(0, Math.round(Number(i.electricPoints) || 0)) : 0;
   const land = landSqft(i);
   const plot = land ? 4 * Math.sqrt(land) * FT - GATE : 0;
   return {
@@ -291,6 +293,40 @@ function basisOf(id: WorkId, i: Inputs, v: Volumes, quantity: number): Text | nu
   return null;
 }
 
+/**
+ * The switches as they were for this estimate, on and off, so the printed estimate says what is and is not counted
+ * (combined round, phase 5 item 6, 2026-12-21). `i` is the estimate's worked-out inputs; a simple job leaves out the
+ * big-building services it never has.
+ */
+export function switchList(i: Inputs): { on: Text[]; off: Text[] } {
+  const simple = isSimple(i);
+  const rows: [Text, boolean, boolean?][] = [
+    [t('পাইলিং', 'Piling'), Number(i.pileCount) > 0],
+    [t('সিঁড়ি', 'Stairs'), stairFlights(i) > 0],
+    [t('ছাদে ওঠার সিঁড়ি', 'Stair to the roof'), isOn(i, 'withRoofStair')],
+    [t('মাটি কাটা', 'Excavation'), isOn(i, 'withEarthwork')],
+    [t('বালি ভরাট', 'Sand filling'), isOn(i, 'withFilling')],
+    [t('ডিপিসি', 'DPC'), isOn(i, 'withDpc')],
+    [t('শাটারিং', 'Shuttering'), isOn(i, 'withShuttering')],
+    [t('দরজা-জানালা', 'Doors and windows'), isOn(i, 'withDoors')],
+    [t('টাইলস', 'Tiles'), isOn(i, 'withTiles')],
+    [t('রং', 'Paint'), isOn(i, 'withPaint')],
+    [t('বিদ্যুতের কাজ', 'Electrical work'), isOn(i, 'withElectrical')],
+    [t('পানি ও স্যানিটারি', 'Water and sanitary'), isOn(i, 'withWater')],
+    [t('ছাদের পানিরোধী কাজ', 'Roof waterproofing'), isOn(i, 'withRoof')],
+    [t('পানির ট্যাংক', 'Water tanks'), isOn(i, 'withWaterTank'), simple],
+    [t('সেপটিক ট্যাংক', 'Septic tank'), isOn(i, 'withSeptic'), simple],
+    [t('সীমানা দেয়াল', 'Boundary wall'), isOn(i, 'withBoundary')],
+    [t('কাটা মাটি সরানো', 'Carting away soil'), isOn(i, 'withCarting')],
+    [t('লিফট', 'Lift'), hasLift(i), simple],
+    [t('জেনারেটর', 'Generator'), hasGenerator(i), simple],
+    [t('বিদ্যুৎ সাবস্টেশন', 'Substation'), hasSubstation(i), simple],
+    [t('অগ্নিনির্বাপণ', 'Fire fighting'), hasFire(i), simple],
+  ];
+  const shown = rows.filter(([, on, hide]) => on || !hide);
+  return { on: shown.filter(([, on]) => on).map(([x]) => x), off: shown.filter(([, on]) => !on).map(([x]) => x) };
+}
+
 export function otherWorks(i: Inputs, v: Volumes) {
   const q = workQuantities(i, v);
   const rows: WorkRow[] = workIds.map((id) => {
@@ -301,15 +337,17 @@ export function otherWorks(i: Inputs, v: Volumes) {
     return { id, name: w.name, quantity: q[id], unit: w.unit, rate, cost: q[id] * rate, interior: w.interior, ...(basis ? { basis } : {}) };
   }).filter((r) => r.quantity > 0 && r.rate > 0);
   const total = rows.reduce((a, r) => a + r.cost, 0);
+  const simple = isSimple(i);
   // What the user switched off, for the list of what the cost leaves out.
   const off: Text[] = [
     // A lift is only listed as left out where the rules ask for one.
     ...(!hasLift(i) && (i.buildingFloors ?? i.floors) >= LIFT_FLOORS ? [t('লিফট', 'Lift')] : []),
-    ...(i.withGenerator === 'no' ? [t('জেনারেটর', 'Generator')] : []),
+    // A small simple job does not list the big-building services it never has (phase 4).
+    ...(i.withGenerator === 'no' && !simple ? [t('জেনারেটর', 'Generator')] : []),
     ...(!isOn(i, 'withElectrical') ? [t('বিদ্যুতের কাজ', 'Electrical work')] : []),
     ...(!isOn(i, 'withWater') ? [t('পানি ও স্যানিটারি লাইন (পাইপ, ফিটিংস)', 'Water and sanitary lines (pipes, fittings)')] : []),
-    ...(!isOn(i, 'withWaterTank') ? [t('পানির ট্যাংক', 'Water tanks')] : []),
-    ...(!isOn(i, 'withSeptic') ? [t('সেপটিক ট্যাংক', 'Septic tank')] : []),
+    ...(!isOn(i, 'withWaterTank') && !simple ? [t('পানির ট্যাংক', 'Water tanks')] : []),
+    ...(!isOn(i, 'withSeptic') && !simple ? [t('সেপটিক ট্যাংক', 'Septic tank')] : []),
     ...(!isOn(i, 'withPaint') ? [t('রং', 'Paint')] : []),
     ...(!isOn(i, 'withDoors') ? [t('দরজা-জানালা', 'Doors and windows')] : []),
     ...(!isOn(i, 'withTiles') ? [t('টাইলস (মেঝে সাধারণ সিমেন্টের ধরা হয়েছে)', 'Tiles (the floors are priced as plain cement)')] : []),
@@ -329,7 +367,7 @@ export function otherWorks(i: Inputs, v: Volumes) {
     ...(i.pileCount > 0 && !isOn(i, 'withIntegrity') ? [t('পাইল ইন্টিগ্রিটি টেস্ট', 'Pile integrity tests')] : []),
   ];
   const has = (id: WorkId) => rows.some((r) => r.id === id);
-  return { rows, total, off, interior: rows.filter((r) => r.interior).reduce((a, r) => a + r.cost, 0),
+  return { rows, total, off, simple, interior: rows.filter((r) => r.interior).reduce((a, r) => a + r.cost, 0),
     /** Boundary wall is left out because the plot size is not known. */
     noPlot: !i.noGround && landSqft(i) === null && isOn(i, 'withBoundary') && (Number(i.rateBoundary) || 0) > 0,
     /** Which of the usual left-out items are priced here, so the list of what is not included can drop them. */

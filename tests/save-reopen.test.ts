@@ -48,14 +48,16 @@ const CASES: Case[] = [
     context: { ...NO_REPORT, report: true, doc: SOFT_TOP }, expect: { kind: 'footing', source: 'footing', footingDepth: 4.6 } },
   { name: 'combined footings', values: { floors: 2, units: 2, unitArea: 1500, plotKatha: 5, soilBearing: 60 }, expect: { kind: 'footing', source: 'footing', combined: true } },
   { name: 'raft', values: { floors: 3, units: 2, unitArea: 1500, plotKatha: 5, soilBearing: 60 }, expect: { kind: 'mat', source: 'raft' } },
-  { name: 'assumed piles (6 floors, 2 × 1200 sq ft)', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5 }, expect: { kind: 'pile', source: 'assumedPiles', pileRaft: false } },
-  { name: 'pile raft on assumed piles', values: { floors: 8, units: 2, unitArea: 1200, plotKatha: 5 }, expect: { kind: 'pile', source: 'assumedPiles', pileRaft: true, closest: false } },
-  { name: 'closest pile raft', values: { floors: 20, units: 1, unitArea: 1200, plotKatha: 5, soilBearing: 100 }, expect: { kind: 'pile', source: 'assumedPiles', pileRaft: true, closest: true } },
+  // Piling on "Automatic" for piles on the assumed soil (off by default since the combined round, 2026-12-21).
+  { name: 'assumed piles (6 floors, 2 × 1200 sq ft)', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'auto' }, expect: { kind: 'pile', source: 'assumedPiles', pileRaft: false } },
+  { name: 'pile raft on assumed piles', values: { floors: 8, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'auto' }, expect: { kind: 'pile', source: 'assumedPiles', pileRaft: true, closest: false } },
+  { name: 'closest pile raft', values: { floors: 20, units: 1, unitArea: 1200, plotKatha: 5, soilBearing: 100, withPiling: 'auto' }, expect: { kind: 'pile', source: 'assumedPiles', pileRaft: true, closest: true } },
   // The pile sizes and capacities stand in for a soil report's; the server part is the saving and reading back.
   { name: 'piles from the soil report', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5 }, context: REPORT_PILES, expect: { kind: 'pile', source: 'report' } },
-  // Owner, 21 Dec 2026 (full round, item 1): "No" never drops the foundation. 6 floors need piles, so they stay counted
-  // (it was none/none); a 2-floor building that does not need them falls back to footings.
-  { name: 'piling switch "No" where piles are needed', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'no' }, expect: { kind: 'pile', source: 'assumedPiles' } },
+  // Owner, 21 Dec 2026 (full round, item 1): "No" never drops the foundation. Combined round (owner's answer the same
+  // day): 6 floors that need piles get a raft on the assumed soil, flagged for a soil test (it was assumed piles);
+  // a 2-floor building that does not need them falls back to footings.
+  { name: 'piling switch "No" where piles are needed', values: { floors: 6, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'no' }, expect: { kind: 'mat', source: 'raft' } },
   { name: 'piling switch "No" where piles are not needed', values: { floors: 2, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'no' }, expect: { kind: 'footing', source: 'footing' } },
   { name: 'a 100 sq ft room', values: { buildingType: 'room', floors: 1, unitArea: 100, plotKatha: 1 }, expect: { kind: 'strip', source: 'strip' } },
   { name: 'a 2-floor small room', values: { buildingType: 'room', floors: 2, unitArea: 100, plotKatha: 1 }, expect: { kind: 'strip', source: 'strip' } },
@@ -154,7 +156,8 @@ describe('saving and opening an estimate through the server', () => {
   }
 
   it('keeps the totals only for the revision just saved, and shows old and new totals when they differ', async () => {
-    const before = open({ floors: 2, units: 2, unitArea: 1200, plotKatha: 5 }, NO_REPORT);
+    // 6 katha (2026-12-21): with piling off by default, 5 katha would be the same values as a case above, a duplicate.
+    const before = open({ floors: 2, units: 2, unitArea: 1200, plotKatha: 6 }, NO_REPORT);
     const i = before.choice.inputs;
     const r = calculateEstimate(i);
     const id = await rpc<string>('save_estimate', { p_id: null, p_revision: null, p_name: 'Totals check', p_project: null,

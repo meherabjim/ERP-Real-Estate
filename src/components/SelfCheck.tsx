@@ -1,4 +1,5 @@
 /** The estimate's own check: each figure against its usual range, with the reason to look again when it is outside. */
+import { AlertTriangle, Check, X } from 'lucide-react';
 import { useApp } from '../context/App';
 import type { Inputs, Result } from '../estimator/calc';
 import { selfChecks, type CheckState } from '../estimator/selfCheck';
@@ -19,7 +20,7 @@ export function SelfCheckTable({ inputs, result, print = false }: { inputs: Inpu
           table wider than its card; the result word stays on one line. */}
       <div className="overflow-x-auto">
       <table className="table table-fixed min-w-[32rem]">
-        <colgroup><col className="w-[38%]" /><col className="w-[20%]" /><col className="w-[26%]" /><col className="w-[16%]" /></colgroup>
+        <colgroup><col className="w-[34%]" /><col className="w-[20%]" /><col className="w-[24%]" /><col className="w-[22%]" /></colgroup>
         <thead><tr><th>{tr('যা দেখা হলো', 'Checked')}</th><th className="text-end">{tr('এই এস্টিমেটে', 'This estimate')}</th><th className="text-end">{tr('সাধারণত', 'Usually')}</th><th className="whitespace-nowrap">{tr('ফল', 'Result')}</th></tr></thead>
         <tbody>
           {checks.map((c) => (
@@ -27,7 +28,14 @@ export function SelfCheckTable({ inputs, result, print = false }: { inputs: Inpu
               <td>{tr(...c.name)}{c.why && <span className="block text-xs text-muted">{tr(...c.why)}</span>}</td>
               <td className="text-end tabular-nums">{tr(...c.value)}</td>
               <td className="text-end tabular-nums">{tr(...c.usual)}</td>
-              <td className={`whitespace-nowrap ${c.state === 'ok' ? 'font-semibold text-good' : 'font-semibold text-warn'}`}>{c.id === 'foundation' ? tr('নেই', 'Missing') : tr(...STATE[c.state])}</td>
+              {/* One status palette with an icon, so a black-and-white print still reads (combined round, phase 5):
+                  green usual, amber look again, red only for a missing foundation. */}
+              <td className={`whitespace-nowrap font-semibold ${c.id === 'foundation' ? 'text-bad' : c.state === 'ok' ? 'text-good' : 'text-warn'}`} data-state={c.id === 'foundation' ? 'error' : c.state === 'ok' ? 'ok' : 'check'}>
+                <span className="inline-flex items-center gap-1">
+                  {c.id === 'foundation' ? <X size={12} aria-hidden /> : c.state === 'ok' ? <Check size={12} aria-hidden /> : <AlertTriangle size={12} aria-hidden />}
+                  {c.id === 'foundation' ? tr('নেই', 'Missing') : tr(...STATE[c.state])}
+                </span>
+              </td>
             </tr>
           ))}
         </tbody>

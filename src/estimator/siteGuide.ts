@@ -15,7 +15,8 @@
  *   at least 1.4 / 500 of b × d.
  * - Strength: 0.9 × 500 MPa × 0.9 d. Shear and deflection are not checked here.
  */
-import { STRIP, type Inputs, type Result } from './calc';
+import { aggregates, STRIP, type Inputs, type Result } from './calc';
+import { steelBySize } from './boq';
 import { beamDetail, slabDetail, spanOf } from './bars';
 import { DETAIL, FOOTING, footingDepthOf, RAFT } from './piling';
 import { factoredLoad, LOADS } from './loads';
@@ -309,11 +310,16 @@ export function siteGuide(i: Inputs, r: Result, perPileKn: number | null, fromRe
   });
 
   const mix = mixRatio(i);
+  // Name the coarse aggregate actually used, and the overlap for the largest bar actually used (combined round, 2026-12-21).
+  const khoa = aggregates(i).frame === 'brick';
+  const coarse: [string, string] = khoa ? ['খোয়া', 'brick chips'] : ['পাথর', 'stone'];
+  const sizes = Object.entries(steelBySize(i, r)).filter(([k, kg]) => k.startsWith('steel_') && kg > 0).map(([k]) => Number(k.slice(6)));
+  const lapBar = sizes.length ? Math.max(...sizes) : 16;
   parts.push({
     id: 'general', title: ['সব কাজে', 'For all the work'], lines: [
       ['৫০০ গ্রেডের (B500) রড। রড আগুনে গরম করে বাঁকাবেন না।', 'Grade 500 (B500) bars. Never heat bars to bend them.'],
-      [`কংক্রিট ১ : ${num(mix.sand)} : ${num(mix.stone)} (সিমেন্ট : বালু : পাথর), প্রতি ঘনমিটারে ${num(i.cementPerM3 as number)} ব্যাগ সিমেন্ট; পানি যত কম সম্ভব। লিন কংক্রিট ১ : ৩ : ৬।`, `Concrete 1 : ${num(mix.sand)} : ${num(mix.stone)} (cement : sand : stone), ${num(i.cementPerM3 as number)} bags of cement a cubic metre, with as little water as it needs. Lean concrete 1 : 3 : 6.`],
-      [`রড জোড়া দিলে অন্তত ${DETAIL.lap} রডের ব্যাস (১৬ মিমি রডে ${mm((DETAIL.lap * 16) / 1000)} মিমি) একটার ওপর আরেকটা রাখুন।`, `Where bars are joined, overlap them by at least ${DETAIL.lap} bar widths (${mm((DETAIL.lap * 16) / 1000)} mm for 16 mm bars).`],
+      [`কংক্রিট ১ : ${num(mix.sand)} : ${num(mix.stone)} (সিমেন্ট : বালু : ${coarse[0]}), প্রতি ঘনমিটারে ${num(i.cementPerM3 as number)} ব্যাগ সিমেন্ট; পানি যত কম সম্ভব। লিন কংক্রিট ১ : ৩ : ৬।`, `Concrete 1 : ${num(mix.sand)} : ${num(mix.stone)} (cement : sand : ${coarse[1]}), ${num(i.cementPerM3 as number)} bags of cement a cubic metre, with as little water as it needs. Lean concrete 1 : 3 : 6.`],
+      [`রড জোড়া দিলে অন্তত ${DETAIL.lap} রডের ব্যাস (${lapBar} মিমি রডে ${mm((DETAIL.lap * lapBar) / 1000)} মিমি) একটার ওপর আরেকটা রাখুন।`, `Where bars are joined, overlap them by at least ${DETAIL.lap} bar widths (${mm((DETAIL.lap * lapBar) / 1000)} mm for ${lapBar} mm bars).`],
       ['ঢালাইয়ের সময় ভাইব্রেটর দিন। ঢালাইয়ের পর অন্তত ১৪ দিন পানি দিয়ে ভিজিয়ে রাখুন।', 'Use a vibrator while pouring. Keep the concrete wet for at least 14 days after.'],
       noBeams
         ? ['শাটারিং খোলা: ব্যান্ডের পাশ ২ দিন পর, স্ল্যাবের নিচ ১৪ দিন পর।', 'Remove the formwork: band sides after 2 days, under the slab after 14 days.']

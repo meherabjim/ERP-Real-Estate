@@ -125,15 +125,15 @@
   @page { size: A4; margin: 14mm; }
   :root, :root[data-theme="dark"] {
     color-scheme: light;
-    --c-page: #fff; --c-surface: #fff; --c-sunken: #f1f4f5; --c-line: #c4cfd3;
-    --c-ink: #000; --c-muted: #3c4a50; --c-accent: #1d4f91; --c-accent-soft: #e1ebf8;
+    --c-page: #fff; --c-surface: #fff; --c-sunken: #f1f4f5; --c-line: #8fa0a8;
+    --c-ink: #000; --c-muted: #2b373c; --c-accent: #1d4f91; --c-accent-soft: #e1ebf8;
     --c-good: #0b7a35; --c-warn: #8a5300; --c-warn-soft: #fff; --c-bad: #b3261e; --c-bad-soft: #fff;
   }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   body { font-size: 10.5pt; }
   .no-print { display: none !important; }
   .print-only { display: block !important; }
-  .card { border-radius: 4px; padding: 10px; }
+  .card { border-radius: 4px; padding: 10px; border: 1px solid var(--c-line); }
   .card, tr { break-inside: avoid; }
   .print-break-ok { break-inside: auto; }
   h2, h3 { break-after: avoid; }
@@ -141,17 +141,21 @@
   /* The estimate uses small text, and its table headings repeat on each page. */
   .estimate-report { font-size: 9.5pt; line-height: 1.45; }
   @page {
-    @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #51607a; }
-    @top-left { font-size: 8pt; color: #51607a; }
-    @top-right { font-size: 8pt; color: #51607a; }
+    @bottom-right { content: counter(page) " / " counter(pages); font-size: 9pt; color: #2b373c; }
+    @top-left { font-size: 9pt; color: #2b373c; }
+    @top-right { font-size: 9pt; color: #2b373c; }
   }
-  .estimate-report .report-values { font-size: 7.6pt; line-height: 1.32; }
+  .estimate-report .report-values { font-size: 9pt; line-height: 1.32; }
   .estimate-report .report-heading { border-bottom: 1px solid #c9d6e8; padding-bottom: 4px; break-after: avoid; }
   .estimate-report .table { border: 1px solid var(--c-line); border-radius: 6px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
-  .estimate-report .table thead th { background: #0c1f3f; color: #fff; font-weight: 600; border-bottom: 0; }
+  /* Light headings with dark text and a thin navy line (combined round, phase 5): no dark blocks on the page. */
+  .estimate-report .table thead th { background: #eef3fa; color: #0c1f3f; font-weight: 700; border-bottom: 1.5px solid #0c1f3f; }
   .estimate-report .table tbody tr:nth-child(even) > td { background: #f6f8fc; }
   .estimate-report .table tfoot > tr > * { background: #eef3fa; color: #0c1f3f; border-top: 1px solid #c9d6e8; }
-  .estimate-report .table, .estimate-report .text-xs { font-size: 8.5pt; line-height: 1.4; }
+  .estimate-report .table, .estimate-report .text-xs { font-size: 9pt; line-height: 1.4; }
+  /* Nothing smaller than 9 pt on paper. */
+  .estimate-report [class*="text-[7"], .estimate-report [class*="text-[8"] { font-size: 9pt !important; }
+  .estimate-report .border-line, .estimate-report [class*="border-[#c9d6e8]"] { border-color: var(--c-line) !important; }
   .estimate-report .table :is(th, td) { padding: 3px 6px; }
   .estimate-report thead { display: table-header-group; }
   .estimate-report tfoot { display: table-row-group; } /* so a total is printed once, at the end */

@@ -6,7 +6,10 @@
 --     - the load test's safety factor (2) as its own default;
 --     - doors and windows of one room (count and size), the shop's rolling shutter (width, height, rate) and back door;
 --     - their own switches for the water tanks, the septic tank and the damp-proof course (DPC, with its rate);
---     - electric points one by one, with a rate a point.
+--     - electric points one by one, with a rate a point;
+--     - the self-check's usual ranges a sq ft (owner, 2026-12-21): steel on piles up to 5.6 kg, without piles up to
+--       5 kg, cement up to 0.56 bag; a small load-bearing job steel 0.8 to 4.1 kg, cement 0.3 to 0.9 bag, bricks 8 to
+--       40, chips 0.4 to 2.5 cft.
 --   * New defaults: generator and piling "no"; paint, electrical and water lines empty, which means "by the kind of
 --     building": on for flats of 2 floors or more, off for one room or one floor (inputs.ts modeDefault).
 --   * Saved estimates keep their totals: the old effect of each changed switch is written into them.
@@ -77,6 +80,18 @@ insert into public.estimator_inputs (key, sort, kind, min_value, max_value, choi
       as v(key, n, kind, min_value, max_value, choices, optional, default_value)
 on conflict (key) do nothing;
 
+-- After overlapPct.
+update public.estimator_inputs set sort = sort + 3
+  where sort > (select sort from public.estimator_inputs where key = 'overlapPct');
+insert into public.estimator_inputs (key, sort, kind, min_value, max_value, choices, optional, default_value, rate_key)
+  select v.key, s.sort + v.n, v.kind, v.min_value, v.max_value, v.choices, v.optional, v.default_value, null
+  from (select sort from public.estimator_inputs where key = 'overlapPct') s,
+    (values ('crewEarth', 1, 'number', 1::numeric, 100::numeric, '{}'::text[], false, '6'::jsonb),
+            ('outEarth', 2, 'number', 0.5::numeric, 500::numeric, '{}'::text[], false, '8'::jsonb),
+            ('curingDays', 3, 'number', 0::numeric, 60::numeric, '{}'::text[], false, '14'::jsonb))
+      as v(key, n, kind, min_value, max_value, choices, optional, default_value)
+on conflict (key) do nothing;
+
 -- After withDoors.
 update public.estimator_inputs set sort = sort + 1
   where sort > (select sort from public.estimator_inputs where key = 'withDoors');
@@ -108,6 +123,28 @@ insert into public.estimator_inputs (key, sort, kind, min_value, max_value, choi
   from (select sort from public.estimator_inputs where key = 'rateElectrical') s,
     (values ('electricPoints', 1, 'integer', 0::numeric, 500::numeric, '{}'::text[], true, 'null'::jsonb),
             ('ratePoint', 2, 'number', 0::numeric, 100000::numeric, '{}'::text[], false, '1500'::jsonb))
+      as v(key, n, kind, min_value, max_value, choices, optional, default_value)
+on conflict (key) do nothing;
+
+
+
+-- After feesAmount.
+update public.estimator_inputs set sort = sort + 11
+  where sort > (select sort from public.estimator_inputs where key = 'feesAmount');
+insert into public.estimator_inputs (key, sort, kind, min_value, max_value, choices, optional, default_value, rate_key)
+  select v.key, s.sort + v.n, v.kind, v.min_value, v.max_value, v.choices, v.optional, v.default_value, null
+  from (select sort from public.estimator_inputs where key = 'feesAmount') s,
+    (values ('checkSteelPilesMax', 1, 'number', 0::numeric, 20::numeric, '{}'::text[], false, '5.6'::jsonb),
+            ('checkSteelMax', 2, 'number', 0::numeric, 20::numeric, '{}'::text[], false, '5'::jsonb),
+            ('checkCementMax', 3, 'number', 0::numeric, 5::numeric, '{}'::text[], false, '0.56'::jsonb),
+            ('lbSteelMin', 4, 'number', 0::numeric, 20::numeric, '{}'::text[], false, '0.8'::jsonb),
+            ('lbSteelMax', 5, 'number', 0::numeric, 20::numeric, '{}'::text[], false, '4.1'::jsonb),
+            ('lbCementMin', 6, 'number', 0::numeric, 5::numeric, '{}'::text[], false, '0.3'::jsonb),
+            ('lbCementMax', 7, 'number', 0::numeric, 5::numeric, '{}'::text[], false, '0.9'::jsonb),
+            ('lbBricksMin', 8, 'number', 0::numeric, 200::numeric, '{}'::text[], false, '8'::jsonb),
+            ('lbBricksMax', 9, 'number', 0::numeric, 200::numeric, '{}'::text[], false, '40'::jsonb),
+            ('lbChipsMin', 10, 'number', 0::numeric, 20::numeric, '{}'::text[], false, '0.4'::jsonb),
+            ('lbChipsMax', 11, 'number', 0::numeric, 20::numeric, '{}'::text[], false, '2.5'::jsonb))
       as v(key, n, kind, min_value, max_value, choices, optional, default_value)
 on conflict (key) do nothing;
 

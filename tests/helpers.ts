@@ -12,13 +12,22 @@ export const sqlFiles: SqlFiles = {
 };
 
 /**
+ * What migration 20260101006600 (combined round, 2026-12-21) writes into a saved estimate with everything ticked: a
+ * missing generator or piling choice is "auto" as before, the water and septic tanks follow the water lines, paint and
+ * doors are on with the finishes, and no DPC. The checks written before that round keep their scope with it; only the
+ * lintels, now always counted (owner's prompt, phase 3), change their numbers.
+ */
+export const COMBINED_SAVED = { withGenerator: 'auto', withPiling: 'auto', withWaterTank: true, withSeptic: true, withPaint: true,
+  withDoors: true, withDpc: false } as const;
+
+/**
  * The scope every estimate had before steps 4 and 5 of the estimate plan, when a missing switch was on: the roof
  * waterproofing and sand filling in, one stair flight a floor, substation and fire system automatic from 6 floors, the
  * outer walls as thick as the others (5 inches) and tiles with the finishes. Migrations 20260101005200 and 5300 write
  * the same into saved estimates; the checks written for "everything ticked" use it too.
  */
 export const OLD_SCOPE = { withRoof: true, withFilling: true, withStair: 'yes', withRoofStair: true, withSubstation: 'auto', withFire: 'auto',
-  outerWallThickness: 0.127, withTiles: true } as const;
+  outerWallThickness: 0.127, withTiles: true, ...COMBINED_SAVED } as const;
 
 /**
  * What migration 20260101005200 (step 4) does to a saved estimate's inputs, in the same order: the switches that were

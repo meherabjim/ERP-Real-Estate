@@ -7,7 +7,7 @@ import { concreteLiftWalls, concreteStairs, isHighRise } from './highRise';
 import { FRAME } from './bars';
 import { stairFlights } from './works';
 import {
-  bricksPerM3, CC_FLOOR, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, STRIP, wasteOf,
+  BAND_BARS, bandMainKgPerM, bricksPerM3, CC_FLOOR, gradeBeamSize, LEAN, MATERIAL_IDS, SOLING_BRICKS, STRIP, wasteOf,
   type Inputs, type MaterialId, type Result,
 } from './calc';
 import type { Text } from './fields';
@@ -75,9 +75,14 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
     },
     {
       id: 'strip', name: t('দেয়ালের নিচে ইটের ধাপ ফুটিং', 'Stepped brick strip footing'),
-      work: t(`দেয়ালের নিচে ${n(v.strip?.length ?? 0, 1)} মিটার: ইট ${n(v.strip?.brick ?? 0, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(stripLean, 2)} ঘনমিটার`,
-        `${n(v.strip?.length ?? 0, 1)} m under the walls: ${n(v.strip?.brick ?? 0, 2)} m³ of brickwork on ${n(stripLean, 2)} m³ of lean concrete`),
-      amounts: { ...concrete(0, 0, false, stripLean), bricks: (v.strip?.brick ?? 0) * bricksPerM3(i) * w('bricks') },
+      // The footing's own mortar (combined round, phase 3 item 2), not only the lean concrete's cement.
+      work: t(`দেয়ালের নিচে ${n(v.strip?.length ?? 0, 1)} মিটার: ইট ${n(v.strip?.brick ?? 0, 2)} ঘনমিটার, মসলা ${n(v.stripMortar, 2)} ঘনমিটার, নিচে লিন কংক্রিট ${n(stripLean, 2)} ঘনমিটার`,
+        `${n(v.strip?.length ?? 0, 1)} m under the walls: ${n(v.strip?.brick ?? 0, 2)} m³ of brickwork with ${n(v.stripMortar, 2)} m³ of mortar, on ${n(stripLean, 2)} m³ of lean concrete`),
+      amounts: (() => {
+        const lean = concrete(0, 0, false, stripLean);
+        return { ...lean, bricks: (v.strip?.brick ?? 0) * bricksPerM3(i) * w('bricks'),
+          cement: lean.cement + v.stripMortar * i.mortarCement * w('cement'), local_sand: lean.local_sand + v.stripMortar * i.mortarSand * w('local_sand') };
+      })(),
     },
     {
       id: 'gradeBeam', name: t('গ্রেড বিম', 'Grade beams'),
@@ -134,17 +139,18 @@ export function materialsByPart(i: Inputs, r: Result): PartRow[] {
       amounts: concrete(v.concrete.liftWall, fr.liftKg, frameStone),
     },
     {
-      id: 'band', name: t('দেয়ালের ওপর আরসিসি ব্যান্ড', 'RCC band on the walls'),
-      work: t(`${n(v.bandLength, 1)} মিটার, ${n(STRIP.band * 1000, 0)} মিমি গভীর; ${n(v.concrete.band, 2)} ঘনমিটার`, `${n(v.bandLength, 1)} m, ${n(STRIP.band * 1000, 0)} mm deep; ${n(v.concrete.band, 2)} m³`),
+      id: 'band', name: v.bandLength > 0 ? t('দেয়ালের ওপর আরসিসি ব্যান্ড ও লিন্টেল', 'RCC band on the walls and lintels') : t('দরজা-জানালার ওপর লিন্টেল', 'Lintels over the doors and windows'),
+      work: t(`${v.bandLength > 0 ? `ব্যান্ড ${n(v.bandLength, 1)} মিটার, ` : ''}লিন্টেল ${n(v.lintelLength, 1)} মিটার, ${n(STRIP.band * 1000, 0)} মিমি গভীর; ${n(v.concrete.band, 2)} ঘনমিটার; রড ${BAND_BARS.mainBars}টি ${BAND_BARS.mainMm} মিমি, রিং ${BAND_BARS.ringMm} মিমি ${n(BAND_BARS.ringAt * 1000, 0)} মিমি পরপর`,
+        `${v.bandLength > 0 ? `band ${n(v.bandLength, 1)} m, ` : ''}lintels ${n(v.lintelLength, 1)} m, ${n(STRIP.band * 1000, 0)} mm deep; ${n(v.concrete.band, 2)} m³; ${BAND_BARS.mainBars} bars of ${BAND_BARS.mainMm} mm, ${BAND_BARS.ringMm} mm rings ${n(BAND_BARS.ringAt * 1000, 0)} mm apart`),
       amounts: concrete(v.concrete.band, fr.bandKg, frameStone),
     },
     {
       id: 'wall', name: t('ইটের দেয়াল', 'Brick walls'),
-      work: t(`${n(v.wall + v.parapet, 2)} ঘনমিটার দেয়াল (ছাদের প্যারাপেট ${n(v.parapet, 2)} সহ), ${n(v.mortar, 2)} ঘনমিটার মসলা (দরজা-জানালা বাদে)`,
-        `${n(v.wall + v.parapet, 2)} m³ of wall (with ${n(v.parapet, 2)} of roof parapet) and ${n(v.mortar, 2)} m³ of mortar (openings left out)`),
+      work: t(`${n(v.wall + v.parapet, 2)} ঘনমিটার দেয়াল (ছাদের প্যারাপেট ${n(v.parapet, 2)} সহ), ${n(v.mortar - v.stripMortar, 2)} ঘনমিটার মসলা (দরজা-জানালা বাদে)`,
+        `${n(v.wall + v.parapet, 2)} m³ of wall (with ${n(v.parapet, 2)} of roof parapet) and ${n(v.mortar - v.stripMortar, 2)} m³ of mortar (openings left out)`),
       amounts: {
         ...none, bricks: (v.wall + v.parapet) * bricksPerM3(i) * w('bricks'),
-        cement: v.mortar * i.mortarCement * w('cement'), local_sand: v.mortar * i.mortarSand * w('local_sand'),
+        cement: (v.mortar - v.stripMortar) * i.mortarCement * w('cement'), local_sand: (v.mortar - v.stripMortar) * i.mortarSand * w('local_sand'),
       },
     },
     {
@@ -205,6 +211,10 @@ export function steelBySize(i: Inputs, r: Result): Record<string, number> {
   put(FRAME.stair.mainMm, (fr.stairKg * 2) / 3);
   put(FRAME.stair.crossMm, fr.stairKg / 3);
   put(FRAME.lift.mm, fr.liftKg);
+  // The band and lintels: 4 bars of 10 mm a metre, the rest 8 mm rings (calc.ts BAND_BARS).
+  const bandM = fr.bandKg / STRIP.bandKgPerM;
+  put(BAND_BARS.mainMm, Math.min(fr.bandKg, bandM * bandMainKgPerM));
+  put(BAND_BARS.ringMm, Math.max(0, fr.bandKg - bandM * bandMainKgPerM));
   const rest = r.quantities.net.steel - sized;
   if (rest > 1e-9) out.steel = (out.steel ?? 0) + rest * w;
   return out;

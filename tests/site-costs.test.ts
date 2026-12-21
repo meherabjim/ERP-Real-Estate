@@ -491,11 +491,12 @@ describe('a pile raft', () => {
     expect(selfChecks(low, calculateEstimate(low)).some((x) => x.id === 'quake')).toBe(false);
   });
 
-  it('lists the settings as they count: paint off with the finishes, and what "Automatic" came to', () => {
+  it('lists the settings as they count: paint on its own switch, and what "Automatic" came to', () => {
     const field = (k: string) => FIELDS.find((f) => f.key === k)!;
     const i: Inputs = { ...base, floors: 10, withFinishes: false, withPaint: true, withLift: 'no', withGenerator: 'auto' };
-    expect(valueText(field('withPaint'), i, 'en')).toBe('No (finishes are off)');
-    expect(valueText(field('withPaint'), { ...i, withFinishes: true }, 'en')).toBe('Yes');
+    // Combined round (owner, 2026-12-21): paint has its own switch; the old finishes switch no longer turns it off.
+    expect(valueText(field('withPaint'), i, 'en')).toBe('Yes');
+    expect(valueText(field('withPaint'), { ...i, withPaint: false }, 'en')).toBe('No');
     expect(valueText(field('withGenerator'), i, 'en')).toMatch(/\(not counted, as there is no lift\)$/);
     expect(valueText(field('withGenerator'), { ...i, withLift: 'yes' }, 'en')).toMatch(/\(counted\)$/);
     expect(valueText(field('withGenerator'), i, 'bn')).toMatch(/\(ধরা হয়নি, লিফট নেই\)$/);
@@ -530,8 +531,9 @@ describe('a pile raft', () => {
     expect(off.quantities.bed.cement).toBeGreaterThan(0);
     expect(off.quantities.bed.m3).toBeCloseTo(off.volumes.area.m2 * 0.025, 9);
     const usual = (i: Inputs, r: typeof on) => selfChecks(i, r).find((x) => x.id === 'cement')!.usual[1];
-    expect(usual({ ...base, withTiles: true }, on)).toBe('0.35 to 0.55 bags');
-    expect(usual({ ...base, withTiles: false }, off)).toBe('0.35 to 0.55 bags');
+    // The top of the cement range is the admin's default, 0.56 from 2026-12-21 (owner's decision; it was 0.55).
+    expect(usual({ ...base, withTiles: true }, on)).toBe('0.35 to 0.56 bags');
+    expect(usual({ ...base, withTiles: false }, off)).toBe('0.35 to 0.56 bags');
   });
 });
 

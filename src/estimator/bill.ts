@@ -13,7 +13,7 @@ import { materialsByPart, type PartId, type PartRow } from './boq';
 import { columnFloorWeights, columnPart, floorBoq } from './reportParts';
 import { columnStages } from './piling';
 import { stairFlights, type WorkId } from './works';
-import { gradeBeamSize, MATERIAL_IDS, PARAPET, pileVolume, STRIP, wasteOf, type Inputs, type MaterialId, type Result } from './calc';
+import { gradeBeamSize, LINTEL, MATERIAL_IDS, PARAPET, pileVolume, STRIP, wasteOf, type Inputs, type MaterialId, type Result } from './calc';
 import type { Text } from './fields';
 
 const t = (bn: string, en: string): Text => ({ bn, en });
@@ -106,7 +106,10 @@ function measureOf(i: Inputs, r: Result, id: PartId): { unit: string; lines: Mea
     case 'liftWall':
       return m3([line(t('লিফট ও কোরের দেয়াল, প্রতি তলায়', 'Lift and core walls, a floor'), i.floors, null, null, null, c.liftWall)], c.liftWall, t('', ''));
     case 'band':
-      return m3([line(t('দেয়ালের ওপর ব্যান্ড', 'Band on the walls'), 1, v.bandLength, null, STRIP.band, c.band)], c.band, t('', ''));
+      return m3([
+        ...(v.bandLength > 0 ? [line(t('দেয়ালের ওপর ব্যান্ড', 'Band on the walls'), 1, v.bandLength, null, STRIP.band, c.band - v.lintelM3)] : []),
+        ...(v.lintelM3 > 0 ? [line(t('দরজা-জানালার ওপর লিন্টেল', 'Lintels over the doors and windows'), 1, v.lintelLength, null, LINTEL.depth, v.lintelM3)] : []),
+      ], c.band, t('', ''));
     case 'wall': {
       const perimeter = v.parapet / (PARAPET.height * PARAPET.thickness);
       return m3([

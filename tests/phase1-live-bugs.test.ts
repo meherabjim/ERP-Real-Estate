@@ -40,16 +40,19 @@ function build(more: Inputs) {
 const noLatin = (bn: string) => expect(bn).not.toMatch(/[A-Za-z]/);
 
 describe('1. the piling switch never drops the foundation', () => {
-  it('piles that are needed stay counted, with the reason, when the switch is "No"', () => {
+  // Combined round (owner's answer "Raft, flagged", 2026-12-21): without a soil report the switch is never forced.
+  // With piling off, a building that needs piles gets a raft on the assumed soil, flagged for a soil test, not nothing.
+  it('piles that are needed become a flagged raft when the switch is "No", and the switch is not locked', () => {
     const b = { floors: 6, units: 2, unitArea: 1200, plotKatha: 5 };
-    const on = build(b);
+    const on = build({ ...b, withPiling: 'auto' });
     const off = build({ ...b, withPiling: 'no' });
-    expect(off.choice.source).toBe('assumedPiles');
-    expect(off.r.cost.total).toBe(on.r.cost.total);
-    expect(off.choice.warn!.en).toContain('piles are needed, because');
-    // SPT is the test's name in the existing assumed-piles warning joined after it.
-    noLatin(off.choice.warn!.bn.replace(/SPT/g, ''));
-    expect(pilingSwitch(off.fitted, off.choice.source, off.choice.needed ?? null).locked!.en).toContain('Always on');
+    expect(on.choice.source).toBe('assumedPiles');
+    expect(['raft', 'footing']).toContain(off.choice.source);
+    expect(off.r.cost.piles).toBe(0);
+    expect(off.r.volumes.concrete.cap).toBeGreaterThan(0);
+    expect(off.choice.warn!.en).toMatch(/soil test/i);
+    noLatin(off.choice.warn!.bn);
+    expect(pilingSwitch(on.fitted, on.choice.source, on.choice.needed ?? null).locked).toBeNull();
   });
 
   it('piles that are only chosen fall back to the foundation on the ground, which is counted', () => {
@@ -142,7 +145,8 @@ describe('7. the schedule', () => {
 
 describe('8. the payment schedule', () => {
   it('shows the materials of the piling stage', () => {
-    const { choice, r } = build({ floors: 6, units: 2, unitArea: 1200, plotKatha: 5 });
+    // Piling on "Automatic" (off by default since the combined round, 2026-12-21).
+    const { choice, r } = build({ floors: 6, units: 2, unitArea: 1200, plotKatha: 5, withPiling: 'auto' });
     const piling = paymentPlan(choice.inputs, r).find((p) => p.id === 'piling')!;
     expect(r.cost.pileMaterials).toBeGreaterThan(0);
     // Whole taka a stage, and the plan is scaled to the total to the taka, so a small difference.
@@ -181,7 +185,8 @@ describe('10. FAR above the RAJUK limit', () => {
 
 describe('11. interior work and the cement floors', () => {
   it('names only what is counted, and the plain cement floors are not called parking', () => {
-    const { choice, r } = build({ floors: 2, units: 2, unitArea: 1200, plotKatha: 5, withFinishes: false, withTiles: false });
+    // Combined round (2026-12-21): paint and doors have their own switches; the finishes switch no longer hides them.
+    const { choice, r } = build({ floors: 2, units: 2, unitArea: 1200, plotKatha: 5, withPaint: false, withDoors: false, withTiles: false });
     const text = interiorText(r, 'en');
     expect(text).not.toContain('paint');
     expect(text).not.toContain('tiles');

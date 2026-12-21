@@ -4,7 +4,7 @@
  * [VERIFY with the engineer and the contractor: the real schedule and payments follow the contract.]
  */
 import { materialsByPart, shareOut, steelBySize, STEEL_SIZES, type PartId } from './boq';
-import { MATERIAL_IDS, workingToCalendarDays, type Inputs, type MaterialId, type Result } from './calc';
+import { MATERIAL_IDS, workingToCalendarDays, type Inputs, type MaterialId, type Result, type TaskId } from './calc';
 import type { Text } from './fields';
 import type { WorkId } from './works';
 
@@ -20,6 +20,14 @@ export const PHASE_NAMES: Record<PhaseId, Text> = {
   services: t('পানি, স্যানিটারি, বিদ্যুৎ ও লিফট', 'Plumbing, electrical and lift'),
   finishes: t('ফিনিশিং (টাইলস, রং, দরজা-জানালা, ছাদ)', 'Finishes (tiles, paint, doors and windows, roof)'),
 };
+/** A small load-bearing job's steps have their own names (combined round): no grade beams, frame or columns. */
+const LOAD_BEARING_PHASES: Partial<Record<PhaseId, Text>> = {
+  foundation: t('ফাউন্ডেশন (নালা কাটা, ইটের ফুটিং, ডিপিসি, মেঝে)', 'Foundation (trench, brick footing, DPC, floor)'),
+  brickPlaster: t('ইটের দেয়াল', 'Brick walls'),
+  frame: t('ব্যান্ড, লিন্টেল ও ছাদ ঢালাই, কিউরিংসহ', 'Band, lintels and roof cast, with curing'),
+  finishes: t('প্লাস্টার, মেঝে ও ফিনিশিং', 'Plaster, floors and finishes'),
+};
+export const phaseName = (id: PhaseId, r: Result): Text => (r.volumes.strip ? LOAD_BEARING_PHASES[id] : null) ?? PHASE_NAMES[id];
 
 /**
  * One step of the work: its days of work (the days of its tasks in the work table, so the two tables agree), and the
@@ -44,6 +52,18 @@ export const monthsOf = (days: number) => Math.round((workingToCalendarDays(days
 export function timeline(i: Inputs, r: Result): Phase[] {
   const days = (task: string) => r.labour.rows.find((x) => x.task === task)?.days ?? 0;
   const span = (task: keyof typeof r.labour.spans) => r.labour.spans[task] ?? null;
+  // A small load-bearing job goes one step after another (calc.ts loadBearingLabour): the foundation is the digging and
+  // the brick footing, the frame is the band and roof with its curing, then the walls' plaster and the floors.
+  if (r.volumes.strip) {
+    const phase = (id: Phase['id'], tasks: TaskId[]): Phase | null => {
+      const s = tasks.map((t) => span(t)).filter((x): x is { start: number; end: number } => Boolean(x));
+      if (!s.length) return null;
+      const start = Math.min(...s.map((x) => x.start)); const end = Math.max(...s.map((x) => x.end));
+      return { id, days: tasks.reduce((a, t) => a + days(t), 0), start, end, months: monthsOf(end - start) };
+    };
+    return [phase('foundation', ['earth', 'footing']), phase('brickPlaster', ['brick']), phase('frame', ['concrete', 'curing']),
+      phase('finishes', ['plaster', 'tile'])].filter((x): x is Phase => x !== null);
+  }
   const v = r.volumes;
   const concreteM3 = v.concreteTotal - v.concrete.pile;
   const share = concreteM3 > 0 ? Math.min(1, Math.max(0, (v.concrete.cap + v.concrete.gradeBeam) / concreteM3)) : 0;
@@ -107,7 +127,7 @@ export function paymentPlan(i: Inputs, r: Result): Payment[] {
   const pct = (key: string) => Number(i[key] ?? i.labourPct ?? 0) || 0;
   for (const part of materialsByPart(i, r)) {
     if (part.id === 'pile') continue;
-    const phase = PART_PHASE[part.id];
+    const phase = r.volumes.strip && part.id === 'plaster' ? 'finishes' : PART_PHASE[part.id]; // load-bearing: plaster after the roof's curing
     mat[phase] += part.cost;
     other[phase] += part.cost * (pct(PART_LABOUR[part.id]) / 100);
   }
@@ -207,6 +227,15 @@ export function floorBoq(i: Inputs, r: Result): BoqRow[] {
     rows.push({ id: `floor-${k}`, name, amounts: floor, cost: costOf(floor) });
   }
   if (Object.values(roof).some((x) => x > 0)) rows.push({ id: 'roof', name: t('ছাদ (প্যারাপেট)', 'Roof (parapet)'), amounts: roof, cost: costOf(roof) });
+  // The rows add up to the totals bought, to the bag, brick and taka (combined round, phase 3 item 9): cement and bricks
+  // are bought whole, so their rounding is shared out over the rows (boq.ts shareOut), and so is the money.
+  for (const k of MATERIAL_IDS) {
+    const step = k === 'cement' || k === 'bricks' ? 1 : 0.01;
+    const shared = shareOut(rows.map((x) => x.amounts[k]), r.quantities.total[k], step);
+    rows.forEach((x, n) => { x.amounts[k] = shared[n]; });
+  }
+  const money = shareOut(rows.map((x) => costOf(x.amounts)), MATERIAL_IDS.reduce((s, k) => s + r.cost.byMaterial[k], 0), 1);
+  rows.forEach((x, n) => { x.cost = money[n]; });
   return rows;
 }
 

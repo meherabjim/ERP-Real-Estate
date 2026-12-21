@@ -13,6 +13,7 @@
  *   (BNBC 2020 Part 6, Section 2.7), dead and live kept apart; the loads are those of loads.ts
  */
 import { calculateEstimate, homeCount, type Inputs, type Result, isLoadBearing, LOAD_BEARING_PATCH, SMALL_JOB, STRIP } from './calc';
+import { jobSqft } from './room';
 import { capDetail, capSize, columnGrid, DETAIL, pileRoom, FOOTING, footingDetail, footingSize, groupFactor, pilesFor, pilesPerColumn, clayShareOf } from './piling';
 import type { Text } from './fields';
 import { finishWeight, floorLoad, hasUntestedRule, liveWeight, ownWeight, pileValueKn, SPT_FS, testedFs, untestedFactor, type Capacity } from './strict';
@@ -201,6 +202,18 @@ export function stripPressure(i: Inputs, r: Result = calculateEstimate(i)): numb
   return (ownWeight(r) + strip.brick * LOADS.brick + floorLoad(i, r)) / area;
 }
 
+/**
+ * The strip footing's width against the soil (combined round, phase 3 item 16): the load a metre of wall, the width it
+ * needs at this bearing, and the footing's own bottom width (its brickwork's base, STRIP.widthPerThickness times the
+ * wall). Null without a strip footing or a bearing.
+ */
+export function stripWidth(i: Inputs, bearing: number, r: Result = calculateEstimate(i)): { lineKn: number; need: number; width: number; bearing: number } | null {
+  const strip = r.volumes.strip;
+  if (!strip || !(strip.length > 0) || !(bearing > 0)) return null;
+  const lineKn = (ownWeight(r) + strip.brick * LOADS.brick + floorLoad(i, r)) / strip.length;
+  return { lineKn, need: lineKn / bearing, width: strip.brick / STRIP.brickHeight / strip.length, bearing };
+}
+
 /** Whether a building this tall can be put on footings without a soil report. */
 export const footingsWithoutReport = (i: Inputs) => (i.buildingFloors ?? i.floors) <= FOOTING.maxFloors;
 
@@ -363,6 +376,8 @@ export interface FoundationChoice {
   why: Text;
   /** Shown as a warning: a choice the soil or the building does not support, or what is missing. */
   warn: Text | null;
+  /** True when the warning is only information (shown amber, not red): combined round phase 5, 2026-12-21. */
+  warnInfo?: boolean;
   /** True when nothing fitted and the closest pile raft is counted, marked [VERIFY with the engineer]. */
   closest?: boolean;
   /**
@@ -451,7 +466,8 @@ export function assumedPiles(i: Inputs): { plan: PilePlan | null; fits: boolean 
  *   piles are needed (by the load, the number of floors or soft ground) 'no' is refused and the piles stay counted,
  *   with the reason; when they are not needed, the footings or raft the ground carries are counted instead;
  *   'auto' counts piles when the design needs them; 'yes' always counts piles;
- * - when a soil report or a signed design needs piles, they are always counted and the switch is locked.
+ * - when a soil report's pile values or a signed design need piles, they are always counted and the switch is locked;
+ *   a report without pile values does not lock it (owner, 2026-12-21).
  */
 export const pilingOff = (i: Inputs) => i.withPiling === 'no';
 export const pilingAsked = (i: Inputs) => i.withPiling === 'yes';
@@ -471,13 +487,16 @@ export function noFoundationNote(_i?: Inputs): Text {
  */
 export function pilingSwitch(i: Inputs, source: FoundationSource, needed: Text | null = null): { show: boolean; locked: Text | null } {
   const small = String(i.structure ?? 'auto') === 'auto' && String(i.foundationType ?? 'auto') === 'auto'
-    && (Number(i.buildingFloors ?? i.floors) || 0) <= SMALL_JOB.floors && (Number(i.units) || 0) * (Number(i.unitArea) || 0) <= SMALL_JOB.sqft;
+    && (Number(i.buildingFloors ?? i.floors) || 0) <= SMALL_JOB.floors && jobSqft(i) <= SMALL_JOB.sqft;
   if (String(i.structure ?? 'auto') === 'loadBearing' || (small && (Number(i.buildingFloors ?? i.floors) || 0) < SMALL_JOB.floors)) return { show: false, locked: null };
   switch (source) {
     case 'design': return { show: true, locked: tx('সবসময় চালু: প্রকল্পের সই করা নকশায় পাইল আছে।', 'Always on: the project’s signed design has piles.') };
     case 'report': return { show: true, locked: tx('সবসময় চালু: মাটির রিপোর্ট অনুযায়ী এই ভবনে পাইল লাগে।', 'Always on: the soil report says this building needs piles.') };
-    // Piles the building needs (load, floors or soft ground) cannot be switched off (2026-12-21).
-    case 'assumedPiles': return { show: true, locked: needed ? tx(`সবসময় চালু: পাইল লাগবে, কারণ ${needed.bn}।`, `Always on: piles are needed, because ${needed.en}.`) : null };
+    // Piles on the assumed soil are never forced (owner's rules of 2026-12-21 and 2026-12-21): without a soil report,
+    // or with a report that gives no pile values, the switch stays the user's choice (default off); off, the ground's
+    // foundation or a flagged raft is counted (pilingOffChoice). Only a report's own pile values ('report') lock it.
+    // `needed` stays in the why.
+    case 'assumedPiles': void needed; return { show: true, locked: null };
     case 'strip': case 'footing': case 'raft': case 'none': return { show: true, locked: null };
     default: return unhandledSource(source);
   }
@@ -503,8 +522,13 @@ function pilingOffChoice(i: Inputs, o: Parameters<typeof chooseFoundationAsIs>[1
   // switch is never forced (owner's rule of 2026-12-21): the footings or raft the ground carries are counted, and when
   // the building is too heavy even for a raft, a raft is still counted on the assumed soil, flagged red (owner's
   // answer), with no pile cost. "auto" keeps the old rule (piles when the design needs them).
+  // A soil report forces piling on only when it actually says piles are needed, by its pile values (source 'report';
+  // owner, 2026-12-21). A report without pile values does not: its piles would only be worked out on the assumed
+  // friction ('assumedPiles'), so the switch stays the user's choice, and off, the reason is shown.
   if (!pilingOff(i) || c.kind !== 'pile' || c.source !== 'assumedPiles') return c;
-  const off = tx('"পাইলিংয়ের খরচ ধরুন" বন্ধ, তাই পাইল ধরা হয়নি।', '"Include piling cost" is off, so no piles are counted.');
+  const off = o.report
+    ? tx('মাটির রিপোর্টে পাইলের মান নেই, তাই পাইল ধরা আপনার পছন্দ; "পাইলিংয়ের খরচ ধরুন" বন্ধ, তাই পাইল ধরা হয়নি।', 'The soil report gives no pile values, so piling is your choice; "Include piling cost" is off, so no piles are counted.')
+    : tx('"পাইলিংয়ের খরচ ধরুন" বন্ধ, তাই পাইল ধরা হয়নি।', '"Include piling cost" is off, so no piles are counted.');
   const ground = chooseFoundationAsIs({ ...i, foundationType: 'footing' }, o);
   if (ground.kind !== 'pile' && ground.kind !== 'none') {
     return { ...ground, why: join([off, c.needed ? tx(`মাটির ওপরের ফাউন্ডেশন ধরা হয়েছে; তবে পাইল লাগতে পারে, কারণ ${c.needed.bn}।`, `The foundation on the ground is counted; piles may still be needed, because ${c.needed.en}.`)
@@ -514,6 +538,10 @@ function pilingOffChoice(i: Inputs, o: Parameters<typeof chooseFoundationAsIs>[1
   const raft = chooseFoundationAsIs({ ...i, foundationType: 'mat', raftAnyway: true }, o);
   if (raft.kind !== 'mat') return c;
   const q = Number(i.soilBearing) || 0;
+  if (o.report) {
+    return { ...raft, soilTest: true, why: join([off, tx(`রিপোর্টের মাটিতে (${q} কিলোনিউটন/বর্গমিটার) একটি র‍্যাফট ধরা হয়েছে, যদিও এই ভার তার জন্য বেশি।`, `A raft is counted on the report's soil (${q} kN/m²), although this load is too much for it.`)])!,
+      warn: tx(`প্রকৌশলীকে জিজ্ঞেস করুন: রিপোর্টে পাইলের মান নেই, তবে সম্ভবত পাইল লাগবে${c.needed ? `, কারণ ${c.needed.bn}` : ''}। পাইলের খরচ এই মোটে নেই।`, `Ask the engineer: the soil report gives no pile values, but piles are likely needed${c.needed ? `, because ${c.needed.en}` : ''}. Their cost is not in this total.`) };
+  }
   return { ...raft, soilTest: true, why: join([off, tx(`ধরে নেওয়া মাটিতে (${q} কিলোনিউটন/বর্গমিটার) একটি র‍্যাফট ধরা হয়েছে, যদিও এই ভার তার জন্য বেশি।`, `A raft is counted on the assumed soil (${q} kN/m²), although this load is too much for it.`)])!,
     warn: tx(`মাটি পরীক্ষা করানো দরকার; সম্ভবত পাইল লাগবে${c.needed ? `, কারণ ${c.needed.bn}` : ''}। পাইলের খরচ এই মোটে নেই।`, `Soil test recommended; piles are likely needed${c.needed ? `, because ${c.needed.en}` : ''}. Their cost is not in this total.`) };
 }
@@ -542,6 +570,7 @@ function chooseFoundationAsIs(i: Inputs, o: {
       why: chosen ? tx('আপনি ভারবাহী ইটের দেয়াল বেছে নিয়েছেন: দেয়ালের নিচে ইটের ধাপ ফুটিং, কলাম-বিম নেই।', 'You chose load-bearing brick walls: a stepped brick footing under the walls, no columns or beams.')
         : tx(`ছোট কাজ (${SMALL_JOB.floors} তলা ও ${SMALL_JOB.sqft} বর্গফুট পর্যন্ত): ভারবাহী ইটের দেয়াল, নিচে ইটের ধাপ ফুটিং, কলাম-বিম নেই।`, `A small job (up to ${SMALL_JOB.floors} floors and ${SMALL_JOB.sqft} sq ft): load-bearing brick walls on a stepped brick footing, no columns or beams.`),
       warn: stripWarn(i, patch, o.strip ?? null),
+      warnInfo: !stripFails({ ...i, ...patch }, o.strip ?? null),
     };
   }
   const ff = foundationFloorsOf(i);
@@ -678,6 +707,14 @@ function chooseFoundationAsIs(i: Inputs, o: {
   return piles(why, because);
 }
 
+/** True when the strip footing is too narrow for the bearing, or the soil report cannot carry its pressure. */
+function stripFails(i: Inputs, soil: { bearing: number } | null): boolean {
+  const w = stripWidth(i, soil?.bearing ?? (Number(i.soilBearing) || 0));
+  if (w && w.need > w.width + 1e-9) return true;
+  const p = soil ? stripPressure(i) : null;
+  return !!soil && p !== null && p > soil.bearing;
+}
+
 /**
  * The warning for a strip footing. With the soil report's bearing at the strip's depth, the pressure under the strip is
  * checked against it: when the soil cannot carry it, the strip stays in the cost (an engineer must choose deeper,
@@ -685,8 +722,13 @@ function chooseFoundationAsIs(i: Inputs, o: {
  */
 function stripWarn(i: Inputs, patch: Inputs, soil: { bearing: number; borehole: string; depth: number } | null): Text {
   const usual = tx('ভারবাহী দেয়ালের ছাদ ও ফুটিং প্রকৌশলীর সাথে মিলিয়ে নিন।', 'Check the roof and the footing of load-bearing walls with an engineer.');
+  // The footing's width against the bearing (combined round, phase 3 item 16): the width the load needs, and the
+  // bearing it was checked at, the soil report's or the assumed one.
+  const w = stripWidth({ ...i, ...patch }, soil?.bearing ?? (Number(i.soilBearing) || 0));
+  const widthText = w ? tx(`ফুটিংয়ের প্রস্থ: দেয়ালের প্রতি মিটারে প্রায় ${Math.round(w.lineKn)} কিলোনিউটন ভার, ${w.bearing} কিলোনিউটন/বর্গমিটার মাটিতে (${soil ? 'মাটির রিপোর্ট' : 'ধরে নেওয়া, মাটির রিপোর্ট নেই'}) অন্তত ${w.need.toFixed(2)} মিটার চওড়া লাগে; ফুটিং ${w.width.toFixed(2)} মিটার চওড়া${w.need > w.width + 1e-9 ? ', যা কম' : ''}।`,
+    `Footing width: about ${Math.round(w.lineKn)} kN a metre of wall, on ${w.bearing} kN/m² (${soil ? 'from the soil report' : 'assumed, no soil report'}) it needs at least ${w.need.toFixed(2)} m; the footing is ${w.width.toFixed(2)} m wide${w.need > w.width + 1e-9 ? ', which is too narrow' : ''}.`) : null;
   const p = soil ? stripPressure({ ...i, ...patch }) : null;
-  if (!soil || p === null || p <= soil.bearing) return usual;
+  if (!soil || p === null || p <= soil.bearing) return widthText ? tx(`${widthText.bn} ${usual.bn}`, `${widthText.en} ${usual.en}`) : usual;
   const n = (x: number) => String(Math.round(x));
   const at = String(Number(soil.depth.toFixed(2)));
   return tx(`দেয়ালের ফুটিংয়ের নিচে চাপ প্রায় ${n(p)} কিলোনিউটন/বর্গমিটার, কিন্তু মাটির রিপোর্ট অনুযায়ী ${soil.borehole}-এ ${at} মিটারে মাটি নেয় মাত্র ${n(soil.bearing)}। এই মাটিতে এই ফুটিং চলবে না: আরও গভীরে বা চওড়া করে, নরম মাটি সরিয়ে বালি দিয়ে, বা ছোট পাইলে। প্রকৌশলীকে দিয়ে নকশা করান; এই খরচ সাধারণ ফুটিংয়ের।`,

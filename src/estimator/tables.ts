@@ -6,6 +6,8 @@ import { shareOut } from './boq';
 import { landText } from './inputs';
 import { SECTIONS, unitName, type InputField, type Text } from './fields';
 import { hasFire, hasGenerator, hasLift, hasSubstation, isOn } from './works';
+import { roomPlan, roomsText } from './room';
+import { fieldApplies } from './inputs';
 
 type Lang = 'bn' | 'en';
 const t = (bn: string, en: string): Text => ({ bn, en });
@@ -23,7 +25,7 @@ export const ELEMENTS: Record<keyof Result['volumes']['concrete'], Text> = {
   pile: t('পাইল', 'Piles'), cap: t('পাইল ক্যাপ বা ফুটিং', 'Pile caps or footings'),
   gradeBeam: t('গ্রেড বিম', 'Grade beams'), groundSlab: t('নিচতলার মেঝের স্ল্যাব', 'Ground-floor slab'),
   column: t('কলাম', 'Columns'), beam: t('বিম', 'Beams'), slab: t('ছাদ (স্ল্যাব)', 'Slabs'),
-  stair: t('সিঁড়ি', 'Stairs'), liftWall: t('লিফট ও কোরের দেয়াল', 'Lift and core walls'), band: t('দেয়ালের ওপর আরসিসি ব্যান্ড', 'RCC band on the walls'),
+  stair: t('সিঁড়ি', 'Stairs'), liftWall: t('লিফট ও কোরের দেয়াল', 'Lift and core walls'), band: t('আরসিসি ব্যান্ড ও লিন্টেল', 'RCC band and lintels'),
 };
 
 const CFT_PER_M3 = 35.3147;
@@ -52,6 +54,7 @@ export function localRate(id: MaterialId, rate: number, lang: Lang): string {
 export const TASKS: Record<TaskId, Text> = {
   piling: t('পাইলিং', 'Piling'), concrete: t('কংক্রিট (পাইল ছাড়া)', 'Concrete (without piles)'),
   brick: t('ইটের গাঁথনি', 'Brickwork'), plaster: t('প্লাস্টার', 'Plaster'), tile: t('টাইলস', 'Tiling'),
+  earth: t('মাটি কাটা ও ভরাট', 'Excavation and backfill'), footing: t('ইটের ফুটিং', 'Brick footing'), curing: t('ছাদের কিউরিং (ঠেকা খোলার আগে)', 'Curing of the roof (before the props come off)'),
 };
 export const materialIds = MATERIAL_IDS;
 export const elementIds = Object.keys(ELEMENTS) as (keyof typeof ELEMENTS)[];
@@ -92,14 +95,14 @@ function sourceCostName(source: FoundationSource): Text {
 /** No foundation fits (source 'none'): the foundation leads the list of what is not included. */
 export const NO_FOUNDATION = t('ফাউন্ডেশন (পাইল বা ফুটিং): ধরে নেওয়া পাইলও ভবনের নিচে ধরে না, তাই মাটির রিপোর্ট ও প্রকৌশলীর নকশা লাগবে', 'The foundation (piles or footings): even assumed piles do not fit under the building, so a soil report and an engineer’s design are needed');
 /** What the cost never includes, and the usual items it includes only when they are priced (works.ts). */
-const LEFT_OUT: { id?: 'substation' | 'fire' | 'fees'; text: Text }[] = [
+const LEFT_OUT: { id?: 'substation' | 'fire' | 'fees'; text: Text; big?: boolean }[] = [
   { text: t('জমির দাম', 'Land') },
   { id: 'fees', text: t('রাজউক ও নকশার ফি', 'RAJUK and design fees') },
   { text: t('ভ্যাট ও কর', 'VAT and taxes') },
   { text: t('বিদ্যুৎ-গ্যাস-পানির সংযোগ ফি', 'utility connection fees') },
   { id: 'substation', text: t('সাবস্টেশন', 'substation') },
   { id: 'fire', text: t('ফায়ার সিস্টেম', 'fire system') },
-  { text: t('কিচেন কেবিনেট ও আসবাব', 'kitchen cabinets and furniture') },
+  { text: t('কিচেন কেবিনেট ও আসবাব', 'kitchen cabinets and furniture'), big: true },
   { text: t('ডেভেলপারের লাভ', 'the developer’s profit') },
 ];
 const joinList = (items: string[], lang: Lang) => (lang === 'bn' ? `${items.join(', ')}।`
@@ -109,7 +112,9 @@ export const NOT_INCLUDED = t(joinList(LEFT_OUT.map((x) => x.text.bn), 'bn'), jo
 /** When no foundation fits (source 'none'), the foundation leads the list of what is not included. */
 export const notIncluded = (r: Result, lang: Lang, source: FoundationSource = sourceOf({}, r)): string => {
   const has = r.cost.works.has ?? {};
-  const base = joinList(LEFT_OUT.filter((x) => !x.id || !has[x.id]).map((x) => x.text[lang]), lang);
+  // A small simple job leaves out the big-building items it never has (phase 4).
+  const simple = r.cost.works.simple === true;
+  const base = joinList(LEFT_OUT.filter((x) => (!x.id || !has[x.id]) && !(simple && (x.id === 'substation' || x.id === 'fire' || x.big))).map((x) => x.text[lang]), lang);
   const extra = [
     ...(source === 'none' ? [NO_FOUNDATION] : []),
     ...r.cost.works.off,
@@ -127,7 +132,7 @@ export const notIncluded = (r: Result, lang: Lang, source: FoundationSource = so
  * without a soil report when there is one, and not the ground floor's flats when they are not asked for.
  */
 export function valueFields(fields: InputField[], i: Inputs, soil: boolean): InputField[] {
-  return fields.filter((f) => !f.hidden && f.key !== 'landUnit'
+  return fields.filter((f) => !f.hidden && f.key !== 'landUnit' && fieldApplies(f.key, i)
     && !(soil && ['pileWithoutTest', 'pileFriction', 'soilBearing'].includes(f.key))
     && !(f.key === 'groundUnits' && (groundUse(i) !== 'flats' || !(i.floors >= 1))));
 }
@@ -164,6 +169,8 @@ export function inputText(f: InputField, value: unknown, lang: Lang): string {
  * foundation included, shared by floor area (partEstimate). A house on the ground floor is not a flat.
  */
 export function flatShare(i: Inputs): { flats: number; house: boolean; area: number; perFlat: number; noFoundation: boolean } | null {
+  // Rooms and shops have no price a room (combined round, phase 3 item 11): the total is theirs.
+  if (i.buildingType === 'room') return null;
   const house = groundUse(i) === 'house' && i.floors >= 1;
   const flats = homeCount(i) - (house ? 1 : 0);
   if (!(flats > 0) || !(i.unitArea > 0)) return null;
@@ -172,16 +179,18 @@ export function flatShare(i: Inputs): { flats: number; house: boolean; area: num
 
 /** The flats in words, for the page and the print. */
 export function flatShareText(i: Inputs): [string, string] | null {
+  // Rooms and shops: how many, and each one's inside area; no price a room (combined round).
+  const rooms = roomsText(i);
+  const plan = roomPlan(i);
+  if (rooms && plan) {
+    const sq = Math.round(plan.innerSqft).toLocaleString('en-IN');
+    return plan.count === 1
+      ? [`মোট ${rooms.bn}, ভেতরে ${sq} বর্গফুট।`, `${rooms.en}, ${sq} sq ft inside.`]
+      : [`মোট ${rooms.bn}, প্রতিটির ভেতরে ${sq} বর্গফুট।`, `${rooms.en}, each ${sq} sq ft inside.`];
+  }
   const f = flatShare(i);
   if (!f) return null;
   const sq = Math.round(f.area).toLocaleString('en-IN');
-  // A single room is a room, not a flat (design round 6.3, 2026-12-20).
-  if (i.buildingType === 'room') {
-    return [
-      `মোট ${f.flats}টি রুম, ভেতরে ${sq} বর্গফুট; পুরো খরচ প্রায় ${wholeMoney(f.perFlat)}।`,
-      `${f.flats} ${f.flats === 1 ? 'room' : 'rooms'}, ${sq} sq ft inside; about ${wholeMoney(f.perFlat)} in all.`,
-    ];
-  }
   return [
     `মোট ${f.flats}টি ফ্ল্যাট${f.house ? ' ও নিচতলায় একটি বাসা' : ''}। প্রতিটি ${sq} বর্গফুটের ফ্ল্যাটে প্রায় ${wholeMoney(f.perFlat)} ${f.noFoundation ? '(ফাউন্ডেশন ছাড়া: কোনো ফাউন্ডেশন ধরা যায়নি, তাই এই ভাগে তা নেই)' : '(পাইল ও ভিতসহ পুরো ভবনের খরচ আয়তন অনুযায়ী ভাগ করে)'}।`,
     `${f.flats} ${f.flats === 1 ? 'flat' : 'flats'} in all${f.house ? ', and a house on the ground floor' : ''}. Each flat of ${sq} sq ft costs about ${wholeMoney(f.perFlat)} ${f.noFoundation ? '(without the foundation: none could be counted, so this share leaves it out)' : '(the whole building, piles and foundation included, shared by floor area)'}.`,
@@ -289,11 +298,14 @@ export function buildingOnlyPerSqft(r: Result): number | null {
   const sqft = r.volumes.area.sqft;
   if (!(sqft > 0)) return null;
   const site = r.cost.works.rows.filter((w) => SITE_WORKS.includes(w.id)).reduce((a, w) => a + w.cost, 0);
+  // With no boundary wall or septic tank counted it equals the whole cost per sq ft: not shown twice (combined round, 2026-12-21).
+  if (!(site > 0)) return null;
   return (r.cost.total - site) / sqft;
 }
 
 const TEAM_TASKS: Record<TaskId, [string, string]> = {
   piling: ['পাইলিং', 'piling'], concrete: ['কংক্রিট', 'concrete'], brick: ['ইটের গাঁথনি', 'brickwork'], plaster: ['প্লাস্টার', 'plaster'], tile: ['টাইলস', 'tiles'],
+  earth: ['মাটি কাটা', 'excavation'], footing: ['ফুটিং', 'footing'], curing: ['কিউরিং', 'curing'],
 };
 
 /** Why the plan did not take the cheapest pile size: its piles do not fit under the building (design.ts PilePlan). */
@@ -316,7 +328,9 @@ export function scheduleText(i: Inputs, r: Result): [string, string] {
   const calendar = workingToCalendarDays(days);
   const months = Math.round(calendar / 30);
   const two = r.labour.rows.filter((x) => x.gangs > 1 && x.days > 0).map((x) => TEAM_TASKS[x.task]);
-  const how: [string, string] = !o
+  const how: [string, string] = r.volumes.strip
+    ? ['ছোট ভারবাহী কাজ: মাটি কাটা, ইটের ফুটিং, দেয়াল, ব্যান্ড ও ছাদ ঢালাই, কিউরিং, প্লাস্টার ও মেঝে একটির পর একটি।', 'A small load-bearing job: excavation, the brick footing, the walls, the band and roof cast, curing, plaster and floors, one after another.']
+    : !o
     ? ['একটির পর একটি কাজ ধরা হয়েছে।', 'Tasks are done one after another.']
     : i.floors >= 2
       ? [`কাজ তলা ধরে ধরে চলে: ওপরের তলার ছাদ ঢালাই হলে নিচের তলায় ইটের গাঁথনি শুরু হয়, তার পেছনে প্লাস্টার, তারপর টাইলস। এক তলায় পরপর দুই কাজ ${o}% পর্যন্ত একসাথে চলবে ধরা হয়েছে।`,
@@ -326,7 +340,7 @@ export function scheduleText(i: Inputs, r: Result): [string, string] {
     ? [` বড় ভবন বলে ${two.map((t) => t[0]).join(', ')} কাজে দুটি দল একসাথে কাজ করবে ধরা হয়েছে।`, ` As the building is large, two teams work side by side on ${two.map((t) => t[1]).join(', ')}.`]
     : ['', ''];
   return [
-    `${how[0]}${teams[0]} শুরু থেকে শেষ ${days} কর্মদিবস, সাপ্তাহিক ছুটিসহ প্রায় ${calendar} দিন${months >= 2 ? ` (প্রায় ${months} মাস)` : ''}। কিউরিং, বৃষ্টি, ছুটি বা মাল আসতে দেরির সময় ধরা হয়নি।`,
-    `${how[1]}${teams[1]} From start to finish it takes ${days} working days, about ${calendar} days with weekly days off${months >= 2 ? ` (about ${months} months)` : ''}. Curing, rain, holidays and late deliveries are not included.`,
+    `${how[0]}${teams[0]} শুরু থেকে শেষ ${days} কর্মদিবস, সাপ্তাহিক ছুটিসহ প্রায় ${calendar} দিন${months >= 2 ? ` (প্রায় ${months} মাস)` : ''}।${r.volumes.strip ? ' ছাদের কিউরিং ধরা আছে;' : ' কিউরিং,'} বৃষ্টি, ছুটি বা মাল আসতে দেরির সময় ধরা হয়নি।`,
+    `${how[1]}${teams[1]} From start to finish it takes ${days} working days, about ${calendar} days with weekly days off${months >= 2 ? ` (about ${months} months)` : ''}.${r.volumes.strip ? ' The roof\'s curing is included; rain' : ' Curing, rain'}, holidays and late deliveries are not included.`,
   ];
 }

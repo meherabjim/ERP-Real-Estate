@@ -32,6 +32,21 @@ export interface RoomPlan {
   use: RoomUse;
 }
 
+/**
+ * The inside area a floor, sq ft, for the small-job limits: in room mode the rooms' own inside area (their width and
+ * length win over the stored flat size), otherwise homes × home size (combined round, 2026-12-21).
+ */
+export function jobSqft(i: Inputs): number {
+  const p = roomPlan(i);
+  return p ? p.count * p.innerSqft : (Number(i.units) || 0) * (Number(i.unitArea) || 0);
+}
+
+/** The simple mode (phase 4): room mode, or one floor of at most 400 sq ft (calc.ts SMALL_JOB). Only then can the roof be tin. */
+export const SIMPLE_SQFT = 400;
+export function isSimple(i: Inputs): boolean {
+  return i.buildingType === 'room' || ((Number(i.buildingFloors ?? i.floors) || 0) <= 1 && jobSqft(i) <= SIMPLE_SQFT);
+}
+
 export type RoomUse = 'room' | 'shop' | 'store' | 'guard';
 export const roomUse = (i: Inputs): RoomUse => (['shop', 'store', 'guard'].includes(String(i.roomUse)) ? i.roomUse as RoomUse : 'room');
 export const roomCount = (i: Inputs) => Math.max(1, Math.round(Number(i.roomCount) || 1));
@@ -102,4 +117,13 @@ export function layoutNotes(i: Inputs): { bn: string; en: string }[] {
       'A flat with no kitchen and no washroom is not a home. For rooms or shops only, choose "Rooms or shops" as "What is built".')];
   }
   return [];
+}
+
+/** "1টি রুম" / "3 shops": the rooms in words, never flats (combined round, phase 3 item 11). Digits as in the rest of the app. */
+export function roomsText(i: Inputs): { bn: string; en: string } | null {
+  const p = roomPlan(i);
+  if (!p) return null;
+  const bn = { room: 'রুম', shop: 'দোকান', store: 'স্টোর', guard: 'গার্ড রুম' }[p.use];
+  const en = { room: ['room', 'rooms'], shop: ['shop', 'shops'], store: ['store', 'stores'], guard: ['guard room', 'guard rooms'] }[p.use];
+  return { bn: `${p.count}টি ${bn}`, en: `${p.count} ${en[p.count === 1 ? 0 : 1]}` };
 }
